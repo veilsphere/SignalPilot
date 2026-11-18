@@ -232,53 +232,8 @@ class MtbClient:
         limit: int = 50,
     ) -> list[NormalizedSignal]:
         """GET /ext/signals — returns normalized rows; drops rows without id."""
-        # #region agent log
-        def _agent_dbg(hypothesis_id: str, message: str, data: dict) -> None:
-            try:
-                import json as _json
-                import time as _time
-                from pathlib import Path as _Path
-
-                _payload = {
-                    "sessionId": "7dcde0",
-                    "runId": "post-fix",
-                    "hypothesisId": hypothesis_id,
-                    "location": "signalpilot/signals/client.py:list_signals",
-                    "message": message,
-                    "data": data,
-                    "timestamp": int(_time.time() * 1000),
-                }
-                _path = _Path("/home/admin/Documents/SignalPilot/.cursor/debug-7dcde0.log")
-                _path.parent.mkdir(parents=True, exist_ok=True)
-                with _path.open("a", encoding="utf-8") as _fh:
-                    _fh.write(_json.dumps(_payload, default=str) + "\n")
-            except Exception:
-                pass
-
-        # #endregion
 
         raw_items = self.list_signals_raw(only_open=only_open, symbol=symbol, limit=limit)
-        # #region agent log
-        first = raw_items[0] if raw_items else None
-        _agent_dbg(
-            "H-E",
-            "list_signals raw extract",
-            {
-                "count": len(raw_items),
-                "first_type": type(first).__name__ if first is not None else None,
-                "first_keys": sorted(str(k) for k in first.keys())[:80] if isinstance(first, dict) else None,
-                "first_id_candidates": (
-                    {
-                        k: first.get(k)
-                        for k in ("id", "signal_id", "signalId", "uuid")
-                        if isinstance(first, dict) and k in first
-                    }
-                    if isinstance(first, dict)
-                    else None
-                ),
-            },
-        )
-        # #endregion
         out: list[NormalizedSignal] = []
         for item in raw_items:
             signal = normalize_signal(item)

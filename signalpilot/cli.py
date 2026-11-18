@@ -222,43 +222,6 @@ def signals_list(
     if not signals:
         typer.echo("(no signals)")
         return
-    # #region agent log
-    try:
-        import time as _time
-
-        _dbg_path = Path("/home/admin/Documents/SignalPilot/.cursor/debug-7dcde0.log")
-        _dbg_path.parent.mkdir(parents=True, exist_ok=True)
-        _summary = [
-            {
-                "id": s.id,
-                "side": s.side,
-                "status": s.status,
-                "symbol": s.symbol,
-                "entry": s.entry,
-                "sl": s.sl,
-                "raw_key_count": len(s.raw),
-            }
-            for s in signals[:10]
-        ]
-        with _dbg_path.open("a", encoding="utf-8") as _fh:
-            _fh.write(
-                json.dumps(
-                    {
-                        "sessionId": "7dcde0",
-                        "runId": "post-fix",
-                        "hypothesisId": "H-B/H-C",
-                        "location": "signalpilot/cli.py:signals_list",
-                        "message": "signals list normalized summary",
-                        "data": {"count": len(signals), "first_n": _summary},
-                        "timestamp": int(_time.time() * 1000),
-                    },
-                    default=str,
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
     for signal in signals:
         typer.echo(format_signal_line(signal))
 

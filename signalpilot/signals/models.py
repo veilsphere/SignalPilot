@@ -381,29 +381,6 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         logger.error("Dropping signal: payload is not an object")
         return None
 
-    # #region agent log
-    def _agent_dbg(hypothesis_id: str, message: str, data: dict[str, Any]) -> None:
-        try:
-            import time as _time
-            from pathlib import Path as _Path
-
-            _payload = {
-                "sessionId": "7dcde0",
-                "runId": "post-fix",
-                "hypothesisId": hypothesis_id,
-                "location": "signalpilot/signals/models.py:normalize_signal",
-                "message": message,
-                "data": data,
-                "timestamp": int(_time.time() * 1000),
-            }
-            _path = _Path("/home/admin/Documents/SignalPilot/.cursor/debug-7dcde0.log")
-            _path.parent.mkdir(parents=True, exist_ok=True)
-            with _path.open("a", encoding="utf-8") as _fh:
-                _fh.write(json.dumps(_payload, default=str) + "\n")
-        except Exception:
-            pass
-
-    # #endregion
 
     signal_id = _as_str(_pick(raw, "id", "signal_id", "signalId", "uuid"))
     if not signal_id:
@@ -425,7 +402,6 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     symbol = _as_str(_pick(raw, "symbol", "pair", "ticker", "market"))
     side_raw = _pick(raw, "side", "direction", "action", "position_side")
     side = _normalize_side(side_raw)
-    side_inferred = False
     entry = _as_float(
         _pick(raw, "entry", "entry_price", "entryPrice", "reference_entry", "price")
     )
@@ -451,7 +427,6 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         inferred = _infer_side_from_levels(entry, sl)
         if inferred is not None:
             side = inferred
-            side_inferred = True
             logger.warning(
                 "Inferred side=%s for signal %s from entry=%s sl=%s (API side=%r)",
                 side,
@@ -473,27 +448,6 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
                 side_raw,
             )
 
-    # #region agent log
-    _agent_dbg(
-        "H-B/H-C",
-        "normalize_signal mapped result",
-        {
-            "id": signal_id,
-            "side_raw": side_raw,
-            "side_normalized": side,
-            "side_inferred": side_inferred,
-            "status_raw": status_raw,
-            "status_normalized": status,
-            "lifecycle_status": raw.get("lifecycle_status"),
-            "closed_at": raw.get("closed_at"),
-            "source": raw.get("source"),
-            "strategy_id": strategy,
-            "entry": entry,
-            "sl": sl,
-            "timeframe": timeframe,
-        },
-    )
-    # #endregion
 
     return NormalizedSignal(
         id=signal_id,
