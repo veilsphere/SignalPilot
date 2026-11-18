@@ -1,0 +1,61 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+configs/local.yaml
+configs/*.local.yaml
+*.pem
+*.key
+*secret*
+*credentials*
+
+# Runtime data
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+data/
+locks/
+*.lock
+
+# Logs
+*.log
+logs/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# More credentials / key material (never commit API keys or exchange credentials)
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+.netrc
+*.token
+**/keyring*/
+
+# Local editor-agent state and debug logs
+.cursor/

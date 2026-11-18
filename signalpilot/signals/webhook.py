@@ -1,0 +1,186 @@
+"""Optional local webhook receiver for a future MyTraderBot push contract.
+
+Unused until the site adds webhooks (Phase S). Ready so the bot can verify
+HMAC-signed POSTs when that lands. Not required for MVP polling.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import time
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import urlparse
+
+from signalpilot.signals.events import SignalEvent, SignalEventKind
+from signalpilot.signals.models import normalize_signal
+
+logger = logging.getLogger(__name__)
+
+WebhookHandler = Callable[[SignalEvent], None]
+
+MAX_SKEW_SECONDS = 300
+
+
+def verify_mtb_signature(
+    *,
+    raw_body: bytes,
+    header_value: str | None,
+    signing_secret: str,
+    now: float | None = None,
+) -> bool:
+    """Verify ``X-MTB-Signature: t=<unix>,v1=<hex>`` (HMAC-SHA256 of ``t.body``).
+
+    Constant-time compare. Rejects if ``|now - t| > 300`` seconds.
+    """
+    if not header_value:
+        return False
+    parts: dict[str, str] = {}
+    for piece in header_value.split(","):
+        piece = piece.strip()
+        if "=" not in piece:
+            continue
+        key, value = piece.split("=", 1)
+        parts[key.strip()] = value.strip()
+    ts_raw = parts.get("t")
+    sig = parts.get("v1")
+    if not ts_raw or not sig:
+        return False
+    try:
+        ts = int(ts_raw)
+    except ValueError:
+        return False
+    current = now if now is not None else time.time()
+    if abs(current - ts) > MAX_SKEW_SECONDS:
+        return False
+    payload = f"{ts}.".encode() + raw_body
+    expected = hmac.new(
+        signing_secret.encode("utf-8"),
+        payload,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, sig)
+
+
+def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
+    """Parse JSON body into SignalOpened/Updated events (best-effort)."""
+    try:
+        data: Any = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid JSON body: {exc}") from exc
+
+    events: list[SignalEvent] = []
+    # Tolerate {event, data}, {type, signal}, or raw signal / list.
+    candidates: list[Any] = []
+    if isinstance(data, list):
+        candidates = data
+    elif isinstance(data, dict):
+        if "data" in data and isinstance(data["data"], (dict, list)):
+            inner = data["data"]
+            candidates = inner if isinstance(inner, list) else [inner]
+        elif "signal" in data and isinstance(data["signal"], dict):
+            candidates = [data["signal"]]
+        else:
+            candidates = [data]
+    else:
+        raise ValueError("webhook body must be object or array")
+
+    kind: SignalEventKind = "SignalOpened"
+    if isinstance(data, dict):
+        et = str(data.get("event") or data.get("type") or "").lower()
+        if "update" in et or "close" in et or "cancel" in et:
+            kind = "SignalUpdated"
+
+    for item in candidates:
+        signal = normalize_signal(item)
+        if signal is None:
+            continue
+        events.append(SignalEvent(kind=kind, signal=signal))
+    return events
+
+
+def make_handler(
+    *,
+    signing_secret: str | None,
+    on_event: WebhookHandler | None,
+) -> type[BaseHTTPRequestHandler]:
+    class HookHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: object) -> None:
+            logger.info("webhook: " + fmt, *args)
+
+        def _send(self, code: int, body: dict[str, Any]) -> None:
+            payload = json.dumps(body).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self) -> None:  # noqa: N802
+            path = urlparse(self.path).path
+            if path != "/hooks/mtb":
+                self._send(404, {"detail": "not_found"})
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length else b""
+            if signing_secret:
+                header = self.headers.get("X-MTB-Signature") or self.headers.get(
+                    "X-Signature"
+                )
+                if not verify_mtb_signature(
+                    raw_body=raw,
+                    header_value=header,
+                    signing_secret=signing_secret,
+                ):
+                    self._send(401, {"detail": "invalid_signature"})
+                    return
+            try:
+                events = parse_webhook_body(raw)
+            except ValueError as exc:
+                self._send(400, {"detail": str(exc)})
+                return
+            for event in events:
+                if on_event is not None:
+                    on_event(event)
+            self._send(200, {"ok": True, "events": len(events)})
+
+        def do_GET(self) -> None:  # noqa: N802
+            if urlparse(self.path).path == "/hooks/mtb":
+                self._send(
+                    200,
+                    {
+                        "ok": True,
+                        "message": (
+                            "SignalPilot webhook receiver (unused until MyTraderBot "
+                            "adds push events). POST JSON to this path."
+                        ),
+                    },
+                )
+                return
+            self._send(404, {"detail": "not_found"})
+
+    return HookHandler
+
+
+def serve_webhook(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    signing_secret: str | None = None,
+    on_event: WebhookHandler | None = None,
+) -> ThreadingHTTPServer:
+    """Start a blocking webhook server (Ctrl+C to stop)."""
+    handler = make_handler(signing_secret=signing_secret, on_event=on_event)
+    server = ThreadingHTTPServer((host, port), handler)
+    logger.info(
+        "Webhook listening on http://%s:%s/hooks/mtb (signing=%s)",
+        host,
+        port,
+        "on" if signing_secret else "off",
+    )
+    server.serve_forever()
+    return server

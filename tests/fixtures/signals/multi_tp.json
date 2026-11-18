@@ -1,0 +1,17 @@
+{
+  "signal_id": "sig-multi-tp-2",
+  "strategyId": "strat-beta",
+  "pair": "ETHUSDT",
+  "direction": "buy",
+  "entry_price": 3200,
+  "stop_loss": 3100,
+  "tps": [
+    {"price": 3300, "portion": 0.4},
+    {"price": 3400, "portion": 0.3},
+    {"price": 3500, "portion": 0.3}
+  ],
+  "status": "open",
+  "created_at": "2026-11-09T07:30:00+00:00",
+  "extra_site_field": "must-not-crash",
+  "nested": {"foo": 1}
+}

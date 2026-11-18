@@ -1,0 +1,15 @@
+# Stub for Phase 5 polish. Default is paper mode; do not expose dashboard publicly.
+services:
+  signalpilot:
+    build: .
+    env_file:
+      - .env
+    volumes:
+      - ./configs:/app/configs:ro
+      - signalpilot-data:/data
+    command: ["doctor"]
+    # Dashboard (Phase 5) should bind 127.0.0.1 only; do not publish ports by default.
+    # ports: []
+
+volumes:
+  signalpilot-data:

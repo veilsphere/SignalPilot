@@ -1,0 +1,99 @@
+# SignalPilot example config — safest defaults.
+# NEVER put API keys, secrets, or passphrases in YAML.
+# Use SIGNALPILOT_* environment variables (see .env.example) or the OS keyring.
+
+mode: paper          # paper | testnet | live
+# Bot process comes up stopped until you explicitly start (Phase 4/5).
+process_state: stopped
+
+# Start on paper + spot or 1x isolated. usdt_swap is supported in schema later.
+leverage: 1
+margin_mode: isolated
+time_stop_hours: 0   # 0 = off
+
+data_dir: data
+
+sizing:
+  mode: risk_pct
+  risk_pct: 0.5      # legacy; per-signal sizing uses SIGNALPILOT_*_RISK_PCT env (see README)
+  kelly_cap: 0.25    # unused until kelly mode; cap anyway
+  # fixed_usdt: 100
+  # pct_equity: 5
+  # max_notional_usdt: 1000
+
+entry:
+  type: limit        # limit | market — default limit at signal entry if provided
+  max_slippage_pct: 0.15
+  staleness_seconds: 300
+  use_all_entry_levels: false
+
+tp:
+  split: even        # even | first_heavy | custom
+
+sl:
+  move_to_breakeven_after_tp: 1   # after first TP fill; 0 = off
+  be_offset_pct: 0
+  trailing:
+    enabled: false
+    after_tp: 1
+    trail_pct: 0.5
+
+dca:
+  enabled: false
+
+risk:
+  max_concurrent_positions: 3
+  max_positions_per_symbol: 1
+  daily_loss_limit_pct: 3
+  max_drawdown_pct: 8
+  on_daily_limit: stop_new
+  flatten_on_kill: false
+  cooldown_seconds_after_sl: 0
+
+signals:
+  strategy_allow: []
+  strategy_deny: []
+  strategy_ids: []   # empty = accept all; e.g. ["17", "65"]
+  symbol_allow: []
+  symbol_deny: []
+  side_allow: [long, short]
+  min_score: null
+  # Site-reported stats only (never computed locally). Absent fields ⇒ gate skipped.
+  min_site_win_rate: null
+  min_site_trades: null
+  min_site_profit_factor: null
+  require_sl: true
+  require_at_least_one_tp: true
+  require_known_side: true   # never trade unknown/ambiguous side
+  drop_paper_or_inactive: true
+  max_age_seconds: 300
+  infer_close_when_missing: true
+  poll_interval_seconds: 15   # ≥ 5
+  rate_limit_per_minute: 50   # ≤ ~60 site limit
+
+exchange:
+  # Supported: binance, bybit, okx, bitget, kucoin, gate
+  name: binance
+  # Prefer spot (or 1x isolated) while learning. usdt_swap when you opt in.
+  market_type: spot   # spot | usdt_swap
+  i_confirm_no_withdrawal_permission: false
+
+execution:
+  unprotected_timeout_seconds: 10
+  allow_unprotected_spot_exits: false
+
+exits:
+  honor_site_close: true
+
+recovery:
+  adopt_orphans: false
+  # fallback_sl_pct: null
+
+notifications:
+  enabled: false
+  telegram: false
+
+paper:
+  starting_balance_usdt: 10000
+
+mtb_base_url: https://mytraderbot.online/api/v1

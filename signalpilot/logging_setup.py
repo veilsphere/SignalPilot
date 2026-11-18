@@ -1,0 +1,81 @@
+"""Logging setup with secret redaction."""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Iterable
+
+# Patterns that must never appear in logs.
+_REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"mtb_live_[A-Za-z0-9_\-]+", re.IGNORECASE),
+    re.compile(
+        r"(?i)(api[_-]?key|api[_-]?secret|secret|passphrase|password|token|bearer)"
+        r"(\s*[:=]\s*)([^\s,;'\"]+)"
+    ),
+    re.compile(
+        r"(?i)(SIGNALPILOT_(?:MTB_API_KEY|EXCHANGE_API_KEY|EXCHANGE_API_SECRET|"
+        r"EXCHANGE_PASSPHRASE|SIGNING_SECRET))"
+        r"(\s*[:=]\s*)([^\s,;'\"]+)"
+    ),
+)
+
+REDACTED = "***REDACTED***"
+
+
+def redact_text(text: str) -> str:
+    """Replace secret-looking substrings."""
+    out = text
+    # MTB live keys first (standalone).
+    out = _REDACT_PATTERNS[0].sub(REDACTED, out)
+    for pattern in _REDACT_PATTERNS[1:]:
+        out = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+    return out
+
+
+class RedactingFilter(logging.Filter):
+    """Logging filter that redacts keys/secrets/tokens from the final message.
+
+    Formats the record first, then redacts, then clears args so handlers do not
+    re-apply %-formatting to an already-rendered (and possibly %-free) string.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            rendered = record.getMessage()
+        except Exception:
+            rendered = str(record.msg)
+        record.msg = redact_text(rendered)
+        record.args = ()
+        return True
+
+
+def setup_logging(level: int = logging.INFO, *, handlers: Iterable[logging.Handler] | None = None) -> None:
+    """Configure root logger with redaction on all handlers."""
+    root = logging.getLogger()
+    root.setLevel(level)
+    redactor = RedactingFilter()
+
+    if handlers is None:
+        if not root.handlers:
+            handler = logging.StreamHandler()
+            handler.setFormatter(
+                logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
+            )
+            root.addHandler(handler)
+        target_handlers = root.handlers
+    else:
+        root.handlers.clear()
+        for handler in handlers:
+            root.addHandler(handler)
+        target_handlers = list(handlers)
+
+    for handler in target_handlers:
+        # Avoid stacking duplicate redactors on repeated setup calls.
+        if not any(isinstance(f, RedactingFilter) for f in handler.filters):
+            handler.addFilter(redactor)
+
+    # Also attach to the package logger for safety.
+    pkg = logging.getLogger("signalpilot")
+    if not any(isinstance(f, RedactingFilter) for f in pkg.filters):
+        pkg.addFilter(redactor)

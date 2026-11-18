@@ -1,0 +1,19 @@
+{
+  "id": "sig-extra-5",
+  "strategy_id": "strat-delta",
+  "symbol": "BNBUSDT",
+  "side": "short",
+  "price": 580,
+  "stop": 600,
+  "take_profits": [560, 540, 520],
+  "status": "open",
+  "quality": 7.5,
+  "site_stats": {
+    "win_rate": 0.55,
+    "profit_factor": 1.4,
+    "closed_trades": 120
+  },
+  "undocumented_array": [1, 2, 3],
+  "undocumented_obj": {"a": true},
+  "created_at": "2026-11-09T08:10:00Z"
+}

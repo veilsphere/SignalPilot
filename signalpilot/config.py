@@ -1,0 +1,273 @@
+"""Load and validate YAML config (pydantic v2, extra=forbid)."""
+
+from __future__ import annotations
+
+from enum import Enum
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# Keys that must never appear in committed/example YAML as secret values.
+_SECRET_FIELD_HINTS = (
+    "api_key",
+    "api_secret",
+    "secret",
+    "passphrase",
+    "password",
+    "token",
+    "private_key",
+    "mtb_api_key",
+    "exchange_api_key",
+    "exchange_api_secret",
+    "signing_secret",
+)
+
+
+class Mode(str, Enum):
+    paper = "paper"
+    testnet = "testnet"
+    live = "live"
+
+
+class ProcessState(str, Enum):
+    stopped = "stopped"
+    running = "running"
+    paused = "paused"
+    killed = "killed"
+
+
+class SizingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["fixed_usdt", "pct_equity", "risk_pct", "kelly_capped"] = "risk_pct"
+    risk_pct: float = Field(default=0.5, ge=0.0, le=100.0)
+    kelly_cap: float = Field(default=0.25, ge=0.0, le=1.0)
+    fixed_usdt: float | None = Field(default=None, gt=0.0)
+    pct_equity: float | None = Field(default=None, gt=0.0, le=100.0)
+    max_notional_usdt: float | None = Field(default=None, gt=0.0)
+
+
+class EntryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["limit", "market"] = "limit"
+    max_slippage_pct: float = Field(default=0.15, ge=0.0)
+    staleness_seconds: int = Field(default=300, ge=0)
+    use_all_entry_levels: bool = False
+
+
+class TpConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    split: Literal["even", "first_heavy", "custom"] = "even"
+    custom_portions: list[float] | None = None
+
+
+class TrailingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    after_tp: int = Field(default=1, ge=0)
+    trail_pct: float = Field(default=0.5, ge=0.0)
+
+
+class SlConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    move_to_breakeven_after_tp: int = Field(default=1, ge=0)
+    be_offset_pct: float = Field(default=0.0, ge=0.0)
+    trailing: TrailingConfig = Field(default_factory=TrailingConfig)
+
+
+class DcaConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+
+
+class RiskConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_concurrent_positions: int = Field(default=3, ge=1)
+    max_positions_per_symbol: int = Field(default=1, ge=1)
+    max_total_notional_usdt: float | None = Field(default=None, gt=0.0)
+    daily_loss_limit_pct: float = Field(default=3.0, ge=0.0)
+    max_drawdown_pct: float = Field(default=8.0, ge=0.0)
+    on_daily_limit: Literal["stop_new", "flatten"] = "stop_new"
+    flatten_on_kill: bool = False
+    cooldown_seconds_after_sl: int = Field(default=0, ge=0)
+
+
+class SignalsFilterConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strategy_allow: list[str] = Field(default_factory=list)
+    strategy_deny: list[str] = Field(default_factory=list)
+    # Empty = accept all strategy ids. Values compared as strings.
+    strategy_ids: list[str] = Field(default_factory=list)
+    symbol_allow: list[str] = Field(default_factory=list)
+    symbol_deny: list[str] = Field(default_factory=list)
+    side_allow: list[Literal["long", "short"]] = Field(default_factory=lambda: ["long", "short"])
+    min_score: float | None = None
+    min_site_win_rate: float | None = None
+    min_site_trades: int | None = None
+    min_site_profit_factor: float | None = None
+    require_sl: bool = True
+    require_at_least_one_tp: bool = True
+    # Refuse to trade when side could not be resolved (and was not safely inferred).
+    require_known_side: bool = True
+    drop_paper_or_inactive: bool = True
+    max_age_seconds: int = Field(default=300, ge=0)
+    infer_close_when_missing: bool = True
+    poll_interval_seconds: int = Field(default=15, ge=5)
+    rate_limit_per_minute: int = Field(default=50, ge=1, le=60)
+
+
+class ExchangeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal["binance", "bybit", "okx", "bitget", "kucoin", "gate"] = "binance"
+    market_type: Literal["usdt_swap", "spot"] = "spot"
+    i_confirm_no_withdrawal_permission: bool = False
+
+
+class ExecutionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unprotected_timeout_seconds: int = Field(default=10, ge=1)
+    allow_unprotected_spot_exits: bool = False
+
+
+class ExitsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    honor_site_close: bool = True
+
+
+class RecoveryConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    adopt_orphans: bool = False
+    fallback_sl_pct: float | None = None
+
+
+class NotificationsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    telegram: bool = False
+
+
+class PaperConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    starting_balance_usdt: float = Field(default=10_000.0, gt=0.0)
+
+
+class AppConfig(BaseModel):
+    """Root config. Unknown keys fail fast."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Mode = Mode.paper
+    process_state: ProcessState = ProcessState.stopped
+    leverage: int = Field(default=1, ge=1)
+    margin_mode: Literal["isolated", "cross"] = "isolated"
+    time_stop_hours: float = Field(default=0.0, ge=0.0)
+    data_dir: Path = Field(default=Path("data"))
+    db_path: Path | None = None
+    mtb_base_url: str = "https://mytraderbot.online/api/v1"
+
+    sizing: SizingConfig = Field(default_factory=SizingConfig)
+    entry: EntryConfig = Field(default_factory=EntryConfig)
+    tp: TpConfig = Field(default_factory=TpConfig)
+    sl: SlConfig = Field(default_factory=SlConfig)
+    dca: DcaConfig = Field(default_factory=DcaConfig)
+    risk: RiskConfig = Field(default_factory=RiskConfig)
+    signals: SignalsFilterConfig = Field(default_factory=SignalsFilterConfig)
+    exchange: ExchangeConfig = Field(default_factory=ExchangeConfig)
+    execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
+    exits: ExitsConfig = Field(default_factory=ExitsConfig)
+    recovery: RecoveryConfig = Field(default_factory=RecoveryConfig)
+    notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
+    paper: PaperConfig = Field(default_factory=PaperConfig)
+
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def _pathify(cls, value: Any) -> Path:
+        return Path(value) if not isinstance(value, Path) else value
+
+    @model_validator(mode="after")
+    def _resolve_db_path(self) -> AppConfig:
+        if self.db_path is None:
+            object.__setattr__(self, "db_path", self.data_dir / "signalpilot.db")
+        else:
+            object.__setattr__(self, "db_path", Path(self.db_path))
+        return self
+
+
+class ConfigError(ValueError):
+    """Invalid configuration."""
+
+
+def _walk_secret_keys(obj: Any, path: str = "") -> list[str]:
+    found: list[str] = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            key_l = str(key).lower()
+            child = f"{path}.{key}" if path else str(key)
+            if any(hint in key_l for hint in _SECRET_FIELD_HINTS):
+                if value not in (None, "", False, True) and not (
+                    isinstance(value, str) and value.startswith("${")
+                ):
+                    # Allow placeholder comments / empty; reject real-looking values.
+                    if isinstance(value, str) and value.strip():
+                        found.append(child)
+                    elif not isinstance(value, str):
+                        found.append(child)
+            found.extend(_walk_secret_keys(value, child))
+    elif isinstance(obj, list):
+        for i, item in enumerate(obj):
+            found.extend(_walk_secret_keys(item, f"{path}[{i}]"))
+    return found
+
+
+def load_yaml_dict(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise ConfigError(f"Config file not found: {path}")
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise ConfigError("Config root must be a mapping")
+    return data
+
+
+def refuse_inline_secrets(raw: dict[str, Any]) -> None:
+    hits = _walk_secret_keys(raw)
+    if hits:
+        joined = ", ".join(hits)
+        raise ConfigError(
+            f"Refusing to start: secret-looking field(s) in YAML ({joined}). "
+            "Put secrets in environment variables (SIGNALPILOT_*) or the OS keyring, "
+            "never in committed config."
+        )
+
+
+def load_config(path: Path | None = None, *, overrides: dict[str, Any] | None = None) -> AppConfig:
+    """Load config from YAML (optional) plus overrides. Defaults are safest paper settings."""
+    raw: dict[str, Any] = {}
+    if path is not None:
+        raw = load_yaml_dict(path)
+        refuse_inline_secrets(raw)
+    if overrides:
+        raw = {**raw, **overrides}
+    try:
+        return AppConfig.model_validate(raw)
+    except Exception as exc:  # pydantic ValidationError
+        raise ConfigError(str(exc)) from exc
+
+
+def default_config() -> AppConfig:
+    return AppConfig()

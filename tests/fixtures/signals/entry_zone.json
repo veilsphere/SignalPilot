@@ -1,0 +1,14 @@
+{
+  "uuid": "sig-zone-3",
+  "strategy": "strat-gamma",
+  "ticker": "SOLUSDT",
+  "action": "sell",
+  "entry_zone": {"low": 140, "high": 145},
+  "entries": [141, 143],
+  "sl_price": 150,
+  "tp1": 135,
+  "tp2": 130,
+  "tp3": 125,
+  "status": "active",
+  "createdAt": "2026-11-09T06:00:00Z"
+}

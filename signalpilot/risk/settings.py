@@ -1,0 +1,102 @@
+"""Env-driven risk-sizing settings (SIGNALPILOT_* prefix).
+
+    SIGNALPILOT_DEFAULT_RISK_PCT        fallback account risk %  (default 1.0)
+    SIGNALPILOT_MIN_RISK_PCT            lower clamp              (default 0.25)
+    SIGNALPILOT_MAX_RISK_PCT            upper clamp              (default 2.0)
+    SIGNALPILOT_RISK_OVERRIDES          "132:0.5,138:1.5" strategy_id -> account risk %
+    SIGNALPILOT_MAX_TOTAL_OPEN_RISK_PCT cap on summed open risk  (default 6.0)
+    SIGNALPILOT_FEE_PCT_PER_SIDE        taker fee per side in %  (default 0.1)
+    SIGNALPILOT_SLIPPAGE_PCT            slippage in %            (default 0.05)
+
+Malformed values fail fast (ConfigError) rather than silently trading with a
+risk number the operator did not intend.
+"""
+
+from __future__ import annotations
+
+import math
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from signalpilot.config import ConfigError
+
+
+def normalize_strategy_key(value: object) -> str:
+    """'0132', ' 132 ', 132 -> '132'; non-numeric ids (slugs) are only stripped."""
+    text = str(value).strip()
+    try:
+        return str(int(text))
+    except ValueError:
+        return text
+
+
+def parse_risk_overrides(text: str | None) -> dict[str, float]:
+    """Parse ``"132:0.5,148:0.5"``. Raises ValueError on any malformed/duplicate entry."""
+    out: dict[str, float] = {}
+    if text is None or not str(text).strip():
+        return out
+    for chunk in str(text).split(","):
+        item = chunk.strip()
+        if not item:
+            continue
+        key, sep, val = item.partition(":")
+        key = key.strip()
+        if not sep or not key or not val.strip():
+            raise ValueError(f"bad override entry {item!r} (expected 'strategy_id:risk_pct')")
+        try:
+            pct = float(val)
+        except ValueError as exc:
+            raise ValueError(f"bad override value in {item!r}") from exc
+        if not math.isfinite(pct) or pct <= 0:
+            raise ValueError(f"override risk must be a finite number > 0: {item!r}")
+        norm = normalize_strategy_key(key)
+        if norm in out:
+            raise ValueError(f"duplicate override for strategy {norm!r}")
+        out[norm] = pct
+    return out
+
+
+class RiskSizingSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="SIGNALPILOT_",
+        extra="ignore",
+        frozen=True,
+    )
+
+    default_risk_pct: float = Field(default=1.0, gt=0.0, le=100.0)
+    min_risk_pct: float = Field(default=0.25, gt=0.0, le=100.0)
+    max_risk_pct: float = Field(default=2.0, gt=0.0, le=100.0)
+    risk_overrides: str = ""
+    max_total_open_risk_pct: float = Field(default=6.0, gt=0.0, le=100.0)
+    fee_pct_per_side: float = Field(default=0.1, ge=0.0, lt=50.0)
+    slippage_pct: float = Field(default=0.05, ge=0.0, lt=50.0)
+
+    @field_validator("risk_overrides")
+    @classmethod
+    def _validate_overrides(cls, value: str) -> str:
+        parse_risk_overrides(value)  # fail fast
+        return value
+
+    @model_validator(mode="after")
+    def _check_bounds(self) -> RiskSizingSettings:
+        if self.min_risk_pct > self.max_risk_pct:
+            raise ValueError("SIGNALPILOT_MIN_RISK_PCT must be <= SIGNALPILOT_MAX_RISK_PCT")
+        return self
+
+    @property
+    def overrides(self) -> dict[str, float]:
+        return parse_risk_overrides(self.risk_overrides)
+
+    @property
+    def round_trip_cost_pct(self) -> float:
+        """Entry fee + exit fee + slippage, in percent of notional."""
+        return 2.0 * self.fee_pct_per_side + self.slippage_pct
+
+
+def load_risk_settings(**overrides: object) -> RiskSizingSettings:
+    """Read SIGNALPILOT_* env. Keyword args take priority (used by tests)."""
+    try:
+        return RiskSizingSettings(**overrides)  # type: ignore[arg-type]
+    except Exception as exc:  # pydantic ValidationError
+        raise ConfigError(f"Invalid risk sizing settings: {exc}") from exc

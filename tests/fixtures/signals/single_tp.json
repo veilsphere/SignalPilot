@@ -1,0 +1,13 @@
+{
+  "id": "sig-single-tp-1",
+  "strategy_id": "strat-alpha",
+  "symbol": "BTCUSDT",
+  "side": "long",
+  "entry": 42000.5,
+  "sl": 41000,
+  "tp": 45000,
+  "timeframe": "1h",
+  "score": 0.82,
+  "status": "open",
+  "created_at": "2026-11-09T08:00:00Z"
+}
