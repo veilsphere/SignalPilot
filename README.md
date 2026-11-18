@@ -98,6 +98,10 @@ Risk % resolution: `SIGNALPILOT_RISK_OVERRIDES` (by strategy_id) > signal `accou
 > `SIGNALPILOT_DEFAULT_RISK_PCT`, then clamped to `[MIN, MAX]`. All variables are listed in
 [.env.example](.env.example); malformed values stop startup instead of being ignored.
 
+`.env` is loaded automatically at startup (`./.env`, or the path in `SIGNALPILOT_ENV_FILE`; set it
+empty to disable). Only `SIGNALPILOT_*` keys are read and variables already set in the real
+environment are never overridden. Startup logs the active overrides (`strategy_id:pct` only).
+
 Safety: a new entry is skipped (with a logged reason) when it would push summed open risk
 above `SIGNALPILOT_MAX_TOTAL_OPEN_RISK_PCT`, when the rounded size is below the exchange
 minimum amount/cost, when the stop is missing or on the wrong side, or when margin would

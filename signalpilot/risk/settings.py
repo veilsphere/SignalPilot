@@ -94,6 +94,16 @@ class RiskSizingSettings(BaseSettings):
         return 2.0 * self.fee_pct_per_side + self.slippage_pct
 
 
+def describe_risk_settings(settings: RiskSizingSettings) -> str:
+    """One-line startup summary. Only risk numbers and strategy ids - nothing secret."""
+    overrides = ",".join(f"{k}:{v:g}" for k, v in settings.overrides.items()) or "none"
+    return (
+        f"risk sizing: overrides={overrides} default={settings.default_risk_pct:g}% "
+        f"clamp=[{settings.min_risk_pct:g},{settings.max_risk_pct:g}]% "
+        f"max_total_open_risk={settings.max_total_open_risk_pct:g}%"
+    )
+
+
 def load_risk_settings(**overrides: object) -> RiskSizingSettings:
     """Read SIGNALPILOT_* env. Keyword args take priority (used by tests)."""
     try:

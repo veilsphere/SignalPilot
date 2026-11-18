@@ -12,7 +12,9 @@ import typer
 
 from signalpilot import __version__
 from signalpilot.config import ConfigError, Mode, ProcessState, load_config
+from signalpilot.envfile import load_env_file
 from signalpilot.logging_setup import setup_logging
+from signalpilot.risk.settings import describe_risk_settings, load_risk_settings
 from signalpilot.secrets import SecretsError, load_secrets
 from signalpilot.signals.client import MtbAuthError, MtbClient, MtbClientError
 from signalpilot.signals.poller import SignalPoller, format_signal_line
@@ -84,6 +86,24 @@ def _redact_me_summary(payload: dict) -> dict:
     return out
 
 
+def _startup_env_and_risk_log() -> None:
+    """Load ``.env`` (never overriding the environment), then log active risk settings."""
+    result = load_env_file()
+    if result.path is not None:
+        # Names only - never values.
+        logger.info(
+            "env file %s: loaded %d var(s), %d already set in environment (kept)",
+            result.path,
+            len(result.loaded),
+            len(result.kept_existing),
+        )
+    try:
+        logger.info(describe_risk_settings(load_risk_settings()))
+    except ConfigError as exc:
+        typer.echo(f"Config error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -95,6 +115,7 @@ def main(
         raise typer.Exit(0)
     setup_logging()
     ctx.ensure_object(dict)
+    _startup_env_and_risk_log()
 
 
 @app.command("doctor")
