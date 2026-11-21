@@ -389,7 +389,11 @@ class BitunixAdapter:
         else:
             # Docs are ambiguous on envelope; tolerate single object.
             rows = [data] if isinstance(data, dict) else []
-        return [self._normalize_order(r, fallback_symbol=symbol) for r in rows if isinstance(r, dict)]
+        return [
+            self._normalize_order(r, fallback_symbol=symbol)
+            for r in rows
+            if isinstance(r, dict)
+        ]
 
     def cancel_order(
         self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None

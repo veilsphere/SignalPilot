@@ -243,7 +243,8 @@ class CcxtExchangeAdapter:
         except Exception as exc:
             raise ExchangeError(f"fetch_positions failed: {exc}") from exc
         for pos in positions or []:
-            if pos.get("symbol") == symbol and abs(float(pos.get("contracts") or pos.get("size") or 0)) > 0:
+            size = float(pos.get("contracts") or pos.get("size") or 0)
+            if pos.get("symbol") == symbol and abs(size) > 0:
                 return dict(pos)
         return None
 
@@ -342,7 +343,10 @@ class CcxtExchangeAdapter:
 
     def fetch_open_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
         try:
-            rows = self.exchange.fetch_open_orders(symbol) if symbol else self.exchange.fetch_open_orders()
+            if symbol:
+                rows = self.exchange.fetch_open_orders(symbol)
+            else:
+                rows = self.exchange.fetch_open_orders()
         except Exception as exc:
             raise ExchangeError(f"fetch_open_orders failed: {exc}") from exc
         return [dict(r) for r in rows or []]
@@ -398,7 +402,12 @@ class CcxtExchangeAdapter:
             if has.get("createStopLossOrder"):
                 return dict(
                     self.exchange.create_order(
-                        symbol, "market", side, amount, None, {**params, "stopLossPrice": stop_price}
+                        symbol,
+                        "market",
+                        side,
+                        amount,
+                        None,
+                        {**params, "stopLossPrice": stop_price},
                     )
                 )
             if has.get("createStopOrder"):

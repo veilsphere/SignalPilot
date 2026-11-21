@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,13 +25,13 @@ _SECRET_FIELD_HINTS = (
 )
 
 
-class Mode(str, Enum):
+class Mode(StrEnum):
     paper = "paper"
     testnet = "testnet"
     live = "live"
 
 
-class ProcessState(str, Enum):
+class ProcessState(StrEnum):
     stopped = "stopped"
     running = "running"
     paused = "paused"

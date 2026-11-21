@@ -358,7 +358,9 @@ def upsert_position(
 ) -> None:
     conn.execute(
         """
-        INSERT INTO positions (signal_id, symbol, side, qty, entry_price, status, has_stop, updated_at)
+        INSERT INTO positions (
+            signal_id, symbol, side, qty, entry_price, status, has_stop, updated_at
+        )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(signal_id) DO UPDATE SET
             qty=excluded.qty,

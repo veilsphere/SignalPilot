@@ -8,7 +8,9 @@ from __future__ import annotations
 
 
 class TelegramNotifier:
-    def __init__(self, *, token: str | None = None, allowed_chat_ids: list[int] | None = None) -> None:
+    def __init__(
+        self, *, token: str | None = None, allowed_chat_ids: list[int] | None = None
+    ) -> None:
         self.token = token
         self.allowed_chat_ids = allowed_chat_ids or []
 

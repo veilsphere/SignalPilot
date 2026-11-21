@@ -45,10 +45,20 @@ def test_idempotent_client_order_id() -> None:
     broker.seed_market("BTC/USDT")
     broker.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.0)
     a = broker.create_order(
-        "BTC/USDT", "buy", "market", 0.01, client_order_id="mtbtestentry0", params={"signal_price": 100}
+        "BTC/USDT",
+        "buy",
+        "market",
+        0.01,
+        client_order_id="mtbtestentry0",
+        params={"signal_price": 100},
     )
     b = broker.create_order(
-        "BTC/USDT", "buy", "market", 0.01, client_order_id="mtbtestentry0", params={"signal_price": 100}
+        "BTC/USDT",
+        "buy",
+        "market",
+        0.01,
+        client_order_id="mtbtestentry0",
+        params={"signal_price": 100},
     )
     assert a["id"] == b["id"]
 

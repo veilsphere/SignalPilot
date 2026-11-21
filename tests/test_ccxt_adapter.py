@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from signalpilot.exchange.adapter import SandboxUnsupportedError
-from signalpilot.exchange.ccxt_adapter import CcxtExchangeAdapter
-from signalpilot.exchange.capabilities import sandbox_urls_are_distinct
-from signalpilot.exchange.factory import create_adapter
 from signalpilot.config import load_config
+from signalpilot.exchange.adapter import SandboxUnsupportedError
+from signalpilot.exchange.capabilities import sandbox_urls_are_distinct
+from signalpilot.exchange.ccxt_adapter import CcxtExchangeAdapter
+from signalpilot.exchange.factory import create_adapter
 from signalpilot.secrets import Secrets
 
 
@@ -80,7 +80,12 @@ class _FakeExchange:
         self._orders[str(cid)] = order
         return order
 
-    def fetch_order(self, order_id: Any, symbol: str | None = None, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def fetch_order(
+        self,
+        order_id: Any,
+        symbol: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         params = params or {}
         cid = params.get("clientOrderId")
         if cid and cid in self._orders:
@@ -99,7 +104,12 @@ def test_sandbox_urls_must_differ() -> None:
 def test_weex_and_lbank_testnet_refused() -> None:
     secrets = Secrets(exchange_api_key="k", exchange_api_secret="s")
     for venue in ("weex", "lbank", "mexc", "xt", "toobit"):
-        cfg = load_config(overrides={"mode": "testnet", "exchange": {"name": venue, "market_type": "spot"}})
+        cfg = load_config(
+            overrides={
+                "mode": "testnet",
+                "exchange": {"name": venue, "market_type": "spot"},
+            }
+        )
         with pytest.raises(SandboxUnsupportedError):
             create_adapter(cfg, secrets)
 

@@ -192,7 +192,10 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         fetch_positions=True,
         reduce_only=False,
         attached_sl_tp=False,
-        notes="ccxt createStopOrder true for some markets; reduce_only unverified → fail closed on swap.",
+        notes=(
+            "ccxt createStopOrder true for some markets; "
+            "reduce_only unverified → fail closed on swap."
+        ),
     ),
     "xt": VenueCapabilities(
         venue="xt",
@@ -226,7 +229,7 @@ def get_capabilities(venue: VenueName | str) -> VenueCapabilities:
     key = str(venue).lower()
     if key not in DEFAULT_CAPABILITIES:
         raise KeyError(f"Unknown venue: {venue}")
-    return DEFAULT_CAPABILITIES[key]  # type: ignore[literal-required]
+    return DEFAULT_CAPABILITIES[key]
 
 
 def sandbox_urls_are_distinct(urls: dict[str, Any] | None) -> bool:

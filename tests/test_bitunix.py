@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 
+from signalpilot.exchange.adapter import SandboxUnsupportedError
 from signalpilot.exchange.bitunix import (
     BITUNIX_BASE_URL,
     BitunixAdapter,
@@ -17,7 +18,6 @@ from signalpilot.exchange.bitunix import (
     sorted_query_concat,
     to_bitunix_symbol,
 )
-from signalpilot.exchange.adapter import SandboxUnsupportedError
 
 
 def test_symbol_mapping() -> None:

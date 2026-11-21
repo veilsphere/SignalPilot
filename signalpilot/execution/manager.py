@@ -122,14 +122,22 @@ class ExecutionManager:
         entry_ref = self._entry_ref(signal)
         sizing = self.plan_entry(signal, equity=equity, limits=limits)
         if not sizing.ok or sizing.quantity is None:
-            return {"ok": False, "reason": sizing.reject_reason or "sizing_reject", "sizing": sizing}
+            return {
+                "ok": False,
+                "reason": sizing.reject_reason or "sizing_reject",
+                "sizing": sizing,
+            }
 
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
         existing = find_existing(self.conn, client_id)
         if existing and existing.get("exchange_order_id"):
             logger.info("Idempotent skip; entry already mapped clientOrderId=%s", client_id)
-            return {"ok": True, "reason": "already_placed", "order_id": existing["exchange_order_id"]}
+            return {
+                "ok": True,
+                "reason": "already_placed",
+                "order_id": existing["exchange_order_id"],
+            }
 
         # Prefer adapter-level idempotency (paper / ccxt reconcile).
         order_type = self.config.entry.type
@@ -213,7 +221,9 @@ class ExecutionManager:
             return {"ok": True, "breakeven": True}
         return {"ok": True, "breakeven": False}
 
-    def handle_site_close(self, signal: NormalizedSignal, *, inferred: bool = False) -> dict[str, Any]:
+    def handle_site_close(
+        self, signal: NormalizedSignal, *, inferred: bool = False
+    ) -> dict[str, Any]:
         if not self.config.exits.honor_site_close:
             return {"ok": False, "reason": "honor_site_close_false"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)

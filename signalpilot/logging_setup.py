@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 # Patterns that must never appear in logs.
 _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -50,7 +50,11 @@ class RedactingFilter(logging.Filter):
         return True
 
 
-def setup_logging(level: int = logging.INFO, *, handlers: Iterable[logging.Handler] | None = None) -> None:
+def setup_logging(
+    level: int = logging.INFO,
+    *,
+    handlers: Iterable[logging.Handler] | None = None,
+) -> None:
     """Configure root logger with redaction on all handlers."""
     root = logging.getLogger()
     root.setLevel(level)

@@ -69,7 +69,12 @@ def test_long_three_tps_and_breakeven(tmp_path: Path) -> None:
 
 
 def test_create_order_timeout_no_double_entry(tmp_path: Path) -> None:
-    cfg = load_config(overrides={"mode": "paper", "entry": {"type": "market", "max_slippage_pct": 1.0}})
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "entry": {"type": "market", "max_slippage_pct": 1.0},
+        }
+    )
     conn = storage.connect(tmp_path / "e2.db")
     storage.init_schema(conn)
     broker = PaperBroker(max_slippage_pct=1.0)
