@@ -1,0 +1,396 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "MyTraderBot / SignalPilot Subscriber API",
+    "version": "2.0.0",
+    "source": "https://mytraderbot.online/api/v1/openapi.json",
+    "fetched_note": "Unauthenticated public OpenAPI; trimmed to GET /api/v1/ext/signals"
+  },
+  "paths": {
+    "/api/v1/ext/signals": {
+      "get": {
+        "tags": [
+          "ext",
+          "strategist"
+        ],
+        "summary": "Ext List Signals",
+        "operationId": "ext_list_signals_api_v1_ext_signals_get",
+        "security": [
+          {
+            "APIKeyHeader": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "only_open",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "When true, include open and partial (excludes closed/cancelled/expired)",
+              "default": false,
+              "title": "Only Open"
+            },
+            "description": "When true, include open and partial (excludes closed/cancelled/expired)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Page size (max 200)",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Page size (max 200)"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from previous next_cursor",
+              "title": "Cursor"
+            },
+            "description": "Opaque cursor from previous next_cursor"
+          },
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Symbol"
+            }
+          },
+          {
+            "name": "include_shadow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Shadow"
+            }
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO-8601 UTC \u2014 inclusive lower bound on derived updated_at (updated_at >= updated_since). Default order is updated_at ASC, id ASC.",
+              "title": "Updated Since"
+            },
+            "description": "ISO-8601 UTC \u2014 inclusive lower bound on derived updated_at (updated_at >= updated_since). Default order is updated_at ASC, id ASC."
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pass format=legacy for the older {ok,items,total,...} envelope; default is cursor page",
+              "title": "Format"
+            },
+            "description": "Pass format=legacy for the older {ok,items,total,...} envelope; default is cursor page"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Ext List Signals Api V1 Ext Signals Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "read:signals"
+        ],
+        "description": "Required API key scope(s): `read:signals`."
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      },
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      },
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "ExtError": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ],
+            "description": "Stable codes: api_key_required, login_required, invalid_key, insufficient_scope, not_found, rate_limited"
+          }
+        },
+        "required": [
+          "detail"
+        ]
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WebhookBody": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "rotate_secret": {
+            "type": "boolean",
+            "title": "Rotate Secret",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "WebhookBody"
+      }
+    }
+  },
+  "docs_canonical_signal_example": {
+    "id": "sig_abc123",
+    "strategy_id": "91",
+    "strategy_name": "demo_rsi",
+    "symbol": "BTC/USDT",
+    "exchange": "kucoin",
+    "market_type": "spot",
+    "leverage": null,
+    "side": "long",
+    "timeframe": "1h",
+    "entry": 64250.5,
+    "sl": 63100.0,
+    "initial_sl": 63100.0,
+    "sl_updated_at": null,
+    "tps": [
+      {
+        "id": "tp1",
+        "price": 65000.0,
+        "portion": 0.33,
+        "hit_at": null
+      },
+      {
+        "id": "tp2",
+        "price": 65800.0,
+        "portion": 0.33,
+        "hit_at": null
+      },
+      {
+        "id": "tp3",
+        "price": 67000.0,
+        "portion": 0.34,
+        "hit_at": null
+      }
+    ],
+    "status": "open",
+    "tp_hits": 0,
+    "remaining_size": 1.0,
+    "realized_r": 0.0,
+    "account_risk_pct": 0.75,
+    "risk_pct": 1.79,
+    "channel": "live",
+    "created_at": "2026-11-21T08:15:00+00:00",
+    "updated_at": "2026-11-21T08:15:00+00:00",
+    "expires_at": null,
+    "closed_at": null,
+    "close_reason": null,
+    "close_price": null
+  },
+  "docs_list_page_example": {
+    "items": [
+      {
+        "id": "sig_abc123",
+        "strategy_id": "91",
+        "strategy_name": "demo_rsi",
+        "symbol": "BTC/USDT",
+        "exchange": "kucoin",
+        "market_type": "spot",
+        "leverage": null,
+        "side": "long",
+        "timeframe": "1h",
+        "entry": 64250.5,
+        "sl": 63100.0,
+        "initial_sl": 63100.0,
+        "sl_updated_at": null,
+        "tps": [
+          {
+            "id": "tp1",
+            "price": 65000.0,
+            "portion": 0.33,
+            "hit_at": null
+          },
+          {
+            "id": "tp2",
+            "price": 65800.0,
+            "portion": 0.33,
+            "hit_at": null
+          },
+          {
+            "id": "tp3",
+            "price": 67000.0,
+            "portion": 0.34,
+            "hit_at": null
+          }
+        ],
+        "status": "open",
+        "tp_hits": 0,
+        "remaining_size": 1.0,
+        "realized_r": 0.0,
+        "account_risk_pct": 0.75,
+        "risk_pct": 1.79,
+        "channel": "live",
+        "created_at": "2026-11-21T08:15:00+00:00",
+        "updated_at": "2026-11-21T08:15:00+00:00",
+        "expires_at": null,
+        "closed_at": null,
+        "close_reason": null,
+        "close_price": null
+      }
+    ],
+    "next_cursor": null,
+    "has_more": false,
+    "server_time": "2026-11-21T10:00:00+00:00"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "id": "sig_abc123",
+  "strategy_id": "91",
+  "strategy_name": "demo_rsi",
+  "symbol": "BTC/USDT",
+  "exchange": "kucoin",
+  "market_type": "spot",
+  "leverage": null,
+  "side": "long",
+  "timeframe": "1h",
+  "entry": 64250.5,
+  "sl": 63100.0,
+  "initial_sl": 63100.0,
+  "sl_updated_at": null,
+  "tps": [
+    {
+      "id": "tp1",
+      "price": 65000.0,
+      "portion": 0.33,
+      "hit_at": null
+    },
+    {
+      "id": "tp2",
+      "price": 65800.0,
+      "portion": 0.33,
+      "hit_at": null
+    },
+    {
+      "id": "tp3",
+      "price": 67000.0,
+      "portion": 0.34,
+      "hit_at": null
+    }
+  ],
+  "status": "open",
+  "tp_hits": 0,
+  "remaining_size": 1.0,
+  "realized_r": 0.0,
+  "account_risk_pct": 0.75,
+  "risk_pct": 1.79,
+  "channel": "live",
+  "created_at": "2026-11-21T08:15:00+00:00",
+  "updated_at": "2026-11-21T08:15:00+00:00",
+  "expires_at": null,
+  "closed_at": null,
+  "close_reason": null,
+  "close_price": null
+}

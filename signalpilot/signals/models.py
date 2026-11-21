@@ -1,4 +1,4 @@
-"""Normalized signal models and tolerant mapper (no published JSON schema)."""
+"""Normalized signal models and tolerant mapper (API v2 + legacy fallback)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 SignalStatus = Literal["open", "partial", "closed", "cancelled", "expired", "unknown"]
 SignalSide = Literal["long", "short"]
+SignalChannel = Literal["live", "paper"]
+MarketType = Literal["spot", "usdt_swap"]
 
 
 class TakeProfitLevel(BaseModel):
@@ -22,6 +24,7 @@ class TakeProfitLevel(BaseModel):
     price: float
     portion: float | None = None
     id: str | None = None
+    hit_at: datetime | None = None
 
 
 class EntryZone(BaseModel):
@@ -38,7 +41,11 @@ class NormalizedSignal(BaseModel):
 
     id: str
     strategy_id: str | None = None
+    strategy_name: str | None = None
     symbol: str | None = None
+    exchange: str | None = None
+    market_type: MarketType | None = None
+    leverage: float | None = None
     side: SignalSide | None = None
     entry: float | None = None
     entry_zone: EntryZone | None = None
@@ -47,17 +54,23 @@ class NormalizedSignal(BaseModel):
     # Stop at entry time. ``sl`` moves to breakeven after TP1 on the site, so sizing
     # must use this when the site exposes it (falls back to ``sl`` in the sizer).
     initial_sl: float | None = None
+    sl_updated_at: datetime | None = None
     # Percent of ACCOUNT to risk on this trade (per strategy, resolved by MyTraderBot).
     # NOT the payload's ``risk_pct``, which is the stop distance in %.
     account_risk_pct: float | None = None
+    # Stop distance in % (canonical ``risk_pct``). Never confuse with account_risk_pct.
+    risk_pct: float | None = None
     tps: list[TakeProfitLevel] = Field(default_factory=list)
     timeframe: str | None = None
     score: float | None = None
     status: SignalStatus = "unknown"
+    channel: SignalChannel | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     expires_at: datetime | None = None
+    closed_at: datetime | None = None
     close_reason: str | None = None
+    close_price: float | None = None
     site_stats: dict[str, Any] | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
@@ -67,6 +80,18 @@ class NormalizedSignal(BaseModel):
     def looks_truncated(self) -> bool:
         """Heuristic: list payloads often omit SL/TPs — refresh via GET /ext/signals/{id}."""
         return self.sl is None or not self.tps
+
+
+class SignalListPage(BaseModel):
+    """Cursor page from GET /ext/signals (v2) or a legacy single-shot envelope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[NormalizedSignal] = Field(default_factory=list)
+    next_cursor: str | None = None
+    has_more: bool = False
+    server_time: str | None = None
+    raw_items: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def hash_raw(raw: dict[str, Any]) -> str:
@@ -126,7 +151,7 @@ def _parse_dt(value: Any) -> datetime | None:
     return None
 
 
-# Live MyTraderBot payloads (2026-11-09) use Persian labels for side/status.
+# Live MyTraderBot v2 is English-only; keep Persian aliases for legacy payloads.
 _SIDE_LONG = frozenset(
     {
         "long",
@@ -234,15 +259,9 @@ def _lifecycle_implies_closed(value: Any) -> bool:
     return False
 
 
-def _normalize_status(value: Any, *, raw: dict[str, Any] | None = None) -> SignalStatus:
-    raw = raw or {}
-    if _pick(raw, "closed_at", "closedAt") is not None:
-        return "closed"
-    if _lifecycle_implies_closed(_pick(raw, "lifecycle_status", "lifecycleStatus")):
-        return "closed"
-
+def _status_from_label(value: Any) -> SignalStatus | None:
     if value is None or value == "":
-        return "unknown"
+        return None
     text = str(value).strip()
     text_l = text.lower()
     if text in _STATUS_OPEN or text_l in _STATUS_OPEN:
@@ -257,7 +276,45 @@ def _normalize_status(value: Any, *, raw: dict[str, Any] | None = None) -> Signa
         return "expired"
     if text_l == "unknown":
         return "unknown"
+    return None
+
+
+def _normalize_status(value: Any, *, raw: dict[str, Any] | None = None) -> SignalStatus:
+    """Map status labels; if ``closed_at`` is set, result is ``closed`` or ``cancelled``."""
+    raw = raw or {}
+    labeled = _status_from_label(value)
+
+    if _pick(raw, "closed_at", "closedAt") is not None:
+        if labeled == "cancelled":
+            return "cancelled"
+        return "closed"
+
+    if _lifecycle_implies_closed(_pick(raw, "lifecycle_status", "lifecycleStatus")):
+        return "closed"
+
+    if labeled is not None:
+        return labeled
     return "unknown"
+
+
+def _normalize_channel(value: Any) -> SignalChannel | None:
+    if value is None or value == "":
+        return None
+    text = str(value).strip().lower()
+    if text in ("live", "paper"):
+        return text  # type: ignore[return-value]
+    return None
+
+
+def _normalize_market_type(value: Any) -> MarketType | None:
+    if value is None or value == "":
+        return None
+    text = str(value).strip().lower().replace("-", "_")
+    if text in ("spot", "usdt_swap"):
+        return text  # type: ignore[return-value]
+    if text in ("swap", "perp", "perpetual", "futures", "usdt-m", "usdt_m"):
+        return "usdt_swap"
+    return None
 
 
 def _parse_entry_zone(raw: dict[str, Any]) -> EntryZone | None:
@@ -296,7 +353,8 @@ def _tp_from_item(item: Any, default_id: str | None = None) -> TakeProfitLevel |
             return None
         portion = _as_float(_pick(item, "portion", "pct", "percent", "weight", "size"))
         tp_id = _as_str(_pick(item, "id", "tp_id", "name")) or default_id
-        return TakeProfitLevel(price=price, portion=portion, id=tp_id)
+        hit_at = _parse_dt(_pick(item, "hit_at", "hitAt"))
+        return TakeProfitLevel(price=price, portion=portion, id=tp_id, hit_at=hit_at)
     price = _as_float(item)
     if price is None:
         return None
@@ -336,6 +394,10 @@ def _parse_tps(raw: dict[str, Any]) -> list[TakeProfitLevel]:
             idx = int(key_l[2:])
             level = _tp_from_item(value, default_id=f"tp{idx}")
             if level is not None:
+                # Legacy parallel hit timestamps: tp1_hit_at, …
+                hit = _parse_dt(raw.get(f"tp{idx}_hit_at") or raw.get(f"tp{idx}HitAt"))
+                if hit is not None and level.hit_at is None:
+                    level = level.model_copy(update={"hit_at": hit})
                 numbered.append((idx, level))
     if numbered:
         numbered.sort(key=lambda x: x[0])
@@ -392,25 +454,25 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         logger.error("Dropping signal: payload is not an object")
         return None
 
-
     signal_id = _as_str(_pick(raw, "id", "signal_id", "signalId", "uuid"))
     if not signal_id:
         logger.error("Dropping signal: cannot resolve id from keys %s", sorted(raw.keys())[:20])
         return None
 
-    strategy = _as_str(
+    strategy_id = _as_str(
         _pick(
             raw,
             "strategy_id",
             "strategyId",
             "library_strategy_id",
             "libraryStrategyId",
-            "strategy",
-            "strategy_name",
-            "strategyName",
         )
     )
+    strategy_name = _as_str(_pick(raw, "strategy_name", "strategyName", "strategy"))
     symbol = _as_str(_pick(raw, "symbol", "pair", "ticker", "market"))
+    exchange = _as_str(_pick(raw, "exchange", "venue"))
+    market_type = _normalize_market_type(_pick(raw, "market_type", "marketType"))
+    leverage = _as_float(_pick(raw, "leverage"))
     side_raw = _pick(raw, "side", "direction", "action", "position_side")
     side = _normalize_side(side_raw)
     entry = _as_float(
@@ -426,16 +488,19 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     score = _as_float(_pick(raw, "score", "quality", "confidence", "rating"))
     status_raw = _pick(raw, "status", "state", "signal_status")
     status = _normalize_status(status_raw, raw=raw)
+    channel = _normalize_channel(_pick(raw, "channel"))
     created_at = _parse_dt(_pick(raw, "created_at", "createdAt", "opened_at", "timestamp", "ts"))
     updated_at = _parse_dt(_pick(raw, "updated_at", "updatedAt", "modified_at"))
     expires_at = _parse_dt(_pick(raw, "expires_at", "expiresAt", "expiry", "valid_until"))
+    closed_at = _parse_dt(_pick(raw, "closed_at", "closedAt"))
     close_reason = _as_str(
         _pick(raw, "close_reason", "closeReason", "exit_reason", "lifecycle_status", "reason")
     )
-    # Documented contract also exposes close_price / tp_hits / remaining_size / realized_r.
+    close_price = _as_float(_pick(raw, "close_price", "closePrice", "exit_price", "exitPrice"))
+    # Documented contract also exposes tp_hits / remaining_size / realized_r.
     # Store via raw + optional site_stats flatten; do not invent missing values.
     site_stats = _parse_site_stats(raw)
-    for contract_key in ("close_price", "tp_hits", "remaining_size", "realized_r"):
+    for contract_key in ("tp_hits", "remaining_size", "realized_r"):
         if contract_key in raw and raw[contract_key] is not None:
             site_stats = dict(site_stats or {})
             site_stats.setdefault(contract_key, raw[contract_key])
@@ -465,43 +530,92 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
                 side_raw,
             )
 
-
     return NormalizedSignal(
         id=signal_id,
-        strategy_id=strategy,
+        strategy_id=strategy_id,
+        strategy_name=strategy_name,
         symbol=symbol,
+        exchange=exchange,
+        market_type=market_type,
+        leverage=leverage,
         side=side,
         entry=entry,
         entry_zone=entry_zone,
         entries=entries,
         sl=sl,
         initial_sl=_parse_initial_sl(raw),
+        sl_updated_at=_parse_dt(_pick(raw, "sl_updated_at", "slUpdatedAt")),
         account_risk_pct=_parse_account_risk_pct(raw),
+        risk_pct=_as_float(_pick(raw, "risk_pct", "riskPct")),
         tps=tps,
         timeframe=timeframe,
         score=score,
         status=status,
+        channel=channel,
         created_at=created_at,
         updated_at=updated_at,
         expires_at=expires_at,
+        closed_at=closed_at,
         close_reason=close_reason,
+        close_price=close_price,
         site_stats=site_stats,
         raw=dict(raw),
     )
 
 
 def extract_signal_items(payload: Any) -> list[dict[str, Any]]:
-    """Tolerate list or wrapped envelopes from undocumented response shapes."""
+    """Tolerate list or wrapped envelopes from v2 / legacy response shapes."""
+    return parse_signal_list_payload(payload).raw_items
+
+
+def parse_signal_list_payload(payload: Any) -> SignalListPage:
+    """Parse GET /ext/signals body into a cursor page.
+
+    v2: ``{items, next_cursor, has_more, server_time}``.
+    Legacy: ``{ok, items, total, ...}``, bare list, or single signal object.
+    Legacy envelopes without cursor metadata are treated as complete (``has_more=False``).
+    """
+    empty = SignalListPage()
     if payload is None:
-        return []
+        return empty
+
     if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if isinstance(payload, dict):
-        for key in ("items", "signals", "data", "results", "rows"):
-            value = payload.get(key)
-            if isinstance(value, list):
-                return [item for item in value if isinstance(item, dict)]
-        # Single signal object
+        raw_items = [item for item in payload if isinstance(item, dict)]
+        signals = [s for s in (normalize_signal(i) for i in raw_items) if s is not None]
+        return SignalListPage(items=signals, raw_items=raw_items, has_more=False)
+
+    if not isinstance(payload, dict):
+        return empty
+
+    found_items: list[dict[str, Any]] | None = None
+    for key in ("items", "signals", "data", "results", "rows"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            found_items = [item for item in value if isinstance(item, dict)]
+            break
+    if found_items is None:
         if any(k in payload for k in ("id", "signal_id", "signalId", "uuid")):
-            return [payload]
-    return []
+            found_items = [payload]
+        else:
+            found_items = []
+    raw_items = found_items
+
+    next_cursor = _as_str(payload.get("next_cursor") or payload.get("nextCursor"))
+    server_time = _as_str(payload.get("server_time") or payload.get("serverTime"))
+
+    if "has_more" in payload or "hasMore" in payload:
+        has_more = bool(payload.get("has_more", payload.get("hasMore")))
+    elif next_cursor:
+        # Cursor present without explicit flag ⇒ assume another page.
+        has_more = True
+    else:
+        has_more = False
+
+    signals = [s for s in (normalize_signal(i) for i in raw_items) if s is not None]
+    return SignalListPage(
+        items=signals,
+        next_cursor=next_cursor,
+        has_more=has_more,
+        server_time=server_time,
+        raw_items=raw_items,
+    )
