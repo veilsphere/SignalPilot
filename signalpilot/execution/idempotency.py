@@ -1,11 +1,12 @@
-"""clientOrderId helpers and processed-signal tracking.
-
-Phase 0: stub. Phase 2/4 persist mappings in sqlite.
-"""
+"""clientOrderId helpers and processed-order tracking in sqlite."""
 
 from __future__ import annotations
 
 import re
+import sqlite3
+from typing import Any
+
+from signalpilot.storage import db as storage
 
 _SANITIZE = re.compile(r"[^A-Za-z0-9]")
 
@@ -16,3 +17,38 @@ def make_client_order_id(signal_id: str, leg: str, n: int = 0, *, max_len: int =
     leg_s = _SANITIZE.sub("", leg)[:6]
     raw = f"mtb{short}{leg_s}{n}"
     return raw[:max_len]
+
+
+def remember_order(
+    conn: sqlite3.Connection,
+    *,
+    client_order_id: str,
+    exchange_order_id: str | None,
+    signal_id: str | None,
+    leg: str,
+    symbol: str | None,
+    side: str | None,
+    status: str | None,
+    qty: float | None,
+    filled: float | None = 0.0,
+    price: float | None = None,
+) -> None:
+    storage.upsert_order(
+        conn,
+        client_order_id=client_order_id,
+        exchange_order_id=exchange_order_id,
+        signal_id=signal_id,
+        leg=leg,
+        symbol=symbol,
+        side=side,
+        status=status,
+        qty=qty,
+        filled=filled,
+        price=price,
+    )
+
+
+def find_existing(
+    conn: sqlite3.Connection, client_order_id: str
+) -> dict[str, Any] | None:
+    return storage.get_order_by_client_id(conn, client_order_id)

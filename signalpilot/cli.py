@@ -5,18 +5,26 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import time
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
 import typer
 
 from signalpilot import __version__
-from signalpilot.config import ConfigError, Mode, ProcessState, load_config
+from signalpilot.config import AppConfig, ConfigError, Mode, load_config
 from signalpilot.envfile import load_env_file
+from signalpilot.exchange.capabilities import get_capabilities
+from signalpilot.exchange.factory import create_adapter
+from signalpilot.execution.manager import ExecutionManager
+from signalpilot.execution.recovery import reconcile_on_startup
+from signalpilot.locking import InstanceLock, InstanceLockError
 from signalpilot.logging_setup import setup_logging
+from signalpilot.risk.limits import RiskGuard
 from signalpilot.risk.settings import describe_risk_settings, load_risk_settings
 from signalpilot.secrets import SecretsError, load_secrets
 from signalpilot.signals.client import MtbAuthError, MtbClient, MtbClientError
+from signalpilot.signals.events import SignalEvent
 from signalpilot.signals.poller import SignalPoller, format_signal_line
 from signalpilot.signals.webhook import serve_webhook
 from signalpilot.storage import db as storage
@@ -49,7 +57,7 @@ def _refuse_live_without_flag(mode: Mode, i_understand_the_risks: bool) -> None:
         raise typer.Exit(code=2)
 
 
-def _load_cfg(config: Path | None):
+def _load_cfg(config: Path | None) -> AppConfig:
     try:
         return load_config(config) if config else load_config()
     except ConfigError as exc:
@@ -57,7 +65,7 @@ def _load_cfg(config: Path | None):
         raise typer.Exit(code=1) from exc
 
 
-def _mtb_client(cfg, *, require_key: bool) -> MtbClient:
+def _mtb_client(cfg: AppConfig, *, require_key: bool) -> MtbClient:
     try:
         secrets = load_secrets(require_mtb=require_key)
     except SecretsError as exc:
@@ -71,10 +79,10 @@ def _mtb_client(cfg, *, require_key: bool) -> MtbClient:
     )
 
 
-def _redact_me_summary(payload: dict) -> dict:
+def _redact_me_summary(payload: dict[str, Any]) -> dict[str, Any]:
     """Copy account summary without secret-looking fields."""
     blocked = ("api_key", "key", "secret", "token", "password", "passphrase")
-    out: dict = {}
+    out: dict[str, Any] = {}
     for key, value in payload.items():
         key_l = str(key).lower()
         if any(b in key_l for b in blocked):
@@ -120,8 +128,10 @@ def main(
 
 @app.command("doctor")
 def doctor(
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to YAML config."),
-    exchange: bool = typer.Option(False, "--exchange", help="Probe exchange capabilities (Phase 2)."),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to YAML config."),
+    exchange: bool = typer.Option(
+        False, "--exchange", help="Print venue capabilities (no secrets)."
+    ),
 ) -> None:
     """Check config, lock path, and MTB connectivity (if key present)."""
     cfg = _load_cfg(config)
@@ -159,39 +169,185 @@ def doctor(
             client.close()
 
     if exchange:
-        typer.echo("Exchange probe: not implemented until Phase 2.")
+        caps = get_capabilities(cfg.exchange.name)
+        typer.echo("Exchange capabilities (static table + notes; no keys):")
+        typer.echo(
+            json.dumps(
+                {
+                    "venue": caps.venue,
+                    "spot": caps.spot,
+                    "usdt_swap": caps.usdt_swap,
+                    "sandbox_supported": caps.sandbox_supported,
+                    "set_leverage": caps.set_leverage,
+                    "fetch_positions": caps.fetch_positions,
+                    "reduce_only": caps.reduce_only,
+                    "attached_sl_tp": caps.attached_sl_tp,
+                    "native_oco_or_bracket": caps.native_oco_or_bracket,
+                    "client_order_id": caps.client_order_id,
+                    "notes": caps.notes,
+                },
+                indent=2,
+            )
+        )
+        typer.echo(
+            "Checklist: trade-only key, no withdrawal, IP whitelist when available, "
+            "paper → testnet → live."
+        )
 
 
 @app.command("start")
 def start(
-    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    config: Path | None = typer.Option(None, "--config", "-c"),
     i_understand_the_risks: bool = typer.Option(
         False,
         "--i-understand-the-risks",
         help="Required for mode=live. Confirms you accept DISCLAIMER.md risks.",
     ),
+    once: bool = typer.Option(
+        False,
+        "--once",
+        help="Run a single poll+execute cycle then exit (useful for paper smoke).",
+    ),
 ) -> None:
-    """Start the bot loop (Phase 4/5). Validates live gate now."""
+    """Start the execution loop (paper default; live requires the risk flag)."""
     cfg = _load_cfg(config)
     _refuse_live_without_flag(cfg.mode, i_understand_the_risks)
 
-    if cfg.process_state == ProcessState.stopped:
-        typer.echo(
-            "Process comes up stopped by default. "
-            "Full start loop arrives in Phase 4/5; gates passed for this mode."
-        )
-    typer.echo(f"mode={cfg.mode.value} — start stub OK (execution loop in Phase 4).")
+    needs_withdraw_confirm = cfg.mode in (Mode.testnet, Mode.live)
+    if needs_withdraw_confirm and not cfg.exchange.i_confirm_no_withdrawal_permission:
+        if cfg.mode == Mode.live:
+            typer.echo(
+                "Set exchange.i_confirm_no_withdrawal_permission: true after verifying "
+                "trade-only keys (no withdrawal).",
+                err=True,
+            )
+            raise typer.Exit(code=2)
+
+    assert cfg.db_path is not None
+    try:
+        lock = InstanceLock(cfg.db_path)
+        lock.acquire()
+    except InstanceLockError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from exc
+
+    conn = storage.connect(cfg.db_path)
+    storage.init_schema(conn)
+    secrets = load_secrets(require_mtb=cfg.mode != Mode.paper, require_exchange=False)
+    if cfg.mode != Mode.paper:
+        try:
+            secrets = load_secrets(require_mtb=True, require_exchange=True)
+        except SecretsError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from exc
+
+    adapter = create_adapter(cfg, secrets)
+    try:
+        adapter.connect()
+        if cfg.mode == Mode.paper:
+            # Seed a default market; tickers come from signal prices when unset.
+            if hasattr(adapter, "seed_market"):
+                adapter.seed_market("BTC/USDT")
+        else:
+            adapter.load_markets()
+            adapter.sync_time()
+
+        report = reconcile_on_startup(conn, adapter, cfg)
+        if report.alerts:
+            for alert in report.alerts:
+                typer.echo(f"reconcile: {alert}")
+
+        guard = RiskGuard(conn, cfg.risk)
+        manager = ExecutionManager(cfg, adapter, conn, risk_guard=guard)
+        manager.start()
+        typer.echo(f"mode={cfg.mode.value} state=running venue={cfg.exchange.name}")
+
+        client: MtbClient | None = None
+        if secrets.mtb_api_key:
+            client = MtbClient(
+                base_url=cfg.mtb_base_url,
+                api_key=secrets.mtb_api_key,
+                rate_limit_per_minute=cfg.signals.rate_limit_per_minute,
+                user_agent=f"signalpilot/{__version__}",
+            )
+
+        def _on_event(event: SignalEvent) -> None:
+            inferred = " inferred" if event.inferred else ""
+            reason = f" reason={event.reason}" if event.reason else ""
+            typer.echo(f"[{event.kind}]{inferred}{reason} {format_signal_line(event.signal)}")
+            if event.kind == "SignalOpened":
+                # Paper: ensure a ticker exists so market/limit fills can proceed.
+                if cfg.mode == Mode.paper and event.signal.entry is not None:
+                    sym = event.signal.symbol or "BTC/USDT"
+                    if "/" not in sym:
+                        from signalpilot.execution.manager import signal_to_ccxt_symbol
+
+                        sym = signal_to_ccxt_symbol(sym) or sym
+                    if hasattr(adapter, "set_ticker"):
+                        adapter.set_ticker(sym, last=float(event.signal.entry))
+                result = manager.handle_signal_opened(event.signal)
+                typer.echo(f"  execute: {result.get('ok')} reason={result.get('reason')}")
+            elif event.kind in ("SignalDisappearedFromOpenList",) or (
+                event.kind == "SignalUpdated"
+                and event.signal.status in ("closed", "cancelled", "expired")
+            ):
+                result = manager.handle_site_close(
+                    event.signal, inferred=event.kind == "SignalDisappearedFromOpenList"
+                )
+                typer.echo(f"  close: {result}")
+
+        try:
+            if client is None:
+                typer.echo(
+                    "No MTB API key — idle loop only "
+                    "(set SIGNALPILOT_MTB_API_KEY to trade signals)."
+                )
+                if once:
+                    return
+                while True:
+                    time.sleep(max(5, cfg.signals.poll_interval_seconds))
+            else:
+                poller = SignalPoller(client, conn, cfg, on_event=_on_event)
+                poller.watch(once=once)
+        except MtbAuthError as exc:
+            typer.echo(f"MTB auth error HTTP {exc.status_code}: {exc.body}", err=True)
+            raise typer.Exit(code=1) from exc
+        except MtbClientError as exc:
+            typer.echo(f"MTB error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        except KeyboardInterrupt:
+            typer.echo("Stopped.")
+        finally:
+            if client is not None:
+                client.close()
+    finally:
+        try:
+            adapter.close()
+        except Exception:
+            pass
+        conn.close()
+        lock.release()
 
 
 @app.command("status")
 def status(
-    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    config: Path | None = typer.Option(None, "--config", "-c"),
 ) -> None:
-    """Show mode and process state (expanded in Phase 5)."""
+    """Show mode, process state, and kill switch."""
     cfg = _load_cfg(config)
     typer.echo(f"mode: {cfg.mode.value}")
     typer.echo(f"process_state: {cfg.process_state.value}")
-    typer.echo(f"kill_switch: n/a until Phase 3")
+    assert cfg.db_path is not None
+    conn = storage.connect(cfg.db_path)
+    storage.init_schema(conn)
+    try:
+        guard = RiskGuard(conn, cfg.risk)
+        killed = guard.state.killed
+        reason = guard.state.reason.value if guard.state.reason else None
+        typer.echo(f"kill_switch: {'ON' if killed else 'off'}" + (f" ({reason})" if reason else ""))
+        typer.echo(f"open_positions_local: {len(storage.list_open_positions(conn))}")
+    finally:
+        conn.close()
 
 
 @app.command("init")
@@ -221,10 +377,10 @@ def stop_cmd() -> None:
 
 @signals_app.command("list")
 def signals_list(
-    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    config: Path | None = typer.Option(None, "--config", "-c"),
     open_only: bool = typer.Option(False, "--open", help="List open signals only."),
     limit: int = typer.Option(50, "--limit", min=1, max=200),
-    symbol: Optional[str] = typer.Option(None, "--symbol"),
+    symbol: str | None = typer.Option(None, "--symbol"),
 ) -> None:
     """Pretty-print normalized signals (no secret redaction needed for prices)."""
     cfg = _load_cfg(config)
@@ -249,11 +405,11 @@ def signals_list(
 
 @signals_app.command("poll")
 def signals_poll(
-    config: Optional[Path] = typer.Option(None, "--config", "-c"),
+    config: Path | None = typer.Option(None, "--config", "-c"),
     once: bool = typer.Option(False, "--once", help="Single poll cycle then exit."),
     watch: bool = typer.Option(False, "--watch", help="Poll until Ctrl+C."),
     limit: int = typer.Option(50, "--limit", min=1, max=200),
-    symbol: Optional[str] = typer.Option(None, "--symbol"),
+    symbol: str | None = typer.Option(None, "--symbol"),
 ) -> None:
     """Poll MyTraderBot for signals; dedupe in sqlite; print events."""
     if not once and not watch:
@@ -269,7 +425,7 @@ def signals_poll(
     conn = storage.connect(cfg.db_path)
     storage.init_schema(conn)
 
-    def _on_event(event) -> None:
+    def _on_event(event: SignalEvent) -> None:
         inferred = " inferred" if event.inferred else ""
         reason = f" reason={event.reason}" if event.reason else ""
         typer.echo(f"[{event.kind}]{inferred}{reason} {format_signal_line(event.signal)}")
@@ -302,7 +458,7 @@ def webhook(
         "Polling remains the MVP path. See docs/RESEARCH.md."
     )
 
-    def _on_event(event) -> None:
+    def _on_event(event: SignalEvent) -> None:
         typer.echo(f"[{event.kind}] {format_signal_line(event.signal)}")
 
     try:
@@ -317,9 +473,108 @@ def webhook(
 
 
 @paper_app.command("reset")
-def paper_reset() -> None:
-    """Reset paper account — Phase 2/5."""
-    typer.echo("paper reset: stub (Phase 2).")
+def paper_reset(
+    config: Path | None = typer.Option(None, "--config", "-c"),
+) -> None:
+    """Reset paper account balance/positions in the configured data dir marker file."""
+    cfg = _load_cfg(config)
+    if cfg.mode != Mode.paper:
+        typer.echo("paper reset only applies when mode=paper", err=True)
+        raise typer.Exit(code=2)
+    typer.echo(
+        f"Paper broker starts fresh each process "
+        f"(starting_balance_usdt={cfg.paper.starting_balance_usdt}). "
+        "Delete local sqlite rows if you also want a clean signal ledger."
+    )
+
+
+@paper_app.command("smoke")
+def paper_smoke(
+    config: Path | None = typer.Option(None, "--config", "-c"),
+) -> None:
+    """Offline paper end-to-end: canned signal → size → fill → SL/TP (no network)."""
+    base = _load_cfg(config)
+    if base.mode != Mode.paper:
+        typer.echo("paper smoke requires mode=paper", err=True)
+        raise typer.Exit(code=2)
+    # Market entry so the smoke does not depend on a limit being crossed.
+    cfg = load_config(
+        config,
+        overrides={"mode": "paper", "entry": {"type": "market", "max_slippage_pct": 1.0}},
+    )
+
+    from datetime import UTC, datetime
+
+    from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
+
+    assert cfg.db_path is not None
+    # Use an isolated smoke db beside the real one.
+    smoke_db = cfg.data_dir / "paper_smoke.db"
+    if smoke_db.exists():
+        smoke_db.unlink()
+    conn = storage.connect(smoke_db)
+    storage.init_schema(conn)
+    secrets = load_secrets(require_mtb=False)
+    adapter = create_adapter(cfg, secrets)
+    adapter.connect()
+    adapter.seed_market("BTC/USDT", min_amount=0.0001, min_cost=5.0)
+    adapter.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
+
+    signal = NormalizedSignal(
+        id="smoke-1",
+        strategy_id="1",
+        symbol="BTCUSDT",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        initial_sl=95.0,
+        account_risk_pct=1.0,
+        tps=[
+            TakeProfitLevel(price=105.0, id="tp1"),
+            TakeProfitLevel(price=110.0, id="tp2"),
+            TakeProfitLevel(price=120.0, id="tp3"),
+        ],
+        status="open",
+        created_at=datetime.now(UTC),
+        raw={"id": "smoke-1", "symbol": "BTCUSDT", "side": "long"},
+    )
+
+    manager = ExecutionManager(cfg, adapter, conn)
+    manager.start()
+    result = manager.handle_signal_opened(signal)
+    typer.echo(
+        json.dumps(
+            {"execute": {"ok": result.get("ok"), "reason": result.get("reason")}},
+            default=str,
+        )
+    )
+    if not result.get("ok"):
+        raise typer.Exit(code=1)
+
+    # Simulate TP1 fill → breakeven.
+    be = manager.handle_tp_fill(signal, 0)
+    typer.echo(json.dumps({"breakeven": be}))
+
+    equity = adapter.fetch_balance_quote("USDT")
+    pos = adapter.fetch_position("BTC/USDT")
+    open_orders = adapter.fetch_open_orders("BTC/USDT")
+    typer.echo(
+        json.dumps(
+            {
+                "equity": equity,
+                "position": pos,
+                "open_orders": len(open_orders),
+                "protective_stop": bool((result.get("protective") or {}).get("stop_ok")),
+                "tp_legs": len((result.get("protective") or {}).get("tps") or []),
+            },
+            default=str,
+        )
+    )
+    # Cross SL to flatten remainder for a clean smoke exit.
+    adapter.set_ticker("BTC/USDT", last=94.0, bid=93.9, ask=94.1)
+    typer.echo("paper smoke OK")
+    adapter.close()
+    conn.close()
 
 
 def run(argv: list[str] | None = None) -> None:

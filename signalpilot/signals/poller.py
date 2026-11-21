@@ -31,6 +31,7 @@ class SignalPoller:
         refresh_truncated: bool = True,
     ) -> None:
         self.client = client
+        self.app_config: AppConfig | None
         if isinstance(config, AppConfig):
             self.app_config = config
             self.filters = config.signals
@@ -131,7 +132,8 @@ class SignalPoller:
         seen_ids = {s.id for s in signals}
 
         for signal in signals:
-            # Open-list poll: treat unknown status as open for disappearance tracking.
+            # Open-list poll: treat unknown as open for disappearance tracking.
+            # Keep documented ``partial`` as-is (still counts as open in list_open_ids).
             if only_open and signal.status == "unknown":
                 signal = signal.model_copy(update={"status": "open"})
             events.extend(self.process_signal(signal, now=now))
@@ -201,12 +203,16 @@ def collect_events(
 
 def format_signal_line(signal: NormalizedSignal) -> str:
     tps = ",".join(str(tp.price) for tp in signal.tps) if signal.tps else "-"
-    entry = signal.entry
-    if entry is None and signal.entry_zone is not None:
-        entry = f"{signal.entry_zone.low}-{signal.entry_zone.high}"
+    entry_s: str
+    if signal.entry is not None:
+        entry_s = str(signal.entry)
+    elif signal.entry_zone is not None:
+        entry_s = f"{signal.entry_zone.low}-{signal.entry_zone.high}"
+    else:
+        entry_s = "-"
     return (
         f"{signal.id}  {signal.symbol or '?'}  {signal.side or '?'}  "
-        f"entry={entry}  sl={signal.sl}  tps=[{tps}]  "
+        f"entry={entry_s}  sl={signal.sl}  tps=[{tps}]  "
         f"status={signal.status}  strategy={signal.strategy_id or '-'}"
     )
 

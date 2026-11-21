@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 logger = logging.getLogger(__name__)
 
-SignalStatus = Literal["open", "closed", "cancelled", "expired", "unknown"]
+SignalStatus = Literal["open", "partial", "closed", "cancelled", "expired", "unknown"]
 SignalSide = Literal["long", "short"]
 
 
@@ -157,6 +157,16 @@ _STATUS_OPEN = frozenset(
         "فعال",
     }
 )
+# Documented English contract includes ``partial`` (still working / size left).
+_STATUS_PARTIAL = frozenset(
+    {
+        "partial",
+        "partially_filled",
+        "partially-filled",
+        "جزئی",
+        "جزئي",
+    }
+)
 _STATUS_CLOSED = frozenset(
     {
         "closed",
@@ -170,7 +180,6 @@ _STATUS_CLOSED = frozenset(
         "بسته",
     }
 )
-# "جزئی" (partial) is only treated as closed when closed_at / lifecycle says so.
 _STATUS_CANCELLED = frozenset({"cancelled", "canceled", "لغو", "کنسل"})
 _STATUS_EXPIRED = frozenset({"expired", "منقضی", "منقضي"})
 
@@ -238,6 +247,8 @@ def _normalize_status(value: Any, *, raw: dict[str, Any] | None = None) -> Signa
     text_l = text.lower()
     if text in _STATUS_OPEN or text_l in _STATUS_OPEN:
         return "open"
+    if text in _STATUS_PARTIAL or text_l in _STATUS_PARTIAL:
+        return "partial"
     if text in _STATUS_CLOSED or text_l in _STATUS_CLOSED:
         return "closed"
     if text in _STATUS_CANCELLED or text_l in _STATUS_CANCELLED:
@@ -421,7 +432,13 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     close_reason = _as_str(
         _pick(raw, "close_reason", "closeReason", "exit_reason", "lifecycle_status", "reason")
     )
+    # Documented contract also exposes close_price / tp_hits / remaining_size / realized_r.
+    # Store via raw + optional site_stats flatten; do not invent missing values.
     site_stats = _parse_site_stats(raw)
+    for contract_key in ("close_price", "tp_hits", "remaining_size", "realized_r"):
+        if contract_key in raw and raw[contract_key] is not None:
+            site_stats = dict(site_stats or {})
+            site_stats.setdefault(contract_key, raw[contract_key])
 
     if side is None:
         inferred = _infer_side_from_levels(entry, sl)

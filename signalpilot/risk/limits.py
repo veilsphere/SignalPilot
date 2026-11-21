@@ -1,15 +1,19 @@
-"""Account-level risk limits and kill switches.
-
-Phase 0: stub types. Phase 3 persists kill state so restarts do not reopen.
-"""
+"""Account-level risk limits and kill switches (persisted across restarts)."""
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
+
+from signalpilot.config import RiskConfig
+from signalpilot.storage import db as storage
+
+logger = logging.getLogger(__name__)
 
 
-class KillReason(str, Enum):
+class KillReason(StrEnum):
     daily_loss = "daily_loss"
     max_drawdown = "max_drawdown"
     manual = "manual"
@@ -20,6 +24,7 @@ class RiskState:
     killed: bool = False
     reason: KillReason | None = None
     equity_high_water: float | None = None
+    session_realized_pnl: float = 0.0
 
 
 @dataclass
@@ -91,9 +96,81 @@ class OpenRiskBook:
     def close(self, signal_id: str) -> None:
         self._positions.pop(signal_id, None)
 
+    def open_count(self) -> int:
+        return len(self._positions)
+
+    def count_for_symbol(self, symbol: str, symbol_by_signal: dict[str, str]) -> int:
+        return sum(1 for sid in self._positions if symbol_by_signal.get(sid) == symbol)
+
 
 def check_can_open_new(*, state: RiskState, open_positions: int, max_concurrent: int) -> bool:
     """Return False if kill switch or concurrency caps block a new entry."""
     if state.killed:
         return False
     return open_positions < max_concurrent
+
+
+class RiskGuard:
+    """Persisted kill switch + concurrency / daily-loss / drawdown gates."""
+
+    def __init__(self, conn: sqlite3.Connection, config: RiskConfig) -> None:
+        self.conn = conn
+        self.config = config
+        persisted = storage.load_risk_state(conn)
+        reason = KillReason(persisted.reason) if persisted.reason else None
+        self.state = RiskState(
+            killed=persisted.killed,
+            reason=reason,
+            equity_high_water=persisted.equity_high_water,
+            session_realized_pnl=persisted.session_realized_pnl,
+        )
+
+    def _persist(self) -> None:
+        storage.save_risk_state(
+            self.conn,
+            storage.PersistedRiskState(
+                killed=self.state.killed,
+                reason=self.state.reason.value if self.state.reason else None,
+                equity_high_water=self.state.equity_high_water,
+                session_realized_pnl=self.state.session_realized_pnl,
+            ),
+        )
+
+    def kill(self, reason: KillReason) -> None:
+        self.state.killed = True
+        self.state.reason = reason
+        self._persist()
+        logger.error("KILL SWITCH engaged reason=%s", reason.value)
+
+    def reset_kill(self) -> None:
+        self.state.killed = False
+        self.state.reason = None
+        self._persist()
+
+    def observe_equity(self, equity: float) -> None:
+        if not (equity > 0):
+            return
+        hw = self.state.equity_high_water
+        if hw is None or equity > hw:
+            self.state.equity_high_water = equity
+            self._persist()
+            return
+        assert hw is not None
+        dd_pct = (hw - equity) / hw * 100.0
+        if dd_pct >= self.config.max_drawdown_pct:
+            self.kill(KillReason.max_drawdown)
+
+    def record_realized_pnl(self, pnl: float, *, equity: float) -> None:
+        self.state.session_realized_pnl += pnl
+        self._persist()
+        if equity > 0:
+            loss_pct = -self.state.session_realized_pnl / equity * 100.0
+            if self.state.session_realized_pnl < 0 and loss_pct >= self.config.daily_loss_limit_pct:
+                self.kill(KillReason.daily_loss)
+
+    def can_open_new(self, *, open_positions: int) -> tuple[bool, str | None]:
+        if self.state.killed:
+            return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
+        if open_positions >= self.config.max_concurrent_positions:
+            return False, "max_concurrent_positions"
+        return True, None

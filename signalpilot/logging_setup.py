@@ -56,14 +56,15 @@ def setup_logging(level: int = logging.INFO, *, handlers: Iterable[logging.Handl
     root.setLevel(level)
     redactor = RedactingFilter()
 
+    target_handlers: list[logging.Handler]
     if handlers is None:
         if not root.handlers:
-            handler = logging.StreamHandler()
-            handler.setFormatter(
+            stream_handler = logging.StreamHandler()
+            stream_handler.setFormatter(
                 logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
             )
-            root.addHandler(handler)
-        target_handlers = root.handlers
+            root.addHandler(stream_handler)
+        target_handlers = list(root.handlers)
     else:
         root.handlers.clear()
         for handler in handlers:

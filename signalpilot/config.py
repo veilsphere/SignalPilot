@@ -100,6 +100,10 @@ class RiskConfig(BaseModel):
     cooldown_seconds_after_sl: int = Field(default=0, ge=0)
 
 
+def _default_sides() -> list[Literal["long", "short"]]:
+    return ["long", "short"]
+
+
 class SignalsFilterConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -109,7 +113,7 @@ class SignalsFilterConfig(BaseModel):
     strategy_ids: list[str] = Field(default_factory=list)
     symbol_allow: list[str] = Field(default_factory=list)
     symbol_deny: list[str] = Field(default_factory=list)
-    side_allow: list[Literal["long", "short"]] = Field(default_factory=lambda: ["long", "short"])
+    side_allow: list[Literal["long", "short"]] = Field(default_factory=_default_sides)
     min_score: float | None = None
     min_site_win_rate: float | None = None
     min_site_trades: int | None = None
@@ -128,7 +132,20 @@ class SignalsFilterConfig(BaseModel):
 class ExchangeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Literal["binance", "bybit", "okx", "bitget", "kucoin", "gate"] = "binance"
+    name: Literal[
+        "binance",
+        "bybit",
+        "okx",
+        "bitget",
+        "kucoin",
+        "gate",
+        "lbank",
+        "toobit",
+        "bitunix",
+        "mexc",
+        "xt",
+        "weex",
+    ] = "binance"
     market_type: Literal["usdt_swap", "spot"] = "spot"
     i_confirm_no_withdrawal_permission: bool = False
 

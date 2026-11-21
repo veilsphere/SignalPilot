@@ -1,13 +1,13 @@
-"""CCXT exchange wrapper.
-
-Phase 0: empty interface. Phase 2 implements connect, orders, protective stops,
-precision helpers, and timeout-then-reconcile idempotency.
-"""
+"""Exchange adapter interface shared by paper, CCXT, and native REST venues."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, runtime_checkable
+
+OrderSide = Literal["buy", "sell"]
+OrderType = Literal["market", "limit"]
+AdapterMode = Literal["paper", "testnet", "live"]
 
 
 @dataclass(frozen=True)
@@ -18,37 +18,106 @@ class PrecisionResult:
     reject_reason: str | None = None
 
 
-class ExchangeAdapter:
-    """Long-lived exchange instance per process. No private orders in paper mode."""
+@dataclass(frozen=True)
+class MarketInfo:
+    """Normalized market constraints used by sizing and precision helpers."""
 
-    def __init__(self, *, venue: str, mode: Literal["paper", "testnet", "live"]) -> None:
-        self.venue = venue
-        self.mode = mode
+    symbol: str
+    base: str
+    quote: str
+    amount_precision: int | None = None
+    price_precision: int | None = None
+    amount_step: float | None = None
+    price_step: float | None = None
+    min_amount: float = 0.0
+    min_cost: float = 0.0
+    active: bool = True
 
-    def connect(self) -> None:
-        """Load credentials (testnet/live), construct ccxt client — Phase 2."""
-        raise NotImplementedError("Phase 2: exchange adapter")
 
-    def load_markets(self) -> dict[str, Any]:
-        raise NotImplementedError("Phase 2: exchange adapter")
+class ExchangeError(RuntimeError):
+    """Adapter-level failure (network, venue reject, capability gate)."""
 
-    def sync_time(self) -> None:
-        raise NotImplementedError("Phase 2: exchange adapter")
 
-    def fetch_balance_quote(self) -> float:
-        raise NotImplementedError("Phase 2: exchange adapter")
+class SandboxUnsupportedError(ExchangeError):
+    """Testnet requested but venue has no distinct sandbox URL."""
 
-    def fetch_position(self, symbol: str) -> dict[str, Any] | None:
-        raise NotImplementedError("Phase 2: exchange adapter")
 
-    def fetch_ticker(self, symbol: str) -> dict[str, Any]:
-        raise NotImplementedError("Phase 2: exchange adapter")
+class CapabilityError(ExchangeError):
+    """Requested operation is unsupported for this venue/market type."""
 
-    def create_order(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        raise NotImplementedError("Phase 2: exchange adapter")
 
-    def amount_to_precision(self, symbol: str, amount: float, price: float) -> PrecisionResult:
-        raise NotImplementedError("Phase 2: exchange adapter")
+@runtime_checkable
+class ExchangeAdapter(Protocol):
+    """Long-lived exchange instance per process. Paper never hits private order APIs."""
 
-    def price_to_precision(self, symbol: str, price: float) -> PrecisionResult:
-        raise NotImplementedError("Phase 2: exchange adapter")
+    venue: str
+    mode: AdapterMode
+
+    def connect(self) -> None: ...
+
+    def close(self) -> None: ...
+
+    def load_markets(self) -> dict[str, MarketInfo]: ...
+
+    def sync_time(self) -> None: ...
+
+    def fetch_balance_quote(self, quote: str = "USDT") -> float: ...
+
+    def fetch_position(self, symbol: str) -> dict[str, Any] | None: ...
+
+    def fetch_ticker(self, symbol: str) -> dict[str, Any]: ...
+
+    def create_order(
+        self,
+        symbol: str,
+        side: OrderSide,
+        order_type: OrderType,
+        amount: float,
+        price: float | None = None,
+        *,
+        client_order_id: str | None = None,
+        reduce_only: bool = False,
+        params: dict[str, Any] | None = None,
+    ) -> dict[str, Any]: ...
+
+    def fetch_order(
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ) -> dict[str, Any] | None: ...
+
+    def fetch_open_orders(self, symbol: str | None = None) -> list[dict[str, Any]]: ...
+
+    def cancel_order(
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ) -> dict[str, Any]: ...
+
+    def set_leverage_and_margin(
+        self, symbol: str, leverage: int, margin_mode: Literal["isolated", "cross"]
+    ) -> None: ...
+
+    def place_protective_stop(
+        self,
+        symbol: str,
+        side: OrderSide,
+        amount: float,
+        stop_price: float,
+        *,
+        client_order_id: str | None = None,
+        reduce_only: bool = True,
+    ) -> dict[str, Any]: ...
+
+    def place_take_profit(
+        self,
+        symbol: str,
+        side: OrderSide,
+        amount: float,
+        tp_price: float,
+        *,
+        client_order_id: str | None = None,
+        reduce_only: bool = True,
+    ) -> dict[str, Any]: ...
+
+    def amount_to_precision(self, symbol: str, amount: float, price: float) -> PrecisionResult: ...
+
+    def price_to_precision(self, symbol: str, price: float) -> PrecisionResult: ...
+
+    def supports_client_order_id(self) -> bool: ...

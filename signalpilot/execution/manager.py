@@ -1,27 +1,73 @@
-"""Execution manager: signal → orders → protective legs.
-
-Phase 0: stub. Phase 4 implements lifecycle, BE/trailing/time-stop, site closes.
-Sizing (Phase 3) is available via ``plan_entry``; it never places orders.
-"""
+"""Execution manager: signal → orders → protective legs (paper + live adapters)."""
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+from typing import Any, Literal
+
 from signalpilot.config import AppConfig, ProcessState
+from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
+from signalpilot.risk.limits import RiskGuard
 from signalpilot.risk.sizing import MarketLimits, PositionSizer, SizingResult
 from signalpilot.signals.models import NormalizedSignal
+from signalpilot.storage import db as storage
+
+logger = logging.getLogger(__name__)
+
+OrderSide = Literal["buy", "sell"]
+
+
+def _tp_portions(n: int, split: str, custom: list[float] | None) -> list[float]:
+    if n <= 0:
+        return []
+    if n == 1:
+        return [1.0]
+    if split == "custom" and custom:
+        if abs(sum(custom) - 1.0) > 1e-9 or len(custom) != n:
+            raise ValueError("custom_portions must match TP count and sum to 1.0")
+        return list(custom)
+    if split == "first_heavy":
+        first = 0.5
+        rest = (1.0 - first) / (n - 1)
+        return [first] + [rest] * (n - 1)
+    return [1.0 / n] * n
+
+
+def signal_to_ccxt_symbol(symbol: str | None) -> str | None:
+    if not symbol:
+        return None
+    s = symbol.strip().upper()
+    if "/" in s:
+        return s
+    # BTCUSDT → BTC/USDT (assume USDT quote when trailing).
+    for quote in ("USDT", "USDC", "USD", "BTC", "ETH"):
+        if s.endswith(quote) and len(s) > len(quote):
+            return f"{s[: -len(quote)]}/{quote}"
+    return s
 
 
 class ExecutionManager:
     """Turns accepted signals into exchange orders. Starts in stopped state."""
 
-    def __init__(self, config: AppConfig) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        adapter: Any,
+        conn: sqlite3.Connection,
+        *,
+        risk_guard: RiskGuard | None = None,
+    ) -> None:
         self.config = config
+        self.adapter = adapter
+        self.conn = conn
         self.state: ProcessState = ProcessState.stopped
         self.sizer = PositionSizer(config=config.sizing, leverage=config.leverage)
+        self.risk_guard = risk_guard or RiskGuard(conn, config.risk)
+        self._symbol_by_signal: dict[str, str] = {}
 
     def start(self) -> None:
-        """Transition to running. Live mode still requires CLI risk flag (Phase 0 gate)."""
-        if self.state == ProcessState.killed:
+        if self.state == ProcessState.killed or self.risk_guard.state.killed:
             raise RuntimeError("Process is killed; reset kill switch before starting")
         self.state = ProcessState.running
 
@@ -31,8 +77,6 @@ class ExecutionManager:
     def stop(self) -> None:
         self.state = ProcessState.stopped
 
-    # -- sizing hooks (no orders are placed here) ---------------------------------
-
     def plan_entry(
         self,
         signal: NormalizedSignal,
@@ -40,7 +84,6 @@ class ExecutionManager:
         equity: float,
         limits: MarketLimits | None = None,
     ) -> SizingResult:
-        """Size a new entry by per-strategy account risk. Identical in paper/testnet/live."""
         return self.sizer.plan_entry(signal, equity=equity, limits=limits)
 
     def on_breakeven(self, signal_id: str) -> bool:
@@ -48,3 +91,288 @@ class ExecutionManager:
 
     def on_closed(self, signal_id: str) -> None:
         self.sizer.close(signal_id)
+
+    def handle_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
+        """Size and place entry (+ protective legs after fill). No-op unless running."""
+        if self.state != ProcessState.running:
+            return {"ok": False, "reason": f"process_{self.state.value}"}
+        if self.config.mode.value != "paper" and self.state != ProcessState.running:
+            return {"ok": False, "reason": "not_running"}
+
+        ok, reason = self.risk_guard.can_open_new(open_positions=self.sizer.book.open_count())
+        if not ok:
+            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+            return {"ok": False, "reason": reason}
+
+        symbol = signal_to_ccxt_symbol(signal.symbol)
+        if not symbol:
+            return {"ok": False, "reason": "no_symbol"}
+        if signal.side not in ("long", "short"):
+            return {"ok": False, "reason": "unknown_side"}
+
+        # Symbol concurrency.
+        same = sum(1 for s in self._symbol_by_signal.values() if s == symbol)
+        if same >= self.config.risk.max_positions_per_symbol:
+            return {"ok": False, "reason": "max_positions_per_symbol"}
+
+        equity = float(self.adapter.fetch_balance_quote("USDT"))
+        self.risk_guard.observe_equity(equity)
+
+        limits = self._limits_for(symbol)
+        entry_ref = self._entry_ref(signal)
+        sizing = self.plan_entry(signal, equity=equity, limits=limits)
+        if not sizing.ok or sizing.quantity is None:
+            return {"ok": False, "reason": sizing.reject_reason or "sizing_reject", "sizing": sizing}
+
+        side: OrderSide = "buy" if signal.side == "long" else "sell"
+        client_id = make_client_order_id(signal.id, "entry", 0)
+        existing = find_existing(self.conn, client_id)
+        if existing and existing.get("exchange_order_id"):
+            logger.info("Idempotent skip; entry already mapped clientOrderId=%s", client_id)
+            return {"ok": True, "reason": "already_placed", "order_id": existing["exchange_order_id"]}
+
+        # Prefer adapter-level idempotency (paper / ccxt reconcile).
+        order_type = self.config.entry.type
+        price = entry_ref if order_type == "limit" else None
+        params = {"signal_price": entry_ref} if entry_ref is not None else {}
+
+        try:
+            if self.config.leverage != 1 or self.config.exchange.market_type == "usdt_swap":
+                self.adapter.set_leverage_and_margin(
+                    symbol, self.config.leverage, self.config.margin_mode
+                )
+        except Exception as exc:
+            self.sizer.close(signal.id)
+            return {"ok": False, "reason": f"leverage:{exc}"}
+
+        try:
+            order = self.adapter.create_order(
+                symbol,
+                side,
+                order_type,
+                sizing.quantity,
+                price,
+                client_order_id=client_id,
+                params=params,
+            )
+        except Exception as exc:
+            # Reconcile path for uncertain create.
+            found = None
+            if self.adapter.supports_client_order_id():
+                found = self.adapter.fetch_order("", symbol, client_order_id=client_id)
+            if found is None:
+                self.sizer.close(signal.id)
+                return {"ok": False, "reason": f"create_order:{exc}"}
+            order = found
+
+        remember_order(
+            self.conn,
+            client_order_id=client_id,
+            exchange_order_id=str(order.get("id")) if order.get("id") else None,
+            signal_id=signal.id,
+            leg="entry",
+            symbol=symbol,
+            side=side,
+            status=str(order.get("status")),
+            qty=sizing.quantity,
+            filled=float(order.get("filled") or 0.0),
+            price=order.get("average") or order.get("price") or entry_ref,
+        )
+
+        filled = float(order.get("filled") or 0.0)
+        status = str(order.get("status") or "")
+        if status == "rejected":
+            self.sizer.close(signal.id)
+            return {"ok": False, "reason": order.get("reject_reason") or "rejected", "order": order}
+
+        self._symbol_by_signal[signal.id] = symbol
+        result: dict[str, Any] = {"ok": True, "order": order, "sizing": sizing}
+
+        if filled > 0 or status == "closed":
+            fill_qty = filled if filled > 0 else sizing.quantity
+            avg = float(order.get("average") or order.get("price") or entry_ref or 0)
+            protect = self._place_protective(signal, symbol, fill_qty, avg)
+            result["protective"] = protect
+            storage.upsert_position(
+                self.conn,
+                signal_id=signal.id,
+                symbol=symbol,
+                side=signal.side,
+                qty=fill_qty,
+                entry_price=avg,
+                status="open",
+                has_stop=bool(protect.get("stop_ok")),
+            )
+        return result
+
+    def handle_tp_fill(self, signal: NormalizedSignal, tp_index: int) -> dict[str, Any]:
+        """After TP N fills: optionally move SL to breakeven."""
+        n = self.config.sl.move_to_breakeven_after_tp
+        if n > 0 and tp_index + 1 >= n:
+            self.on_breakeven(signal.id)
+            return {"ok": True, "breakeven": True}
+        return {"ok": True, "breakeven": False}
+
+    def handle_site_close(self, signal: NormalizedSignal, *, inferred: bool = False) -> dict[str, Any]:
+        if not self.config.exits.honor_site_close:
+            return {"ok": False, "reason": "honor_site_close_false"}
+        symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
+        if not symbol:
+            self.on_closed(signal.id)
+            return {"ok": True, "reason": "no_local_symbol"}
+
+        # Cancel open legs for this signal.
+        for order in storage.list_open_orders(self.conn):
+            if order.get("signal_id") != signal.id:
+                continue
+            try:
+                self.adapter.cancel_order(
+                    str(order.get("exchange_order_id") or ""),
+                    order.get("symbol"),
+                    client_order_id=order.get("client_order_id"),
+                )
+            except Exception as exc:
+                logger.warning("cancel on close failed %s: %s", order.get("client_order_id"), exc)
+
+        pos = storage.get_position(self.conn, signal.id)
+        qty = float(pos["qty"]) if pos else 0.0
+        side = (pos or {}).get("side") or signal.side
+        if qty > 0 and side in ("long", "short"):
+            close_side: OrderSide = "sell" if side == "long" else "buy"
+            cid = make_client_order_id(signal.id, "close", 0)
+            try:
+                self.adapter.create_order(
+                    symbol,
+                    close_side,
+                    "market",
+                    qty,
+                    client_order_id=cid,
+                    reduce_only=self.config.exchange.market_type == "usdt_swap",
+                    params={"signal_price": signal.entry},
+                )
+            except Exception as exc:
+                logger.error("site close flatten failed signal=%s: %s", signal.id, exc)
+                return {"ok": False, "reason": str(exc), "inferred": inferred}
+
+        storage.upsert_position(
+            self.conn,
+            signal_id=signal.id,
+            symbol=symbol,
+            side=side if isinstance(side, str) else None,
+            qty=0.0,
+            entry_price=(pos or {}).get("entry_price"),
+            status="closed",
+            has_stop=False,
+        )
+        self.on_closed(signal.id)
+        self._symbol_by_signal.pop(signal.id, None)
+        return {"ok": True, "inferred": inferred}
+
+    def _place_protective(
+        self,
+        signal: NormalizedSignal,
+        symbol: str,
+        qty: float,
+        entry_avg: float,
+    ) -> dict[str, Any]:
+        out: dict[str, Any] = {"stop_ok": False, "tps": []}
+        if signal.side not in ("long", "short"):
+            return out
+        close_side: OrderSide = "sell" if signal.side == "long" else "buy"
+        stop = signal.initial_sl if signal.initial_sl is not None else signal.sl
+        reduce_only = self.config.exchange.market_type == "usdt_swap"
+
+        if stop is not None:
+            cid = make_client_order_id(signal.id, "sl", 0)
+            try:
+                order = self.adapter.place_protective_stop(
+                    symbol,
+                    close_side,
+                    qty,
+                    float(stop),
+                    client_order_id=cid,
+                    reduce_only=reduce_only,
+                )
+                remember_order(
+                    self.conn,
+                    client_order_id=cid,
+                    exchange_order_id=str(order.get("id")) if order.get("id") else None,
+                    signal_id=signal.id,
+                    leg="sl",
+                    symbol=symbol,
+                    side=close_side,
+                    status=str(order.get("status")),
+                    qty=qty,
+                    price=float(stop),
+                )
+                out["stop_ok"] = True
+                out["stop"] = order
+            except Exception as exc:
+                logger.error("SL placement failed signal=%s: %s", signal.id, exc)
+                out["stop_error"] = str(exc)
+
+        portions = _tp_portions(
+            len(signal.tps), self.config.tp.split, self.config.tp.custom_portions
+        )
+        remaining = qty
+        for i, (tp, portion) in enumerate(zip(signal.tps, portions, strict=False)):
+            tp_qty = qty * portion if i < len(portions) - 1 else remaining
+            remaining = max(0.0, remaining - tp_qty)
+            if tp_qty <= 0:
+                continue
+            cid = make_client_order_id(signal.id, f"tp{i+1}", 0)
+            try:
+                order = self.adapter.place_take_profit(
+                    symbol,
+                    close_side,
+                    tp_qty,
+                    float(tp.price),
+                    client_order_id=cid,
+                    reduce_only=reduce_only,
+                )
+                remember_order(
+                    self.conn,
+                    client_order_id=cid,
+                    exchange_order_id=str(order.get("id")) if order.get("id") else None,
+                    signal_id=signal.id,
+                    leg=f"tp{i+1}",
+                    symbol=symbol,
+                    side=close_side,
+                    status=str(order.get("status")),
+                    qty=tp_qty,
+                    price=float(tp.price),
+                )
+                out["tps"].append(order)
+            except Exception as exc:
+                logger.error("TP%d placement failed signal=%s: %s", i + 1, signal.id, exc)
+                out.setdefault("tp_errors", []).append(str(exc))
+        _ = entry_avg
+        return out
+
+    def _entry_ref(self, signal: NormalizedSignal) -> float | None:
+        if signal.entry is not None:
+            return float(signal.entry)
+        if signal.entry_zone is not None:
+            if signal.side == "long":
+                return float(signal.entry_zone.low)
+            if signal.side == "short":
+                return float(signal.entry_zone.high)
+            return (signal.entry_zone.low + signal.entry_zone.high) / 2.0
+        if signal.entries:
+            return float(signal.entries[0])
+        return None
+
+    def _limits_for(self, symbol: str) -> MarketLimits:
+        markets = {}
+        try:
+            markets = self.adapter.load_markets()
+        except Exception:
+            markets = {}
+        info = markets.get(symbol) if isinstance(markets, dict) else None
+        if info is None:
+            return MarketLimits()
+        return MarketLimits(
+            min_amount=float(getattr(info, "min_amount", 0) or 0),
+            min_cost=float(getattr(info, "min_cost", 0) or 0),
+            amount_step=getattr(info, "amount_step", None),
+        )

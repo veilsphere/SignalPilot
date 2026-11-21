@@ -214,13 +214,21 @@ class MtbClient:
         only_open: bool = True,
         symbol: str | None = None,
         limit: int = 50,
+        updated_since: str | None = None,
     ) -> list[dict[str, Any]]:
+        """GET /ext/signals.
+
+        Query params documented at https://mytraderbot.online/en/docs/api :
+        ``only_open``, ``symbol``, ``limit``, ``updated_since``.
+        """
         params: dict[str, Any] = {
             "only_open": str(only_open).lower(),
             "limit": limit,
         }
         if symbol:
             params["symbol"] = symbol
+        if updated_since:
+            params["updated_since"] = updated_since
         payload = self.request("GET", "/ext/signals", params=params)
         return extract_signal_items(payload)
 
@@ -230,10 +238,16 @@ class MtbClient:
         only_open: bool = True,
         symbol: str | None = None,
         limit: int = 50,
+        updated_since: str | None = None,
     ) -> list[NormalizedSignal]:
         """GET /ext/signals — returns normalized rows; drops rows without id."""
 
-        raw_items = self.list_signals_raw(only_open=only_open, symbol=symbol, limit=limit)
+        raw_items = self.list_signals_raw(
+            only_open=only_open,
+            symbol=symbol,
+            limit=limit,
+            updated_since=updated_since,
+        )
         out: list[NormalizedSignal] = []
         for item in raw_items:
             signal = normalize_signal(item)

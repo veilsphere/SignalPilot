@@ -1,15 +1,29 @@
 """Per-venue feature flags.
 
-Phase 0: static table of intended venues. Phase 2 merges runtime `exchange.has`
-with checked-in YAML overrides (sandbox, reduce_only, attached SL/TP, etc.).
+Static table is conservative. Runtime CCXT ``exchange.has`` can only *narrow*
+capabilities further (never invent support). Sandbox is only trusted when the
+test URL set differs from production.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
-VenueName = Literal["binance", "bybit", "okx", "bitget", "kucoin", "gate"]
+VenueName = Literal[
+    "binance",
+    "bybit",
+    "okx",
+    "bitget",
+    "kucoin",
+    "gate",
+    "lbank",
+    "toobit",
+    "bitunix",
+    "mexc",
+    "xt",
+    "weex",
+]
 
 SUPPORTED_VENUES: tuple[VenueName, ...] = (
     "binance",
@@ -18,12 +32,40 @@ SUPPORTED_VENUES: tuple[VenueName, ...] = (
     "bitget",
     "kucoin",
     "gate",
+    "lbank",
+    "toobit",
+    "bitunix",
+    "mexc",
+    "xt",
+    "weex",
 )
+
+# Venues implemented via installed ccxt (verified against ccxt.exchanges).
+CCXT_VENUES: frozenset[str] = frozenset(
+    {
+        "binance",
+        "bybit",
+        "okx",
+        "bitget",
+        "kucoin",
+        "gate",
+        "lbank",
+        "toobit",
+        "mexc",
+        "xt",
+        "weex",
+    }
+)
+
+# Native REST (not in ccxt.exchanges as of ccxt 4.5.93).
+NATIVE_VENUES: frozenset[str] = frozenset({"bitunix"})
 
 
 @dataclass(frozen=True)
 class VenueCapabilities:
     venue: VenueName
+    spot: bool = True
+    usdt_swap: bool = False
     sandbox_supported: bool = False
     set_leverage: bool = False
     set_margin_mode: bool = False
@@ -33,13 +75,163 @@ class VenueCapabilities:
     attached_sl_tp: bool = False
     native_oco_or_bracket: bool = False
     fetch_api_permissions: bool = False
+    client_order_id: bool = True
+    notes: str = ""
 
 
-# Conservative defaults until Phase 2 researches each venue.
+# Conservative defaults researched from ccxt.has (4.5.93) + Bitunix official spot docs.
+# Anything not verified is left False.
 DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
-    name: VenueCapabilities(venue=name) for name in SUPPORTED_VENUES
+    "binance": VenueCapabilities(
+        venue="binance",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=True,
+        attached_sl_tp=True,
+        fetch_api_permissions=True,
+        notes="IP whitelist + trade-only keys recommended.",
+    ),
+    "bybit": VenueCapabilities(
+        venue="bybit",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=True,
+        attached_sl_tp=True,
+        notes="Demo/sandbox via ccxt; prefer trade-only keys.",
+    ),
+    "okx": VenueCapabilities(
+        venue="okx",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=True,
+        attached_sl_tp=True,
+        notes="Requires passphrase.",
+    ),
+    "bitget": VenueCapabilities(
+        venue="bitget",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=True,
+        notes="Requires passphrase.",
+    ),
+    "kucoin": VenueCapabilities(
+        venue="kucoin",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        notes="Requires passphrase; futures via separate ccxt class in some setups.",
+    ),
+    "gate": VenueCapabilities(
+        venue="gate",
+        usdt_swap=True,
+        sandbox_supported=True,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=True,
+    ),
+    "lbank": VenueCapabilities(
+        venue="lbank",
+        usdt_swap=False,
+        sandbox_supported=False,
+        set_leverage=False,
+        fetch_positions=False,
+        reduce_only=False,
+        attached_sl_tp=False,
+        notes="ccxt: spot-oriented; no distinct sandbox URLs. Swap refused.",
+    ),
+    "toobit": VenueCapabilities(
+        venue="toobit",
+        usdt_swap=True,
+        sandbox_supported=False,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=False,
+        attached_sl_tp=False,
+        notes="ccxt has positions/leverage; no distinct sandbox; stop/reduce-only unverified.",
+    ),
+    "bitunix": VenueCapabilities(
+        venue="bitunix",
+        usdt_swap=False,
+        sandbox_supported=False,
+        set_leverage=False,
+        fetch_positions=False,
+        reduce_only=False,
+        attached_sl_tp=False,
+        client_order_id=False,
+        notes=(
+            "Native spot REST only "
+            "(https://www.bitunix.com/api-docs/spots/en_us/). "
+            "clientOrderId not documented on place_order. Futures not wired."
+        ),
+    ),
+    "mexc": VenueCapabilities(
+        venue="mexc",
+        usdt_swap=True,
+        sandbox_supported=False,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=False,
+        attached_sl_tp=False,
+        notes="ccxt createStopOrder true for some markets; reduce_only unverified → fail closed on swap.",
+    ),
+    "xt": VenueCapabilities(
+        venue="xt",
+        usdt_swap=True,
+        sandbox_supported=False,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=False,
+        attached_sl_tp=False,
+        notes="No distinct sandbox in ccxt; stop/reduce-only unverified.",
+    ),
+    "weex": VenueCapabilities(
+        venue="weex",
+        usdt_swap=True,
+        sandbox_supported=False,  # ccxt has.sandbox=True but test URLs == production
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        reduce_only=False,
+        attached_sl_tp=True,
+        notes=(
+            "ccxt reports sandbox but test URLs equal prod (api-spot.weex.com); "
+            "SignalPilot refuses testnet. Stop/TP helpers present; reduce_only unverified."
+        ),
+    ),
 }
 
 
-def get_capabilities(venue: VenueName) -> VenueCapabilities:
-    return DEFAULT_CAPABILITIES[venue]
+def get_capabilities(venue: VenueName | str) -> VenueCapabilities:
+    key = str(venue).lower()
+    if key not in DEFAULT_CAPABILITIES:
+        raise KeyError(f"Unknown venue: {venue}")
+    return DEFAULT_CAPABILITIES[key]  # type: ignore[literal-required]
+
+
+def sandbox_urls_are_distinct(urls: dict[str, Any] | None) -> bool:
+    """True only when ``urls['test']`` exists and differs from production ``urls['api']``."""
+    if not urls:
+        return False
+    test = urls.get("test")
+    api = urls.get("api")
+    if not test:
+        return False
+    return bool(test != api)
