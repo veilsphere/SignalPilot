@@ -1,7 +1,7 @@
-"""Optional local webhook receiver for a future MyTraderBot push contract.
+"""Local webhook receiver for MyTraderBot per-key HTTPS push events.
 
-Unused until the site adds webhooks (Phase S). Ready so the bot can verify
-HMAC-signed POSTs when that lands. Not required for MVP polling.
+Verifies ``X-MTB-Signature: t=<unix>,v1=<hex>`` (HMAC-SHA256 over ``f"{t}."+raw_body``,
+±300s skew) as documented at https://mytraderbot.online/en/docs/api/webhooks.
 """
 
 from __future__ import annotations
@@ -25,6 +25,14 @@ WebhookHandler = Callable[[SignalEvent], None]
 
 MAX_SKEW_SECONDS = 300
 
+_EVENT_KIND_MAP: dict[str, SignalEventKind] = {
+    "signal.created": "SignalOpened",
+    "signal.updated": "SignalUpdated",
+    "signal.target_hit": "SignalTargetHit",
+    "signal.closed": "SignalClosed",
+    "signal.cancelled": "SignalCancelled",
+}
+
 
 def verify_mtb_signature(
     *,
@@ -32,10 +40,11 @@ def verify_mtb_signature(
     header_value: str | None,
     signing_secret: str,
     now: float | None = None,
+    tolerance_seconds: int = MAX_SKEW_SECONDS,
 ) -> bool:
-    """Verify ``X-MTB-Signature: t=<unix>,v1=<hex>`` (HMAC-SHA256 of ``t.body``).
+    """Verify ``X-MTB-Signature: t=<unix>,v1=<hex>`` (HMAC-SHA256 of ``{t}.`` + raw body).
 
-    Constant-time compare. Rejects if ``|now - t| > 300`` seconds.
+    Constant-time compare. Rejects if ``|now - t| > tolerance_seconds`` (default 300).
     """
     if not header_value:
         return False
@@ -55,7 +64,7 @@ def verify_mtb_signature(
     except ValueError:
         return False
     current = now if now is not None else time.time()
-    if abs(current - ts) > MAX_SKEW_SECONDS:
+    if abs(current - ts) > tolerance_seconds:
         return False
     payload = f"{ts}.".encode() + raw_body
     expected = hmac.new(
@@ -66,8 +75,25 @@ def verify_mtb_signature(
     return hmac.compare_digest(expected, sig)
 
 
+def _kind_from_envelope(data: dict[str, Any]) -> SignalEventKind:
+    et = str(data.get("event") or data.get("type") or "").strip().lower()
+    if et in _EVENT_KIND_MAP:
+        return _EVENT_KIND_MAP[et]
+    if "creat" in et or "open" in et:
+        return "SignalOpened"
+    if "target" in et or "tp" in et:
+        return "SignalTargetHit"
+    if "cancel" in et:
+        return "SignalCancelled"
+    if "close" in et:
+        return "SignalClosed"
+    if "update" in et:
+        return "SignalUpdated"
+    return "SignalOpened"
+
+
 def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
-    """Parse JSON body into SignalOpened/Updated events (best-effort)."""
+    """Parse JSON body into internal events (canonical ``data`` signal object)."""
     try:
         data: Any = json.loads(raw_body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -76,9 +102,13 @@ def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
     events: list[SignalEvent] = []
     # Tolerate {event, data}, {type, signal}, or raw signal / list.
     candidates: list[Any] = []
+    event_id: str | None = None
     if isinstance(data, list):
         candidates = data
+        kind: SignalEventKind = "SignalOpened"
     elif isinstance(data, dict):
+        event_id = str(data["event_id"]) if data.get("event_id") is not None else None
+        kind = _kind_from_envelope(data)
         if "data" in data and isinstance(data["data"], (dict, list)):
             inner = data["data"]
             candidates = inner if isinstance(inner, list) else [inner]
@@ -89,17 +119,22 @@ def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
     else:
         raise ValueError("webhook body must be object or array")
 
-    kind: SignalEventKind = "SignalOpened"
-    if isinstance(data, dict):
-        et = str(data.get("event") or data.get("type") or "").lower()
-        if "update" in et or "close" in et or "cancel" in et:
-            kind = "SignalUpdated"
-
     for item in candidates:
         signal = normalize_signal(item)
         if signal is None:
             continue
-        events.append(SignalEvent(kind=kind, signal=signal))
+        # Prefer envelope event; fall back to signal.status for bare payloads.
+        item_kind = kind
+        if isinstance(data, list) or (
+            isinstance(data, dict)
+            and not (data.get("event") or data.get("type"))
+            and item is data
+        ):
+            if signal.status == "closed":
+                item_kind = "SignalClosed"
+            elif signal.status == "cancelled":
+                item_kind = "SignalCancelled"
+        events.append(SignalEvent(kind=item_kind, signal=signal, event_id=event_id))
     return events
 
 
@@ -155,8 +190,8 @@ def make_handler(
                     {
                         "ok": True,
                         "message": (
-                            "SignalPilot webhook receiver (unused until MyTraderBot "
-                            "adds push events). POST JSON to this path."
+                            "SignalPilot webhook receiver for MyTraderBot push events. "
+                            "POST signed JSON (X-MTB-Signature) to this path."
                         ),
                     },
                 )

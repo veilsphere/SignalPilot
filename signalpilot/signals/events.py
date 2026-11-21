@@ -11,6 +11,9 @@ from signalpilot.signals.models import NormalizedSignal
 SignalEventKind = Literal[
     "SignalOpened",
     "SignalUpdated",
+    "SignalTargetHit",
+    "SignalClosed",
+    "SignalCancelled",
     "SignalDisappearedFromOpenList",
     "SignalSkipped",
 ]
@@ -22,6 +25,7 @@ class SignalEvent:
     signal: NormalizedSignal
     inferred: bool = False
     reason: str | None = None
+    event_id: str | None = None
 
 
 SignalEventHandler = Callable[[SignalEvent], None]

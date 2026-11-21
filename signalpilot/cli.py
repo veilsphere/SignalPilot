@@ -287,8 +287,12 @@ def start(
                         adapter.set_ticker(sym, last=float(event.signal.entry))
                 result = manager.handle_signal_opened(event.signal)
                 typer.echo(f"  execute: {result.get('ok')} reason={result.get('reason')}")
-            elif event.kind in ("SignalDisappearedFromOpenList",) or (
-                event.kind == "SignalUpdated"
+            elif event.kind in (
+                "SignalDisappearedFromOpenList",
+                "SignalClosed",
+                "SignalCancelled",
+            ) or (
+                event.kind in ("SignalUpdated", "SignalTargetHit")
                 and event.signal.status in ("closed", "cancelled", "expired")
             ):
                 result = manager.handle_site_close(
@@ -451,11 +455,11 @@ def webhook(
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8787, "--port"),
 ) -> None:
-    """Optional local webhook receiver (unused until site push events exist)."""
+    """Local webhook receiver for MyTraderBot per-key push (X-MTB-Signature)."""
     secrets = load_secrets(require_mtb=False)
     typer.echo(
-        "Webhook receiver is optional and unused until MyTraderBot adds push events. "
-        "Polling remains the MVP path. See docs/RESEARCH.md."
+        "Webhook receiver for MyTraderBot push events "
+        "(X-MTB-Signature HMAC). Polling remains the default path."
     )
 
     def _on_event(event: SignalEvent) -> None:
