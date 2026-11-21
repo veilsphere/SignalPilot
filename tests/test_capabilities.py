@@ -36,3 +36,4 @@ def test_lbank_spot_only() -> None:
     caps = get_capabilities("lbank")
     assert caps.usdt_swap is False
     assert caps.sandbox_supported is False
+    assert "institutional" in caps.notes.lower()

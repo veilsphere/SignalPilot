@@ -153,8 +153,18 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         reduce_only=False,
         attached_sl_tp=False,
         notes=(
-            "ccxt spot; docs https://www.lbank.com/docs/; no distinct sandbox. "
-            "Public API access may be institutional-only (unverified for retail keys)."
+            # Official docs still online: https://www.lbank.com/docs/
+            # Contract API docs: https://www.lbank.com/docs/contract.html
+            # ccxt class: https://github.com/ccxt/ccxt/blob/master/python/ccxt/lbank.py
+            # Retail/public API access: DISCONTINUED — institutional partners only;
+            # LBank support (Oct 2025) via
+            # https://github.com/LBank-exchange/lbank-official-api-docs/issues/34
+            # SignalPilot keeps the ccxt spot path for existing institutional keys only.
+            # usdt_swap refused: ccxt.has.swap is None / createReduceOnlyOrder False.
+            "ccxt spot only; no distinct sandbox. "
+            "Retail API access discontinued (institutional-only per LBank support "
+            "issue #34); docs remain online but do not reflect the restriction. "
+            "Futures not enabled in SignalPilot (ccxt swap/reduceOnly unverified)."
         ),
     ),
     "toobit": VenueCapabilities(

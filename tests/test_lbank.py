@@ -23,6 +23,10 @@ def test_lbank_in_ccxt_and_capabilities() -> None:
     assert caps.spot is True
     assert caps.usdt_swap is False
     assert caps.sandbox_supported is False
+    assert caps.reduce_only is False
+    # Retail/public API discontinued — institutional-only (docs issue #34).
+    assert "institutional" in caps.notes.lower()
+    assert "discontinued" in caps.notes.lower()
 
 
 def test_paper_factory_uses_paper_broker() -> None:
