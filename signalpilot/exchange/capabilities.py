@@ -242,11 +242,14 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         set_leverage=True,
         set_margin_mode=True,
         fetch_positions=True,
-        reduce_only=False,
+        # Verified: params.reduceOnly; createStopLossOrder/createTakeProfitOrder True
+        # https://github.com/ccxt/ccxt/blob/master/python/ccxt/weex.py
+        # Official: https://www.weex.com/api-doc
+        reduce_only=True,
         attached_sl_tp=True,
         notes=(
-            "ccxt reports sandbox but test URLs equal prod (api-spot.weex.com); "
-            "SignalPilot refuses testnet. reduce_only pending verification commit."
+            "USDT-M via api-contract.weex.com; reduceOnly + stopLossPrice verified. "
+            "ccxt sandbox URLs equal prod — SignalPilot refuses testnet."
         ),
     ),
 }

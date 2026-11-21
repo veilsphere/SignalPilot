@@ -1,14 +1,20 @@
-"""WEEX via ccxt: factory, sandbox URL equality refusal, precision."""
+"""WEEX via ccxt: factory, sandbox URL equality refusal, reduce_only, stops, leverage.
+
+Verified against:
+- Official docs: https://www.weex.com/api-doc
+- ccxt source: https://github.com/ccxt/ccxt/blob/master/python/ccxt/weex.py
+  (params.reduceOnly; has.createStopLossOrder / createTakeProfitOrder True)
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
-import ccxt
+import ccxt  # type: ignore[import-untyped]
 import pytest
 
 from signalpilot.config import load_config
-from signalpilot.exchange.adapter import CapabilityError, SandboxUnsupportedError
+from signalpilot.exchange.adapter import SandboxUnsupportedError
 from signalpilot.exchange.capabilities import (
     CCXT_VENUES,
     get_capabilities,
@@ -27,7 +33,12 @@ def test_weex_in_ccxt_and_capabilities() -> None:
     assert caps.spot is True
     assert caps.usdt_swap is True
     assert caps.sandbox_supported is False  # test URLs == production
-    assert caps.reduce_only is False
+    assert caps.reduce_only is True
+    assert caps.attached_sl_tp is True
+    ex = ccxt.weex()
+    assert ex.has.get("createReduceOnlyOrder") is True
+    assert ex.has.get("createStopLossOrder") is True
+    assert ex.has.get("createTakeProfitOrder") is True
 
 
 def test_weex_ccxt_sandbox_urls_not_distinct() -> None:
@@ -52,7 +63,7 @@ def test_testnet_refused() -> None:
         create_adapter(cfg, Secrets(exchange_api_key="k", exchange_api_secret="s"))
 
 
-def test_usdt_swap_refused_without_reduce_only() -> None:
+def test_usdt_swap_connect_allowed_with_reduce_only() -> None:
     adapter = CcxtExchangeAdapter(
         venue="weex",
         mode="live",
@@ -60,8 +71,74 @@ def test_usdt_swap_refused_without_reduce_only() -> None:
         market_type="usdt_swap",
         confirm_no_withdrawal=True,
     )
-    with pytest.raises(CapabilityError, match="reduce_only"):
-        adapter.connect()
+    adapter.connect()
+    assert adapter.capabilities.reduce_only is True
+    assert adapter.exchange.options.get("defaultType") == "swap"
+    adapter.close()
+
+
+def test_create_order_reduce_only_stop_and_leverage() -> None:
+    adapter = CcxtExchangeAdapter(
+        venue="weex",
+        mode="live",
+        secrets=Secrets(exchange_api_key="k", exchange_api_secret="s"),
+        market_type="usdt_swap",
+        confirm_no_withdrawal=True,
+    )
+    captured: dict[str, Any] = {}
+
+    class _Fake:
+        has: dict[str, Any] = {
+            "sandbox": True,
+            "fetchOrder": True,
+            "createStopLossOrder": True,
+            "createTakeProfitOrder": True,
+            "fetchPositions": True,
+            "setLeverage": True,
+            "setMarginMode": True,
+        }
+        urls = {
+            "api": {"spot": "https://api-spot.weex.com"},
+            "test": {"spot": "https://api-spot.weex.com"},
+        }
+        options: dict[str, Any] = {"defaultType": "swap"}
+
+        def create_order(
+            self,
+            symbol: str,
+            order_type: str,
+            side: str,
+            amount: float,
+            price: float | None = None,
+            params: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            captured["params"] = dict(params or {})
+            return {"id": "w1", "symbol": symbol, "side": side}
+
+        def set_leverage(self, leverage: int, symbol: str | None = None) -> None:
+            captured["leverage"] = leverage
+
+        def set_margin_mode(self, margin_mode: str, symbol: str | None = None) -> None:
+            captured["margin_mode"] = margin_mode
+
+        def close(self) -> None:
+            return None
+
+    adapter._exchange = _Fake()  # noqa: SLF001
+    adapter.capabilities = get_capabilities("weex")
+    adapter.create_order("BTC/USDT:USDT", "sell", "market", 0.01, reduce_only=True)
+    assert captured["params"].get("reduceOnly") is True
+
+    adapter.set_leverage_and_margin("BTC/USDT:USDT", 12, "isolated")
+    assert captured["leverage"] == 12
+    assert captured["margin_mode"] == "isolated"
+
+    adapter.place_protective_stop("BTC/USDT:USDT", "sell", 0.01, 55_000.0)
+    assert captured["params"].get("stopLossPrice") == 55_000.0
+    assert captured["params"].get("reduceOnly") is True
+
+    adapter.place_take_profit("BTC/USDT:USDT", "sell", 0.01, 70_000.0)
+    assert captured["params"].get("takeProfitPrice") == 70_000.0
 
 
 def test_precision_with_fake_markets() -> None:
