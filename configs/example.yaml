@@ -72,10 +72,13 @@ signals:
   rate_limit_per_minute: 50   # ≤ ~60 site limit
 
 exchange:
-  # Supported: binance, bybit, okx, bitget, kucoin, gate
+  # Supported: binance, bybit, okx, bitget, kucoin, gate,
+  # lbank, toobit, mexc, xt, weex (ccxt); bitunix (native spot).
   name: binance
   # Prefer spot (or 1x isolated) while learning. usdt_swap when you opt in.
+  # usdt_swap refused when reduce_only is unverified for the venue.
   market_type: spot   # spot | usdt_swap
+  # Required for mode=testnet/live after you verify trade-only keys.
   i_confirm_no_withdrawal_permission: false
 
 execution:

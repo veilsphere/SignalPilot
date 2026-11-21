@@ -31,7 +31,7 @@ signalpilot/
   config.py           # YAML + pydantic v2 (extra=forbid)
   secrets.py          # SIGNALPILOT_* env / optional keyring
   signals/            # MyTraderBot client + metadata filters (Phase 1)
-  exchange/           # CCXT adapter + paper broker (Phase 2)
+  exchange/           # CCXT + paper + native Bitunix (Phase 2)
   risk/               # sizing + kill switches (Phase 3)
   execution/          # order lifecycle + recovery (Phase 4)
   notify/             # optional Telegram (Phase 5)
@@ -114,19 +114,25 @@ risk to 0. Paper, testnet and live run the same sizing code; paper stays the def
 - **Trade-only** keys — **no withdrawal** permission
 - Enable **IP whitelist** when the venue supports it
 - Paper first; then testnet; live last
-- Venues planned: binance, bybit, okx, bitget, kucoin, gate
+- Supported venues: `binance`, `bybit`, `okx`, `bitget`, `kucoin`, `gate`,
+  `lbank`, `toobit`, `mexc`, `xt`, `weex` (ccxt), and `bitunix` (native spot REST)
+- Prefer **spot** first; `usdt_swap` is refused when `reduce_only` is unverified
+- Venues without a distinct sandbox URL refuse `mode: testnet` (including WEEX,
+  whose ccxt test URLs equal production)
+- Live requires `--i-understand-the-risks` and
+  `exchange.i_confirm_no_withdrawal_permission: true`
 
 ## Phases
 
 | Phase | Status |
 | --- | --- |
 | 0 Scaffold + safety | done |
-| 1 MyTraderBot signal client | this release |
-| 2 Exchange / paper / testnet / live | planned |
-| 3 Risk & sizing | planned |
-| 4 Execution lifecycle & recovery | planned |
-| 5 CLI wizard, Telegram, Docker UX | planned |
-| 6 Replay tests, CI, docs hardening | planned |
+| 1 MyTraderBot signal client | done |
+| 2 Exchange / paper / testnet / live | done (this branch) |
+| 3 Risk & sizing | done |
+| 4 Execution lifecycle & recovery | done |
+| 5 CLI wizard, Telegram, Docker UX | partial (CLI start/doctor) |
+| 6 Replay tests, CI, docs hardening | in progress |
 
 ## License
 
