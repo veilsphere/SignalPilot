@@ -187,17 +187,21 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
     ),
     "bitunix": VenueCapabilities(
         venue="bitunix",
-        usdt_swap=False,
+        usdt_swap=True,
         sandbox_supported=False,
-        set_leverage=False,
-        fetch_positions=False,
-        reduce_only=False,
-        attached_sl_tp=False,
-        client_order_id=False,
+        set_leverage=True,
+        set_margin_mode=True,
+        fetch_positions=True,
+        # Futures place_order documents reduceOnly + clientId; spot does not.
+        # https://www.bitunix.com/api-docs/futures/trade/place_order.html
+        reduce_only=True,
+        attached_sl_tp=True,
+        client_order_id=True,  # futures clientId; spot place_order still lacks it
         notes=(
-            "Native spot REST only "
-            "(https://www.bitunix.com/api-docs/spots/en_us/). "
-            "clientOrderId not documented on place_order. Futures not wired."
+            "Native REST: spot (openapi.bitunix.com) + USDT-M futures "
+            "(fapi.bitunix.com). Futures docs: https://openapidoc.bitunix.com "
+            "and https://www.bitunix.com/api-docs/futures/. "
+            "Spot place_order still has no clientOrderId. No sandbox."
         ),
     ),
     "mexc": VenueCapabilities(

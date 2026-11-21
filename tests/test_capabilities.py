@@ -22,9 +22,11 @@ def test_bitunix_is_native_not_ccxt() -> None:
     assert "bitunix" not in CCXT_VENUES
     caps = get_capabilities("bitunix")
     assert caps.spot is True
-    assert caps.usdt_swap is False
+    assert caps.usdt_swap is True
+    assert caps.reduce_only is True
+    assert caps.set_leverage is True
     assert caps.sandbox_supported is False
-    assert caps.client_order_id is False
+    assert caps.client_order_id is True  # futures clientId; spot still lacks it
 
 
 def test_weex_sandbox_flag_false_despite_ccxt_has() -> None:

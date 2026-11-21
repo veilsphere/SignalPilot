@@ -7,6 +7,7 @@ from typing import Any, Literal
 from signalpilot.config import AppConfig, Mode
 from signalpilot.exchange.adapter import ExchangeError, SandboxUnsupportedError
 from signalpilot.exchange.bitunix import BitunixAdapter
+from signalpilot.exchange.bitunix_futures import BitunixFuturesAdapter
 from signalpilot.exchange.capabilities import NATIVE_VENUES, get_capabilities
 from signalpilot.exchange.ccxt_adapter import CcxtExchangeAdapter
 from signalpilot.exchange.paper import PaperBroker
@@ -33,12 +34,23 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
 
     if venue in NATIVE_VENUES:
         if venue == "bitunix":
-            if config.exchange.market_type != "spot":
-                raise ExchangeError("Bitunix adapter is spot-only (futures not wired from docs)")
-            return BitunixAdapter(
-                api_key=secrets.exchange_api_key,
-                api_secret=secrets.exchange_api_secret,
-                mode="live" if mode == Mode.live else "testnet",
+            live_or_test: Literal["testnet", "live"] = (
+                "live" if mode == Mode.live else "testnet"
+            )
+            if config.exchange.market_type == "usdt_swap":
+                return BitunixFuturesAdapter(
+                    api_key=secrets.exchange_api_key,
+                    api_secret=secrets.exchange_api_secret,
+                    mode=live_or_test,
+                )
+            if config.exchange.market_type == "spot":
+                return BitunixAdapter(
+                    api_key=secrets.exchange_api_key,
+                    api_secret=secrets.exchange_api_secret,
+                    mode=live_or_test,
+                )
+            raise ExchangeError(
+                f"Bitunix unsupported market_type={config.exchange.market_type}"
             )
         raise ExchangeError(f"Native venue not implemented: {venue}")
 
