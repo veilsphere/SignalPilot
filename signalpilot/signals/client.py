@@ -1,22 +1,28 @@
-"""MyTraderBot HTTP client for documented `/ext/*` subscriber routes."""
+"""MyTraderBot HTTP client for documented `/ext/*` subscriber routes (API v2)."""
 
 from __future__ import annotations
 
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
 from signalpilot import __version__
 from signalpilot.signals.models import (
     NormalizedSignal,
+    SignalListPage,
     extract_signal_items,
     normalize_signal,
+    parse_signal_list_payload,
 )
 
 logger = logging.getLogger(__name__)
+
+# OpenAPI: limit maximum 200; docs/rate limit: 60 req/min per API key.
+MAX_LIST_LIMIT = 200
+DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 
 
 class MtbClientError(Exception):
@@ -80,7 +86,7 @@ class MtbClient:
     """HTTP client for documented `/ext/*` subscriber routes.
 
     All calls share one timeout, User-Agent ``signalpilot/<version>``, and a
-    token-bucket rate limiter (default ≤ 50/min).
+    token-bucket rate limiter (default ≤ 60/min per site docs / OpenAPI).
     """
 
     def __init__(
@@ -88,7 +94,7 @@ class MtbClient:
         *,
         base_url: str = "https://mytraderbot.online/api/v1",
         api_key: str | None = None,
-        rate_limit_per_minute: int = 50,
+        rate_limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
         timeout_seconds: float = 30.0,
         user_agent: str | None = None,
         transport: httpx.BaseTransport | None = None,
@@ -208,6 +214,44 @@ class MtbClient:
             raise MtbClientError("Unexpected /ext/me payload", body=payload)
         return payload
 
+    @staticmethod
+    def _clamp_limit(limit: int) -> int:
+        return max(1, min(int(limit), MAX_LIST_LIMIT))
+
+    def list_signals_page(
+        self,
+        *,
+        only_open: bool = True,
+        symbol: str | None = None,
+        limit: int = 50,
+        updated_since: str | None = None,
+        cursor: str | None = None,
+        response_format: Literal["cursor", "legacy"] | None = None,
+        include_shadow: bool = False,
+    ) -> SignalListPage:
+        """GET /ext/signals — one cursor page (or legacy envelope).
+
+        Query params from OpenAPI / docs: ``only_open`` (includes partial),
+        ``symbol``, ``limit`` (max 200), ``cursor``, ``updated_since`` (inclusive),
+        ``format=legacy``, ``include_shadow``.
+        """
+        params: dict[str, Any] = {
+            "only_open": str(only_open).lower(),
+            "limit": self._clamp_limit(limit),
+        }
+        if symbol:
+            params["symbol"] = symbol
+        if updated_since:
+            params["updated_since"] = updated_since
+        if cursor:
+            params["cursor"] = cursor
+        if response_format == "legacy":
+            params["format"] = "legacy"
+        if include_shadow:
+            params["include_shadow"] = "true"
+        payload = self.request("GET", "/ext/signals", params=params)
+        return parse_signal_list_payload(payload)
+
     def list_signals_raw(
         self,
         *,
@@ -215,22 +259,19 @@ class MtbClient:
         symbol: str | None = None,
         limit: int = 50,
         updated_since: str | None = None,
+        cursor: str | None = None,
+        response_format: Literal["cursor", "legacy"] | None = None,
     ) -> list[dict[str, Any]]:
-        """GET /ext/signals.
-
-        Query params documented at https://mytraderbot.online/en/docs/api :
-        ``only_open``, ``symbol``, ``limit``, ``updated_since``.
-        """
-        params: dict[str, Any] = {
-            "only_open": str(only_open).lower(),
-            "limit": limit,
-        }
-        if symbol:
-            params["symbol"] = symbol
-        if updated_since:
-            params["updated_since"] = updated_since
-        payload = self.request("GET", "/ext/signals", params=params)
-        return extract_signal_items(payload)
+        """GET /ext/signals — raw item dicts from a single page."""
+        page = self.list_signals_page(
+            only_open=only_open,
+            symbol=symbol,
+            limit=limit,
+            updated_since=updated_since,
+            cursor=cursor,
+            response_format=response_format,
+        )
+        return page.raw_items
 
     def list_signals(
         self,
@@ -239,21 +280,52 @@ class MtbClient:
         symbol: str | None = None,
         limit: int = 50,
         updated_since: str | None = None,
+        cursor: str | None = None,
+        response_format: Literal["cursor", "legacy"] | None = None,
     ) -> list[NormalizedSignal]:
-        """GET /ext/signals — returns normalized rows; drops rows without id."""
-
-        raw_items = self.list_signals_raw(
+        """GET /ext/signals — normalized rows for one page; drops rows without id."""
+        page = self.list_signals_page(
             only_open=only_open,
             symbol=symbol,
             limit=limit,
             updated_since=updated_since,
+            cursor=cursor,
+            response_format=response_format,
         )
-        out: list[NormalizedSignal] = []
-        for item in raw_items:
-            signal = normalize_signal(item)
-            if signal is not None:
-                out.append(signal)
-        return out
+        return list(page.items)
+
+    def iter_signal_pages(
+        self,
+        *,
+        only_open: bool = True,
+        symbol: str | None = None,
+        limit: int = 50,
+        updated_since: str | None = None,
+        response_format: Literal["cursor", "legacy"] | None = None,
+        max_pages: int = 1000,
+    ) -> list[SignalListPage]:
+        """Follow ``next_cursor`` until ``has_more`` is false (or legacy single page)."""
+        pages: list[SignalListPage] = []
+        cursor: str | None = None
+        for _ in range(max_pages):
+            page = self.list_signals_page(
+                only_open=only_open,
+                symbol=symbol,
+                limit=limit,
+                updated_since=updated_since,
+                cursor=cursor,
+                response_format=response_format,
+            )
+            pages.append(page)
+            if not page.has_more:
+                break
+            if not page.next_cursor:
+                logger.warning(
+                    "list_signals has_more=true but next_cursor missing; stopping pagination"
+                )
+                break
+            cursor = page.next_cursor
+        return pages
 
     def get_signal_raw(self, signal_id: str) -> dict[str, Any]:
         payload = self.request("GET", f"/ext/signals/{signal_id}")
