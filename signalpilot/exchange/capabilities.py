@@ -207,11 +207,15 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         set_leverage=True,
         set_margin_mode=True,
         fetch_positions=True,
-        reduce_only=False,
-        attached_sl_tp=False,
+        # Verified: params.reduceOnly on contract create_order
+        # https://github.com/ccxt/ccxt/blob/master/python/ccxt/mexc.py
+        # Official: https://www.mexc.com/api-docs/futures/integration-guide
+        # has.createReduceOnlyOrder=True, createStopOrder=True
+        reduce_only=True,
+        attached_sl_tp=True,
         notes=(
-            "ccxt createStopOrder true for some markets; "
-            "reduce_only unverified → fail closed on swap."
+            "USDT-M swap via ccxt; reduceOnly + triggerPrice verified in mexc.py. "
+            "No distinct sandbox. Spot+contract docs on mexc.com/api-docs."
         ),
     ),
     "xt": VenueCapabilities(
@@ -223,7 +227,7 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         fetch_positions=True,
         reduce_only=False,
         attached_sl_tp=False,
-        notes="No distinct sandbox in ccxt; stop/reduce-only unverified.",
+        notes="No distinct sandbox in ccxt; stop/reduce-only pending verification commit.",
     ),
     "weex": VenueCapabilities(
         venue="weex",
@@ -236,7 +240,7 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         attached_sl_tp=True,
         notes=(
             "ccxt reports sandbox but test URLs equal prod (api-spot.weex.com); "
-            "SignalPilot refuses testnet. Stop/TP helpers present; reduce_only unverified."
+            "SignalPilot refuses testnet. reduce_only pending verification commit."
         ),
     ),
 }
