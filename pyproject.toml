@@ -65,6 +65,7 @@ packages = ["signalpilot"]
 [tool.hatch.build.targets.wheel.force-include]
 "signalpilot/gui/templates" = "signalpilot/gui/templates"
 "signalpilot/gui/static" = "signalpilot/gui/static"
+"signalpilot/gui/locales" = "signalpilot/gui/locales"
 
 [[tool.mypy.overrides]]
 module = "uvicorn"

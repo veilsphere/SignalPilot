@@ -9,9 +9,67 @@ only when you enable `testnet` or `live` (default is **paper**).
 
 > Not financial advice. You can lose money. See [DISCLAIMER.md](DISCLAIMER.md).
 
+## Quick start (no coding)
+
+Local web dashboard — default **paper** mode (no real orders until you change mode).
+UI language defaults to **English**; the header switcher also supports
+fa, ar, tr, ru, de, es, fr, zh, pt, ja, ko (same set as mytraderbot.online).
+Persian/Arabic use RTL layout. Choice is remembered in a cookie; first visit
+follows `Accept-Language`, then falls back to English.
+
+### Linux / macOS desktop
+
+```bash
+./run.sh
+```
+
+Opens `http://127.0.0.1:8765/`. Use **Setup** for exchange (including LBank /
+Toobit / Bitunix / MEXC / XT / WEEX), spot/futures, and API keys. Keys go into
+`.env` with restricted permissions and are only shown masked afterward.
+
+### Windows
+
+- Double-click `run.bat`, or in PowerShell: `.\run.ps1`
+- Then open `http://127.0.0.1:8765/`
+
+### Server / Docker
+
+```bash
+# Ubuntu/Debian (systemd on 127.0.0.1:8765)
+sudo bash install_server.sh
+
+# or Docker — port published on host loopback only
+docker compose up -d --build
+```
+
+From a laptop via SSH tunnel:
+
+```bash
+ssh -L 8765:127.0.0.1:8765 USER@SERVER
+# then http://127.0.0.1:8765/
+```
+
+If the GUI binds `0.0.0.0`, set a dashboard password on first login; prefer an
+SSH tunnel.
+
+CLI equivalent: `signalpilot gui` · optional one-file binary:
+`packaging/signalpilot-gui.spec` (build on the same OS you will run).
+
+### Dashboard i18n note
+
+English (`signalpilot/gui/locales/en.json`) is the source catalog and fallback.
+CI fails if any locale is missing keys. Translations for ar/tr/ru/de/es/fr/zh/pt/ja/ko
+are **machine-assisted** and should be reviewed by native speakers (especially
+trading terms: stop-loss, take-profit, reduce-only, leverage). fa was curated
+alongside the product; still welcome corrections via PR.
+
+---
+
 ## شروع سریع (بدون برنامه‌نویسی)
 
 داشبورد وب محلی — پیش‌فرض **کاغذی (paper)**، بدون سفارش واقعی تا خودتان حالت را عوض کنید.
+زبان پیش‌فرض **انگلیسی** است؛ از منوی زبان می‌توانید فارسی و زبان‌های دیگر را انتخاب کنید
+(راست‌به‌چپ برای فارسی و عربی).
 
 ### دسکتاپ لینوکس / مک
 
@@ -72,7 +130,7 @@ signalpilot/
   cli.py              # typer entrypoints (incl. `gui`)
   config.py           # YAML + pydantic v2 (extra=forbid)
   secrets.py          # SIGNALPILOT_* env / optional keyring
-  gui/                # local FastAPI + HTML/HTMX dashboard
+  gui/                # local FastAPI + HTML/HTMX dashboard (i18n locales/)
   signals/            # MyTraderBot client + metadata filters (Phase 1)
   exchange/           # CCXT + paper + native Bitunix (Phase 2)
   risk/               # sizing + kill switches (Phase 3)
@@ -100,7 +158,7 @@ secret fields in config cause a hard refuse-to-start.
 
 ## Quick start (developers)
 
-Prefer `./run.sh` / `run.bat` above. From a checkout:
+Prefer the non-developer Quick start above. From a checkout:
 
 ```bash
 python -m venv .venv

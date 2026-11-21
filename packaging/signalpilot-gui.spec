@@ -11,6 +11,7 @@ block_cipher = None
 datas = [
     ("signalpilot/gui/templates", "signalpilot/gui/templates"),
     ("signalpilot/gui/static", "signalpilot/gui/static"),
+    ("signalpilot/gui/locales", "signalpilot/gui/locales"),
 ]
 hiddenimports = [
     "uvicorn.logging",
