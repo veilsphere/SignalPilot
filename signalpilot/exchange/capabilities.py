@@ -152,7 +152,10 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         fetch_positions=False,
         reduce_only=False,
         attached_sl_tp=False,
-        notes="ccxt: spot-oriented; no distinct sandbox URLs. Swap refused.",
+        notes=(
+            "ccxt spot; docs https://www.lbank.com/docs/; no distinct sandbox. "
+            "Public API access may be institutional-only (unverified for retail keys)."
+        ),
     ),
     "toobit": VenueCapabilities(
         venue="toobit",
