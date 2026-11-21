@@ -225,9 +225,15 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         set_leverage=True,
         set_margin_mode=True,
         fetch_positions=True,
-        reduce_only=False,
-        attached_sl_tp=False,
-        notes="No distinct sandbox in ccxt; stop/reduce-only pending verification commit.",
+        # Verified: params.reduceOnly flips positionSide; stopLoss/takeProfit/triggerPrice
+        # https://github.com/ccxt/ccxt/blob/master/python/ccxt/xt.py
+        # Official: https://doc.xt.com/ ; https://github.com/xtpub/api-doc
+        reduce_only=True,
+        attached_sl_tp=True,
+        notes=(
+            "USDT-M linear via fapi.xt.com (ccxt); reduceOnly verified in xt.py. "
+            "No distinct sandbox."
+        ),
     ),
     "weex": VenueCapabilities(
         venue="weex",
