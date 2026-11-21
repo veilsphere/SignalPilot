@@ -174,9 +174,16 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         set_leverage=True,
         set_margin_mode=True,
         fetch_positions=True,
-        reduce_only=False,
-        attached_sl_tp=False,
-        notes="ccxt has positions/leverage; no distinct sandbox; stop/reduce-only unverified.",
+        # Verified: ccxt create_order maps params.reduceOnly → BUY_CLOSE/SELL_CLOSE
+        # https://github.com/ccxt/ccxt/blob/master/python/ccxt/toobit.py
+        # Official API: https://api-docs.toobit.com/
+        reduce_only=True,
+        # Standalone stop via create_order stopPrice/triggerPrice (not createStopLossOrder).
+        attached_sl_tp=True,
+        notes=(
+            "USDT-M swap via ccxt; reduceOnly→BUY_CLOSE/SELL_CLOSE verified in ccxt source. "
+            "No distinct sandbox. Docs: https://api-docs.toobit.com/"
+        ),
     ),
     "bitunix": VenueCapabilities(
         venue="bitunix",

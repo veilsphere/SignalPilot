@@ -394,9 +394,17 @@ class CcxtExchangeAdapter:
     ) -> dict[str, Any]:
         if self.market_type == "usdt_swap" and reduce_only and not self.capabilities.reduce_only:
             raise CapabilityError("Cannot place unprotected swap stop without reduce_only")
-        params: dict[str, Any] = {"stopPrice": stop_price, "reduceOnly": reduce_only}
+        # Unified ccxt params (venues map these in create_order — do not invent names):
+        # - stopLossPrice / stopPrice / triggerPrice (ccxt common)
+        # Verified per-venue in ccxt python sources under python/ccxt/<id>.py
+        params: dict[str, Any] = {
+            "stopPrice": stop_price,
+            "triggerPrice": stop_price,
+            "reduceOnly": reduce_only,
+        }
         if client_order_id:
             params["clientOrderId"] = client_order_id
+            params["newClientOrderId"] = client_order_id
         has = getattr(self.exchange, "has", {}) or {}
         try:
             if has.get("createStopLossOrder"):
@@ -414,6 +422,19 @@ class CcxtExchangeAdapter:
                 return dict(
                     self.exchange.create_order(symbol, "market", side, amount, None, params)
                 )
+            # Fallback for venues that implement stop via create_order params only
+            # (e.g. Toobit stopPrice, XT stopLoss/triggerPrice).
+            if self.capabilities.attached_sl_tp or self.capabilities.reduce_only:
+                return dict(
+                    self.exchange.create_order(
+                        symbol,
+                        "market",
+                        side,
+                        amount,
+                        None,
+                        {**params, "stopLossPrice": stop_price, "stopLoss": stop_price},
+                    )
+                )
         except Exception as exc:
             raise ExchangeError(f"place_protective_stop failed: {exc}") from exc
         raise CapabilityError(f"{self.venue} has no stop-loss order helper")
@@ -428,16 +449,22 @@ class CcxtExchangeAdapter:
         client_order_id: str | None = None,
         reduce_only: bool = True,
     ) -> dict[str, Any]:
-        params: dict[str, Any] = {"takeProfitPrice": tp_price, "reduceOnly": reduce_only}
+        params: dict[str, Any] = {
+            "takeProfitPrice": tp_price,
+            "takeProfit": tp_price,
+            "reduceOnly": reduce_only,
+        }
         if client_order_id:
             params["clientOrderId"] = client_order_id
+            params["newClientOrderId"] = client_order_id
         has = getattr(self.exchange, "has", {}) or {}
         try:
             if has.get("createTakeProfitOrder"):
                 return dict(
                     self.exchange.create_order(symbol, "limit", side, amount, tp_price, params)
                 )
-            # Fallback: plain reduce-only limit at TP (spot sells / swap reduce).
+            # Fallback: reduce-only limit at TP, plus takeProfit/takeProfitPrice hints
+            # for venues that attach TP via create_order (XT/WEEX/Toobit).
             return self.create_order(
                 symbol,
                 side,
@@ -446,7 +473,7 @@ class CcxtExchangeAdapter:
                 tp_price,
                 client_order_id=client_order_id,
                 reduce_only=reduce_only,
-                params={"takeProfitPrice": tp_price},
+                params=params,
             )
         except ExchangeError:
             raise
