@@ -1,21 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>{{ t("nav_filters") }}</h1>
-<form class="stack" method="post" action="/filters">
-  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-  <label>strategy ids (comma-separated)
-    <input type="text" name="strategy_ids" value="{{ strategy_ids }}" />
-  </label>
-  <label>symbol allow
-    <input type="text" name="symbol_allow" value="{{ symbol_allow }}" />
-  </label>
-  <label>symbol deny
-    <input type="text" name="symbol_deny" value="{{ symbol_deny }}" />
-  </label>
-  <div class="row">
-    <label><input type="checkbox" name="side_long" value="1" {% if "long" in sides %}checked{% endif %} /> long</label>
-    <label><input type="checkbox" name="side_short" value="1" {% if "short" in sides %}checked{% endif %} /> short</label>
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("filters_heading") }}</h1>
   </div>
-  <button class="primary" type="submit">{{ t("btn_save") }}</button>
-</form>
+  <form class="stack card" method="post" action="/filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <label>{{ t("filters_strategy_ids") }}
+      <input type="text" name="strategy_ids" value="{{ strategy_ids }}" />
+    </label>
+    <label>{{ t("filters_symbol_allow") }}
+      <input type="text" name="symbol_allow" value="{{ symbol_allow }}" />
+    </label>
+    <label>{{ t("filters_symbol_deny") }}
+      <input type="text" name="symbol_deny" value="{{ symbol_deny }}" />
+    </label>
+    <fieldset>
+      <legend>{{ t("filters_sides") }}</legend>
+      <div class="row">
+        <label class="check"><input type="checkbox" name="side_long" value="1" {% if "long" in sides %}checked{% endif %} /> {{ t("side_long") }}</label>
+        <label class="check"><input type="checkbox" name="side_short" value="1" {% if "short" in sides %}checked{% endif %} /> {{ t("side_short") }}</label>
+      </div>
+    </fieldset>
+    <button class="btn primary" type="submit">{{ t("btn_save") }}</button>
+  </form>
+</section>
 {% endblock %}

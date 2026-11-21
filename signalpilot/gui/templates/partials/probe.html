@@ -1,9 +1,9 @@
 {% if probe.ok %}
-<div class="flash">
+<div class="toast toast-ok" role="status">
 {% else %}
-<div class="error">
+<div class="toast toast-err" role="alert">
 {% endif %}
-  <strong>{{ t("btn_test") }}</strong>
+  <strong>{% if probe.ok %}{{ t("probe_ok") }}{% else %}{{ t("probe_fail") }}{% endif %}</strong>
   <ul>
   {% for c in probe.checks %}
     <li>{% if c.ok %}✓{% else %}✗{% endif %} {{ c.name }}: {{ c.detail }}</li>

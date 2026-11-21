@@ -1,0 +1,172 @@
+<div class="page-head">
+  <h1>{{ t("status_heading") }}</h1>
+  <p class="muted">{{ t("hint_paper_default") }}</p>
+</div>
+
+<div class="card-row">
+  <div class="card metric">
+    <span class="metric-label">{{ t("bot_running") if bot.running else t("bot_stopped") }}</span>
+    <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
+      {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+      {% if bot.pid %} · {{ t("pid") }} {{ bot.pid }}{% endif %}
+    </span>
+  </div>
+  <div class="card metric">
+    <span class="metric-label">{{ t("label_mode") }}</span>
+    <span class="badge mode-pill mode-{{ cfg.mode.value }}">
+      {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+      {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
+      {% else %}{{ t("mode_banner_paper") }}{% endif %}
+    </span>
+  </div>
+  <div class="card metric">
+    <span class="metric-label">{{ t("label_exchange") }}</span>
+    <strong>{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</strong>
+  </div>
+  <div class="card metric">
+    <span class="metric-label">{{ t("pnl") }}</span>
+    <strong class="{% if pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" data-pnl-value="{{ pnl }}">
+      {{ "%.4f"|format(pnl) }}
+    </strong>
+    {% if killed %}<span class="badge kill">KILL {{ kill_reason }}</span>{% endif %}
+  </div>
+</div>
+
+<div class="card actions-card">
+  <div class="row actions">
+    <form method="post" action="/control/start">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn primary" type="submit">{{ t("btn_start") }}</button>
+    </form>
+    <form method="post" action="/control/stop">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn" type="submit">{{ t("btn_stop") }}</button>
+    </form>
+    <form method="post" action="/control/kill" class="kill-form"
+          data-confirm="{{ t('btn_kill_confirm') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn danger kill-btn" type="submit" aria-label="{{ t('aria_kill') }}">{{ t("btn_kill") }}</button>
+    </form>
+    <form
+      hx-post="/test-connection"
+      hx-target="#probe-result"
+      hx-swap="innerHTML"
+      hx-indicator="#probe-loading">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn" type="submit">{{ t("btn_test") }}</button>
+    </form>
+    <span id="probe-loading" class="htmx-indicator muted">{{ t("loading") }}</span>
+  </div>
+  <div id="probe-result"></div>
+</div>
+
+<div class="card chart-card">
+  <h2>{{ t("equity_chart") }}</h2>
+  <canvas id="pnl-chart" height="120" aria-label="{{ t('equity_chart') }}"></canvas>
+</div>
+
+<div class="card table-card">
+  <div class="table-toolbar">
+    <h2>{{ t("positions") }}</h2>
+    <input type="search" class="table-filter" data-table="positions-table"
+           placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
+  </div>
+  {% if positions %}
+  <div class="table-wrap">
+    <table id="positions-table" class="data-table" data-sortable>
+      <thead>
+        <tr>
+          <th data-sort>{{ t("col_signal") }}</th>
+          <th data-sort>{{ t("col_symbol") }}</th>
+          <th data-sort>{{ t("col_side") }}</th>
+          <th data-sort data-type="num">{{ t("col_qty") }}</th>
+          <th data-sort data-type="num">{{ t("col_entry") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for p in positions %}
+        <tr>
+          <td>{{ p.signal_id }}</td>
+          <td>{{ p.symbol }}</td>
+          <td class="side-{{ p.side }}">{{ p.side }}</td>
+          <td>{{ p.qty }}</td>
+          <td>{{ p.entry_price }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">{{ t("empty_positions") }}</p>
+  {% endif %}
+</div>
+
+<div class="card table-card">
+  <div class="table-toolbar">
+    <h2>{{ t("orders") }}</h2>
+    <input type="search" class="table-filter" data-table="orders-table"
+           placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
+  </div>
+  {% if orders %}
+  <div class="table-wrap">
+    <table id="orders-table" class="data-table" data-sortable>
+      <thead>
+        <tr>
+          <th data-sort>{{ t("col_client_id") }}</th>
+          <th data-sort>{{ t("col_symbol") }}</th>
+          <th data-sort>{{ t("col_side") }}</th>
+          <th data-sort>{{ t("col_status") }}</th>
+          <th data-sort data-type="num">{{ t("col_qty") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for o in orders %}
+        <tr>
+          <td>{{ o.client_order_id }}</td>
+          <td>{{ o.symbol }}</td>
+          <td class="side-{{ o.side }}">{{ o.side }}</td>
+          <td>{{ o.status }}</td>
+          <td>{{ o.qty }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">{{ t("empty_orders") }}</p>
+  {% endif %}
+</div>
+
+<div class="card table-card">
+  <div class="table-toolbar">
+    <h2>{{ t("signals") }}</h2>
+    <input type="search" class="table-filter" data-table="signals-table"
+           placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
+  </div>
+  {% if signals %}
+  <div class="table-wrap">
+    <table id="signals-table" class="data-table" data-sortable>
+      <thead>
+        <tr>
+          <th data-sort>{{ t("col_id") }}</th>
+          <th data-sort>{{ t("col_status") }}</th>
+          <th data-sort>{{ t("col_last_seen") }}</th>
+          <th data-sort>{{ t("col_skip") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for s in signals %}
+        <tr>
+          <td>{{ s.id }}</td>
+          <td>{{ s.last_status }}</td>
+          <td>{{ s.last_seen_at }}</td>
+          <td>{{ s.skip_reason or "" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">{{ t("empty_signals") }}</p>
+  {% endif %}
+</div>

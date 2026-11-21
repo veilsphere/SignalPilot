@@ -8,14 +8,20 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import Response
 
 from signalpilot.envfile import load_env_file
 from signalpilot.gui.auth import ensure_session_secret, require_auth_for_bind
 from signalpilot.gui.configio import default_config_path, load_app_config
-from signalpilot.gui.i18n import Lang
+from signalpilot.gui.i18n import (
+    DEFAULT_LANG,
+    LANG_COOKIE,
+    THEME_COOKIE,
+    resolve_lang,
+)
 from signalpilot.gui.routes import router
 from signalpilot.logging_setup import setup_logging
 
@@ -31,7 +37,7 @@ def create_app(
     config_path: Path | None = None,
     env_path: Path | None = None,
     data_dir: Path | None = None,
-    default_lang: Lang = "fa",
+    default_lang: str = DEFAULT_LANG,
 ) -> FastAPI:
     """Build the dashboard app. Secrets never appear in responses."""
     setup_logging()
@@ -64,6 +70,34 @@ def create_app(
     app.state.data_dir = resolved_data
     app.state.auth_required = auth_required
     app.state.default_lang = default_lang
+
+    @app.middleware("http")
+    async def ensure_lang_cookie(request: Request, call_next: Any) -> Response:
+        response: Response = await call_next(request)
+        path = request.url.path
+        # /lang and /theme routes set cookies themselves — do not clobber.
+        if LANG_COOKIE not in request.cookies and not path.startswith("/lang/"):
+            lang = resolve_lang(
+                cookie=None,
+                accept_language=request.headers.get("accept-language"),
+                default=str(request.app.state.default_lang),
+            )
+            response.set_cookie(
+                LANG_COOKIE,
+                lang,
+                max_age=180 * 24 * 60 * 60,
+                httponly=False,
+                samesite="lax",
+            )
+        if THEME_COOKIE not in request.cookies and not path.startswith("/theme/"):
+            response.set_cookie(
+                THEME_COOKIE,
+                "dark",
+                max_age=180 * 24 * 60 * 60,
+                httponly=False,
+                samesite="lax",
+            )
+        return response
 
     if auth_required:
         logger.warning(

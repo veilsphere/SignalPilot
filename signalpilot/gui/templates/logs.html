@@ -1,5 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>{{ t("nav_logs") }}</h1>
-<pre class="log">{{ log_text }}</pre>
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("logs_heading") }}</h1>
+  </div>
+  <div class="card">
+    <pre class="log" tabindex="0">{{ log_text }}</pre>
+  </div>
+</section>
 {% endblock %}

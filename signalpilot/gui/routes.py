@@ -35,7 +35,17 @@ from signalpilot.gui.configio import (
     secret_masks,
 )
 from signalpilot.gui.connection import probe_connections
-from signalpilot.gui.i18n import Lang, dir_for, t
+from signalpilot.gui.i18n import (
+    DEFAULT_LANG,
+    LANG_COOKIE,
+    THEME_COOKIE,
+    dir_for,
+    is_supported,
+    locale_choices,
+    normalize_lang,
+    resolve_lang,
+    t,
+)
 from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.storage import db as storage
 
@@ -44,25 +54,68 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter()
 
+_ERROR_KEYS = {
+    "csrf": "csrf_fail",
+    "auth": "auth_required",
+    "wrong": "wrong_password",
+    "live": "error_live",
+    "testnet": "error_testnet",
+    "swap": "error_swap",
+    "withdraw": "error_withdraw",
+    "exchange": "error_exchange",
+    "market": "error_market",
+    "mode": "error_mode",
+    "password": "error_password_short",
+}
 
-def _lang(request: Request) -> Lang:
-    raw = request.cookies.get("lang") or request.app.state.default_lang
-    return "en" if raw == "en" else "fa"
+_FLASH_KEYS = {
+    "saved": "saved",
+    "started": "started",
+    "stopped": "stopped",
+    "killed": "killed",
+}
+
+
+def _lang(request: Request) -> str:
+    return resolve_lang(
+        cookie=request.cookies.get(LANG_COOKIE),
+        accept_language=request.headers.get("accept-language"),
+        default=str(getattr(request.app.state, "default_lang", DEFAULT_LANG)),
+    )
+
+
+def _theme(request: Request) -> str:
+    raw = (request.cookies.get(THEME_COOKIE) or "dark").lower()
+    return "light" if raw == "light" else "dark"
 
 
 def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
     lang = _lang(request)
     auth_required = bool(request.app.state.auth_required)
+    flash_raw = request.query_params.get("flash")
+    error_raw = request.query_params.get("error")
+    cfg = extra.get("cfg")
+    if cfg is None:
+        try:
+            config_path: Path = request.app.state.config_path
+            cfg = load_app_config(config_path if config_path.is_file() else None)
+        except Exception:  # noqa: BLE001
+            cfg = None
     return {
         "request": request,
         "lang": lang,
         "dir": dir_for(lang),
+        "theme": _theme(request),
         "t": lambda key: t(key, lang),
+        "locales": locale_choices(),
         "csrf": issue_csrf(request),
         "auth_required": auth_required,
         "authenticated": is_authenticated(request, auth_required=auth_required),
-        "flash": request.query_params.get("flash"),
-        "error": request.query_params.get("error"),
+        "flash": flash_raw,
+        "flash_text": t(_FLASH_KEYS[flash_raw], lang) if flash_raw in _FLASH_KEYS else None,
+        "error": error_raw,
+        "error_text": t(_ERROR_KEYS[error_raw], lang) if error_raw in _ERROR_KEYS else None,
+        "cfg": cfg,
         **extra,
     }
 
@@ -86,17 +139,94 @@ def _paths(request: Request) -> tuple[Path, Path, Path]:
     return root, config_path, data_dir
 
 
+def _status_payload(request: Request) -> dict[str, Any]:
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    bot = BotController(data_dir).status()
+    positions: list[dict[str, Any]] = []
+    orders: list[dict[str, Any]] = []
+    signals: list[dict[str, Any]] = []
+    pnl = 0.0
+    equity_hw: float | None = None
+    killed = False
+    kill_reason: str | None = None
+    assert cfg.db_path is not None
+    conn = storage.connect(cfg.db_path)
+    try:
+        storage.init_schema(conn)
+        positions = storage.list_open_positions(conn)
+        orders = storage.list_open_orders(conn)
+        signals = storage.fetch_all_processed(conn)[:50]
+        risk = storage.load_risk_state(conn)
+        pnl = risk.session_realized_pnl
+        equity_hw = risk.equity_high_water
+        killed = risk.killed
+        kill_reason = risk.reason
+    finally:
+        conn.close()
+    return {
+        "cfg": cfg,
+        "bot": bot,
+        "positions": positions,
+        "orders": orders,
+        "signals": signals,
+        "pnl": pnl,
+        "equity_hw": equity_hw,
+        "killed": killed,
+        "kill_reason": kill_reason,
+    }
+
+
 @router.get("/healthz")
 def healthz() -> dict[str, str]:
     """Liveness probe — no auth, no secrets."""
     return {"status": "ok"}
 
 
+def _safe_return_path(request: Request) -> str:
+    referer = request.headers.get("referer") or "/"
+    if referer.startswith("/"):
+        return referer
+    if referer.startswith("http://") or referer.startswith("https://"):
+        from urllib.parse import urlparse
+
+        parsed = urlparse(referer)
+        dest = parsed.path or "/"
+        if parsed.query:
+            dest = f"{dest}?{parsed.query}"
+        return dest
+    return "/"
+
+
 @router.get("/lang/{code}")
-def set_lang(code: str) -> RedirectResponse:
-    lang: Lang = "en" if code == "en" else "fa"
-    resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie("lang", lang, httponly=False, samesite="lax")
+def set_lang(request: Request, code: str) -> RedirectResponse:
+    primary = code.split("-", 1)[0].lower()
+    if is_supported(primary) or primary.startswith("zh"):
+        lang = normalize_lang(code)
+    else:
+        lang = DEFAULT_LANG
+    resp = RedirectResponse(_safe_return_path(request), status_code=303)
+    resp.set_cookie(
+        LANG_COOKIE,
+        lang,
+        max_age=180 * 24 * 60 * 60,
+        httponly=False,
+        samesite="lax",
+    )
+    return resp
+
+
+@router.get("/theme/{name}")
+def set_theme(request: Request, name: str) -> RedirectResponse:
+    theme = "light" if name.lower() == "light" else "dark"
+    resp = RedirectResponse(_safe_return_path(request), status_code=303)
+    resp.set_cookie(
+        THEME_COOKIE,
+        theme,
+        max_age=180 * 24 * 60 * 60,
+        httponly=False,
+        samesite="lax",
+    )
     return resp
 
 
@@ -148,42 +278,22 @@ def status_page(request: Request) -> Any:
     denied = _need_auth(request)
     if denied:
         return denied
-    _, config_path, data_dir = _paths(request)
-    cfg = load_app_config(config_path if config_path.is_file() else None)
-    bot = BotController(data_dir).status()
-    positions: list[dict[str, Any]] = []
-    orders: list[dict[str, Any]] = []
-    signals: list[dict[str, Any]] = []
-    pnl = 0.0
-    killed = False
-    kill_reason: str | None = None
-    assert cfg.db_path is not None
-    conn = storage.connect(cfg.db_path)
-    try:
-        storage.init_schema(conn)
-        positions = storage.list_open_positions(conn)
-        orders = storage.list_open_orders(conn)
-        signals = storage.fetch_all_processed(conn)[:50]
-        risk = storage.load_risk_state(conn)
-        pnl = risk.session_realized_pnl
-        killed = risk.killed
-        kill_reason = risk.reason
-    finally:
-        conn.close()
     return templates.TemplateResponse(
         request,
         "status.html",
-        _ctx(
-            request,
-            cfg=cfg,
-            bot=bot,
-            positions=positions,
-            orders=orders,
-            signals=signals,
-            pnl=pnl,
-            killed=killed,
-            kill_reason=kill_reason,
-        ),
+        _ctx(request, **_status_payload(request)),
+    )
+
+
+@router.get("/partials/status", response_class=HTMLResponse, response_model=None)
+def status_partial(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return templates.TemplateResponse(
+        request,
+        "partials/status_body.html",
+        _ctx(request, **_status_payload(request)),
     )
 
 
@@ -452,7 +562,6 @@ def test_connection_route(
     bad = _check_csrf(request, csrf_token)
     if bad:
         return bad
-    # Reload .env into process for this probe (without overriding real env).
     from signalpilot.envfile import load_env_file
 
     load_env_file(request.app.state.env_path)
@@ -473,8 +582,11 @@ def logs_page(request: Request) -> Any:
         return denied
     _, _, data_dir = _paths(request)
     log_text = BotController(data_dir).read_log_tail()
+    lang = _lang(request)
     return templates.TemplateResponse(
-        request, "logs.html", _ctx(request, log_text=log_text or "(empty)")
+        request,
+        "logs.html",
+        _ctx(request, log_text=log_text or t("logs_empty", lang)),
     )
 
 
