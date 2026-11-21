@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("nav_mode") }}</h1>
+{% if caps.notes %}
+<div class="warn">{{ caps.notes }}</div>
+{% endif %}
+{% if not caps.sandbox_supported %}
+<div class="warn">No distinct testnet for {{ caps.venue }}.</div>
+{% endif %}
+<form class="stack" method="post" action="/mode">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  <label>{{ t("label_mode") }}
+    <select name="mode" id="mode">
+      <option value="paper" {% if cfg.mode.value == "paper" %}selected{% endif %}>{{ t("mode_paper") }}</option>
+      <option value="testnet" {% if cfg.mode.value == "testnet" %}selected{% endif %} {% if not caps.sandbox_supported %}disabled{% endif %}>{{ t("mode_testnet") }}</option>
+      <option value="live" {% if cfg.mode.value == "live" %}selected{% endif %}>{{ t("mode_live") }}</option>
+    </select>
+  </label>
+  <label>
+    <input type="checkbox" name="no_withdrawal" value="1" {% if cfg.exchange.i_confirm_no_withdrawal_permission %}checked{% endif %} />
+    {{ t("no_withdrawal") }}
+  </label>
+  <label>{{ t("label_confirm_live") }}
+    <input type="text" name="live_confirm" autocomplete="off" placeholder="{{ live_phrase }}" />
+  </label>
+  <button class="primary" type="submit">{{ t("btn_save") }}</button>
+</form>
+{% endblock %}

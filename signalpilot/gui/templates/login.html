@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("nav_login") }}</h1>
+<p class="muted">{{ t("hint_bind") }}</p>
+<form class="stack" method="post" action="/login">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  {% if not password_set %}
+  <label>{{ t("label_password") }} (first run ≥ 8)
+    <input type="password" name="new_password" autocomplete="new-password" required minlength="8" />
+  </label>
+  {% else %}
+  <label>{{ t("label_password") }}
+    <input type="password" name="password" autocomplete="current-password" required />
+  </label>
+  {% endif %}
+  <button class="primary" type="submit">{{ t("btn_login") }}</button>
+</form>
+{% endblock %}

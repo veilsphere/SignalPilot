@@ -1,0 +1,481 @@
+"""HTTP routes for the local dashboard."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
+from signalpilot.gui.auth import (
+    LIVE_CONFIRM_PHRASE,
+    clear_authenticated,
+    is_authenticated,
+    issue_csrf,
+    mark_authenticated,
+    password_is_set,
+    set_password,
+    validate_csrf,
+    verify_password,
+)
+from signalpilot.gui.botctl import BotController
+from signalpilot.gui.configio import (
+    apply_filters_form,
+    apply_risk_form,
+    list_to_csv,
+    load_app_config,
+    merge_mode_into_config,
+    merge_setup_into_config,
+    parse_csv_list,
+    save_app_config,
+    save_secrets_from_form,
+    secret_masks,
+)
+from signalpilot.gui.connection import probe_connections
+from signalpilot.gui.i18n import Lang, dir_for, t
+from signalpilot.risk.limits import KillReason, RiskGuard
+from signalpilot.storage import db as storage
+
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+
+router = APIRouter()
+
+
+def _lang(request: Request) -> Lang:
+    raw = request.cookies.get("lang") or request.app.state.default_lang
+    return "en" if raw == "en" else "fa"
+
+
+def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
+    lang = _lang(request)
+    auth_required = bool(request.app.state.auth_required)
+    return {
+        "request": request,
+        "lang": lang,
+        "dir": dir_for(lang),
+        "t": lambda key: t(key, lang),
+        "csrf": issue_csrf(request),
+        "auth_required": auth_required,
+        "authenticated": is_authenticated(request, auth_required=auth_required),
+        "flash": request.query_params.get("flash"),
+        "error": request.query_params.get("error"),
+        **extra,
+    }
+
+
+def _need_auth(request: Request) -> RedirectResponse | None:
+    if is_authenticated(request, auth_required=bool(request.app.state.auth_required)):
+        return None
+    return RedirectResponse("/login?error=auth", status_code=303)
+
+
+def _check_csrf(request: Request, token: str | None) -> RedirectResponse | None:
+    if validate_csrf(request, token):
+        return None
+    return RedirectResponse(f"{request.url.path}?error=csrf", status_code=303)
+
+
+def _paths(request: Request) -> tuple[Path, Path, Path]:
+    root: Path = request.app.state.root
+    config_path: Path = request.app.state.config_path
+    data_dir: Path = request.app.state.data_dir
+    return root, config_path, data_dir
+
+
+@router.get("/healthz")
+def healthz() -> dict[str, str]:
+    """Liveness probe — no auth, no secrets."""
+    return {"status": "ok"}
+
+
+@router.get("/lang/{code}")
+def set_lang(code: str) -> RedirectResponse:
+    lang: Lang = "en" if code == "en" else "fa"
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie("lang", lang, httponly=False, samesite="lax")
+    return resp
+
+
+@router.get("/login", response_class=HTMLResponse, response_model=None)
+def login_page(request: Request) -> HTMLResponse:
+    data_dir = request.app.state.data_dir
+    return templates.TemplateResponse(
+        request,
+        "login.html",
+        _ctx(request, password_set=password_is_set(data_dir)),
+    )
+
+
+@router.post("/login")
+def login_submit(
+    request: Request,
+    csrf_token: str = Form(...),
+    password: str = Form(""),
+    new_password: str = Form(""),
+) -> RedirectResponse:
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    data_dir: Path = request.app.state.data_dir
+    if not password_is_set(data_dir):
+        try:
+            set_password(data_dir, new_password or password)
+        except ValueError:
+            return RedirectResponse("/login?error=password", status_code=303)
+        mark_authenticated(request)
+        return RedirectResponse("/?flash=saved", status_code=303)
+    if verify_password(data_dir, password):
+        mark_authenticated(request)
+        return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/login?error=wrong", status_code=303)
+
+
+@router.post("/logout")
+def logout(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    clear_authenticated(request)
+    return RedirectResponse("/login", status_code=303)
+
+
+@router.get("/", response_class=HTMLResponse, response_model=None)
+def status_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    bot = BotController(data_dir).status()
+    positions: list[dict[str, Any]] = []
+    orders: list[dict[str, Any]] = []
+    signals: list[dict[str, Any]] = []
+    pnl = 0.0
+    killed = False
+    kill_reason: str | None = None
+    assert cfg.db_path is not None
+    conn = storage.connect(cfg.db_path)
+    try:
+        storage.init_schema(conn)
+        positions = storage.list_open_positions(conn)
+        orders = storage.list_open_orders(conn)
+        signals = storage.fetch_all_processed(conn)[:50]
+        risk = storage.load_risk_state(conn)
+        pnl = risk.session_realized_pnl
+        killed = risk.killed
+        kill_reason = risk.reason
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request,
+        "status.html",
+        _ctx(
+            request,
+            cfg=cfg,
+            bot=bot,
+            positions=positions,
+            orders=orders,
+            signals=signals,
+            pnl=pnl,
+            killed=killed,
+            kill_reason=kill_reason,
+        ),
+    )
+
+
+@router.get("/setup", response_class=HTMLResponse, response_model=None)
+def setup_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    caps = get_capabilities(cfg.exchange.name)
+    venue_notes = {v: get_capabilities(v).notes for v in SUPPORTED_VENUES}
+    return templates.TemplateResponse(
+        request,
+        "setup.html",
+        _ctx(
+            request,
+            cfg=cfg,
+            venues=SUPPORTED_VENUES,
+            caps=caps,
+            venue_notes=venue_notes,
+            masks=secret_masks(request.app.state.env_path),
+        ),
+    )
+
+
+@router.post("/setup")
+async def setup_save(
+    request: Request,
+    csrf_token: str = Form(...),
+    exchange: str = Form(...),
+    market_type: str = Form(...),
+    mtb_key: str = Form(""),
+    exchange_key: str = Form(""),
+    exchange_secret: str = Form(""),
+    passphrase: str = Form(""),
+    uid: str = Form(""),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    if exchange not in SUPPORTED_VENUES:
+        return RedirectResponse("/setup?error=exchange", status_code=303)
+    if market_type not in ("spot", "usdt_swap"):
+        return RedirectResponse("/setup?error=market", status_code=303)
+    caps = get_capabilities(exchange)
+    if market_type == "usdt_swap" and not caps.usdt_swap:
+        return RedirectResponse("/setup?error=swap", status_code=303)
+    cfg = merge_setup_into_config(cfg, exchange=exchange, market_type=market_type)
+    save_app_config(cfg, config_path)
+    save_secrets_from_form(
+        mtb_key=mtb_key or None,
+        exchange_key=exchange_key or None,
+        exchange_secret=exchange_secret or None,
+        passphrase=passphrase or None,
+        uid=uid or None,
+        env_path=request.app.state.env_path,
+    )
+    return RedirectResponse("/setup?flash=saved", status_code=303)
+
+
+@router.get("/mode", response_class=HTMLResponse, response_model=None)
+def mode_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    caps = get_capabilities(cfg.exchange.name)
+    return templates.TemplateResponse(
+        request,
+        "mode.html",
+        _ctx(request, cfg=cfg, caps=caps, live_phrase=LIVE_CONFIRM_PHRASE),
+    )
+
+
+@router.post("/mode")
+def mode_save(
+    request: Request,
+    csrf_token: str = Form(...),
+    mode: str = Form(...),
+    no_withdrawal: str | None = Form(None),
+    live_confirm: str = Form(""),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    if mode not in ("paper", "testnet", "live"):
+        return RedirectResponse("/mode?error=mode", status_code=303)
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    caps = get_capabilities(cfg.exchange.name)
+    if mode == "testnet" and not caps.sandbox_supported:
+        return RedirectResponse("/mode?error=testnet", status_code=303)
+    if mode == "live":
+        if live_confirm.strip() != LIVE_CONFIRM_PHRASE:
+            return RedirectResponse("/mode?error=live", status_code=303)
+        if not no_withdrawal:
+            return RedirectResponse("/mode?error=withdraw", status_code=303)
+    no_wd = bool(no_withdrawal) if mode in ("testnet", "live") else False
+    cfg = merge_mode_into_config(cfg, mode=mode, no_withdrawal=no_wd)
+    save_app_config(cfg, config_path)
+    return RedirectResponse("/mode?flash=saved", status_code=303)
+
+
+@router.get("/risk", response_class=HTMLResponse, response_model=None)
+def risk_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    return templates.TemplateResponse(request, "risk.html", _ctx(request, cfg=cfg))
+
+
+@router.post("/risk")
+def risk_save(
+    request: Request,
+    csrf_token: str = Form(...),
+    max_concurrent_positions: int = Form(...),
+    daily_loss_limit_pct: float = Form(...),
+    max_drawdown_pct: float = Form(...),
+    leverage: int = Form(...),
+    flatten_on_kill: str | None = Form(None),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    cfg = apply_risk_form(
+        cfg,
+        max_concurrent_positions=max(1, max_concurrent_positions),
+        daily_loss_limit_pct=max(0.0, daily_loss_limit_pct),
+        max_drawdown_pct=max(0.0, max_drawdown_pct),
+        leverage=max(1, leverage),
+        flatten_on_kill=bool(flatten_on_kill),
+    )
+    save_app_config(cfg, config_path)
+    return RedirectResponse("/risk?flash=saved", status_code=303)
+
+
+@router.get("/filters", response_class=HTMLResponse, response_model=None)
+def filters_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    return templates.TemplateResponse(
+        request,
+        "filters.html",
+        _ctx(
+            request,
+            cfg=cfg,
+            strategy_ids=list_to_csv(cfg.signals.strategy_ids),
+            symbol_allow=list_to_csv(cfg.signals.symbol_allow),
+            symbol_deny=list_to_csv(cfg.signals.symbol_deny),
+            sides=set(cfg.signals.side_allow),
+        ),
+    )
+
+
+@router.post("/filters")
+def filters_save(
+    request: Request,
+    csrf_token: str = Form(...),
+    strategy_ids: str = Form(""),
+    symbol_allow: str = Form(""),
+    symbol_deny: str = Form(""),
+    side_long: str | None = Form(None),
+    side_short: str | None = Form(None),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    sides: list[str] = []
+    if side_long:
+        sides.append("long")
+    if side_short:
+        sides.append("short")
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    cfg = apply_filters_form(
+        cfg,
+        strategy_ids=parse_csv_list(strategy_ids),
+        symbol_allow=parse_csv_list(symbol_allow),
+        symbol_deny=parse_csv_list(symbol_deny),
+        side_allow=sides,
+    )
+    save_app_config(cfg, config_path)
+    return RedirectResponse("/filters?flash=saved", status_code=303)
+
+
+@router.post("/control/start")
+def control_start(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    root, config_path, data_dir = _paths(request)
+    if not config_path.is_file():
+        save_app_config(load_app_config(None), config_path)
+    cfg = load_app_config(config_path)
+    BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    return RedirectResponse("/?flash=started", status_code=303)
+
+
+@router.post("/control/stop")
+def control_stop(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, _, data_dir = _paths(request)
+    BotController(data_dir).stop()
+    return RedirectResponse("/?flash=stopped", status_code=303)
+
+
+@router.post("/control/kill")
+def control_kill(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    assert cfg.db_path is not None
+    conn = storage.connect(cfg.db_path)
+    try:
+        storage.init_schema(conn)
+        RiskGuard(conn, cfg.risk).kill(KillReason.manual)
+    finally:
+        conn.close()
+    BotController(data_dir).stop()
+    return RedirectResponse("/?flash=killed", status_code=303)
+
+
+@router.post("/test-connection")
+def test_connection_route(
+    request: Request, csrf_token: str = Form(...)
+) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    # Reload .env into process for this probe (without overriding real env).
+    from signalpilot.envfile import load_env_file
+
+    load_env_file(request.app.state.env_path)
+    _, config_path, _ = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    probe = probe_connections(cfg)
+    return templates.TemplateResponse(
+        request,
+        "partials/probe.html",
+        _ctx(request, probe=probe, cfg=cfg),
+    )
+
+
+@router.get("/logs", response_class=HTMLResponse, response_model=None)
+def logs_page(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, _, data_dir = _paths(request)
+    log_text = BotController(data_dir).read_log_tail()
+    return templates.TemplateResponse(
+        request, "logs.html", _ctx(request, log_text=log_text or "(empty)")
+    )
+
+
+__all__ = ["TEMPLATES_DIR", "router"]

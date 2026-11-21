@@ -1,0 +1,12 @@
+{% if probe.ok %}
+<div class="flash">
+{% else %}
+<div class="error">
+{% endif %}
+  <strong>{{ t("btn_test") }}</strong>
+  <ul>
+  {% for c in probe.checks %}
+    <li>{% if c.ok %}✓{% else %}✗{% endif %} {{ c.name }}: {{ c.detail }}</li>
+  {% endfor %}
+  </ul>
+</div>

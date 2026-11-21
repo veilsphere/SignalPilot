@@ -354,10 +354,40 @@ def status(
         conn.close()
 
 
+@app.command("gui")
+def gui_cmd(
+    host: str = typer.Option(
+        "127.0.0.1",
+        "--host",
+        help="Bind address. Non-loopback requires a dashboard login password.",
+    ),
+    port: int = typer.Option(8765, "--port", min=1, max=65535),
+    open_browser: bool = typer.Option(
+        True,
+        "--open-browser/--no-open-browser",
+        help="Auto-open a browser on desktop loopback binds.",
+    ),
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config path."),
+    root: Path | None = typer.Option(
+        None, "--root", help="Project root (default: current working directory)."
+    ),
+) -> None:
+    """Local web dashboard (setup, risk, start/stop). Paper default; no heavy frontend build."""
+    from signalpilot.gui import run_gui
+
+    run_gui(
+        host=host,
+        port=port,
+        open_browser=open_browser,
+        root=root or Path.cwd(),
+        config_path=config,
+    )
+
+
 @app.command("init")
 def init_cmd() -> None:
-    """Interactive config wizard — Phase 5."""
-    typer.echo("init wizard not implemented until Phase 5.")
+    """Interactive config wizard — Phase 5 (CLI). Prefer ``signalpilot gui`` for setup."""
+    typer.echo("Use `signalpilot gui` (or ./run.sh) for the setup wizard.")
     raise typer.Exit(code=0)
 
 

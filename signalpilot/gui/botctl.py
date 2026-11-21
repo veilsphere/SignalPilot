@@ -1,0 +1,137 @@
+"""Start/stop the SignalPilot bot as a supervised subprocess for the GUI."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from signalpilot.config import Mode
+
+logger = logging.getLogger(__name__)
+
+PID_NAME = "gui_bot.pid"
+LOG_NAME = "bot.log"
+
+
+@dataclass
+class BotStatus:
+    running: bool
+    pid: int | None = None
+    log_path: Path | None = None
+
+
+class BotController:
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.pid_path = self.data_dir / PID_NAME
+        self.log_path = self.data_dir / LOG_NAME
+
+    def status(self) -> BotStatus:
+        pid = self._read_pid()
+        if pid is None:
+            return BotStatus(running=False, log_path=self.log_path)
+        if self._pid_alive(pid):
+            return BotStatus(running=True, pid=pid, log_path=self.log_path)
+        self._clear_pid()
+        return BotStatus(running=False, log_path=self.log_path)
+
+    def start(
+        self,
+        config_path: Path,
+        *,
+        mode: Mode,
+        cwd: Path | None = None,
+    ) -> BotStatus:
+        current = self.status()
+        if current.running:
+            return current
+
+        cmd = [sys.executable, "-m", "signalpilot", "start", "--config", str(config_path)]
+        if mode == Mode.live:
+            cmd.append("--i-understand-the-risks")
+
+        log_fh = self.log_path.open("a", encoding="utf-8")
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(cwd) if cwd is not None else None,
+                stdout=log_fh,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        finally:
+            log_fh.close()
+
+        self.pid_path.write_text(str(proc.pid) + "\n", encoding="utf-8")
+        logger.info("gui started bot pid=%s", proc.pid)
+        # Brief settle so callers can report accurate status.
+        time.sleep(0.2)
+        return self.status()
+
+    def stop(self, *, timeout: float = 8.0) -> BotStatus:
+        pid = self._read_pid()
+        if pid is None:
+            return self.status()
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            self._clear_pid()
+            return self.status()
+        except PermissionError:
+            logger.warning("cannot signal bot pid=%s", pid)
+            return self.status()
+
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not self._pid_alive(pid):
+                break
+            time.sleep(0.15)
+        if self._pid_alive(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        self._clear_pid()
+        logger.info("gui stopped bot pid=%s", pid)
+        return self.status()
+
+    def read_log_tail(self, *, max_lines: int = 200) -> str:
+        if not self.log_path.is_file():
+            return ""
+        try:
+            lines = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return ""
+        return "\n".join(lines[-max_lines:])
+
+    def _read_pid(self) -> int | None:
+        if not self.pid_path.is_file():
+            return None
+        try:
+            raw = self.pid_path.read_text(encoding="utf-8").strip()
+            return int(raw) if raw else None
+        except (OSError, ValueError):
+            return None
+
+    def _clear_pid(self) -> None:
+        try:
+            self.pid_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _pid_alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True

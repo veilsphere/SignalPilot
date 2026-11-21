@@ -1,0 +1,105 @@
+"""FastAPI application factory and GUI entrypoint."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
+
+from signalpilot.envfile import load_env_file
+from signalpilot.gui.auth import ensure_session_secret, require_auth_for_bind
+from signalpilot.gui.configio import default_config_path, load_app_config
+from signalpilot.gui.i18n import Lang
+from signalpilot.gui.routes import router
+from signalpilot.logging_setup import setup_logging
+
+logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def create_app(
+    *,
+    host: str = "127.0.0.1",
+    root: Path | None = None,
+    config_path: Path | None = None,
+    env_path: Path | None = None,
+    data_dir: Path | None = None,
+    default_lang: Lang = "fa",
+) -> FastAPI:
+    """Build the dashboard app. Secrets never appear in responses."""
+    setup_logging()
+    root_path = (root or Path.cwd()).resolve()
+    load_env_file(env_path if env_path is not None else root_path / ".env")
+
+    cfg_path = (config_path or default_config_path(root_path)).resolve()
+    cfg = load_app_config(cfg_path if cfg_path.is_file() else None)
+    resolved_data = (data_dir or cfg.data_dir).resolve()
+    resolved_data.mkdir(parents=True, exist_ok=True)
+
+    auth_required = require_auth_for_bind(host)
+    secret = ensure_session_secret(resolved_data)
+
+    app = FastAPI(title="SignalPilot", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=secret,
+        same_site="lax",
+        https_only=False,
+        max_age=60 * 60 * 12,
+    )
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    app.include_router(router)
+
+    app.state.host = host
+    app.state.root = root_path
+    app.state.config_path = cfg_path
+    app.state.env_path = (env_path or (root_path / ".env")).resolve()
+    app.state.data_dir = resolved_data
+    app.state.auth_required = auth_required
+    app.state.default_lang = default_lang
+
+    if auth_required:
+        logger.warning(
+            "GUI bound to %s — login password required. Prefer HTTPS or an SSH tunnel.",
+            host,
+        )
+    else:
+        logger.info("GUI bound to loopback %s — no login required", host)
+
+    return app
+
+
+def run_gui(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = True,
+    root: Path | None = None,
+    config_path: Path | None = None,
+    **kwargs: Any,
+) -> None:
+    """Serve the dashboard (blocking)."""
+    import uvicorn
+
+    app = create_app(host=host, root=root, config_path=config_path, **kwargs)
+    url = f"http://127.0.0.1:{port}/" if host in ("0.0.0.0", "::") else f"http://{host}:{port}/"
+
+    if open_browser and host in ("127.0.0.1", "localhost", "::1"):
+
+        def _open() -> None:
+            try:
+                webbrowser.open(url)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Timer(0.8, _open).start()
+
+    logger.info("SignalPilot GUI at %s (paper default; no orders from Test connection)", url)
+    uvicorn.run(app, host=host, port=port, log_level="info")

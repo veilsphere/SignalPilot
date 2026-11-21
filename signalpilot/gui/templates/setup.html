@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("nav_setup") }}</h1>
+<p class="muted">{{ t("hint_secrets") }}</p>
+{% if caps.notes %}
+<div class="warn"><strong>{{ t("warnings") }} ({{ caps.venue }}):</strong>
+{{ caps.notes }}</div>
+{% endif %}
+<form class="stack" method="post" action="/setup">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  <label>{{ t("label_exchange") }}
+    <select name="exchange" id="exchange">
+      {% for v in venues %}
+      <option value="{{ v }}" {% if cfg.exchange.name == v %}selected{% endif %}>{{ v }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <div class="warn" id="venue-note">{{ venue_notes.get(cfg.exchange.name, "") }}</div>
+  <label>{{ t("label_market") }}
+    <select name="market_type">
+      <option value="spot" {% if cfg.exchange.market_type == "spot" %}selected{% endif %}>{{ t("market_spot") }}</option>
+      <option value="usdt_swap" {% if cfg.exchange.market_type == "usdt_swap" %}selected{% endif %}>{{ t("market_swap") }}</option>
+    </select>
+  </label>
+  <label>{{ t("label_mtb_key") }}
+    {% if masks.SIGNALPILOT_MTB_API_KEY %}
+    <div class="masked">{{ masks.SIGNALPILOT_MTB_API_KEY }}</div>
+    {% endif %}
+    <input type="password" name="mtb_key" autocomplete="off" placeholder="••••" />
+  </label>
+  <label>{{ t("label_ex_key") }}
+    {% if masks.SIGNALPILOT_EXCHANGE_API_KEY %}
+    <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_KEY }}</div>
+    {% endif %}
+    <input type="password" name="exchange_key" autocomplete="off" placeholder="••••" />
+  </label>
+  <label>{{ t("label_ex_secret") }}
+    {% if masks.SIGNALPILOT_EXCHANGE_API_SECRET %}
+    <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_SECRET }}</div>
+    {% endif %}
+    <input type="password" name="exchange_secret" autocomplete="off" placeholder="••••" />
+  </label>
+  <label>{{ t("label_passphrase") }}
+    {% if masks.SIGNALPILOT_EXCHANGE_PASSPHRASE %}
+    <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_PASSPHRASE }}</div>
+    {% endif %}
+    <input type="password" name="passphrase" autocomplete="off" />
+  </label>
+  <label>{{ t("label_uid") }}
+    {% if masks.SIGNALPILOT_EXCHANGE_UID %}
+    <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_UID }}</div>
+    {% endif %}
+    <input type="password" name="uid" autocomplete="off" />
+  </label>
+  <button class="primary" type="submit">{{ t("btn_save") }}</button>
+</form>
+<script>
+  const notes = {{ venue_notes | tojson }};
+  const sel = document.getElementById("exchange");
+  const box = document.getElementById("venue-note");
+  sel.addEventListener("change", () => { box.textContent = notes[sel.value] || ""; });
+</script>
+{% endblock %}

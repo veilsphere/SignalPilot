@@ -82,3 +82,100 @@ def load_env_file(path: Path | str | None = None) -> EnvLoadResult:
         os.environ[key] = value
         loaded.append(key)
     return EnvLoadResult(path=target, loaded=loaded, kept_existing=kept)
+
+
+def mask_secret(value: str | None, *, show: int = 4) -> str:
+    """Return a masked form suitable for UI (never the full secret)."""
+    if not value:
+        return ""
+    if len(value) <= show:
+        return "•" * len(value)
+    return f"{value[:show]}…{'•' * min(8, len(value) - show)}"
+
+
+def secure_file_perms(path: Path) -> None:
+    """Best-effort owner-only permissions (chmod 600). No-op / soft on Windows."""
+    try:
+        os.chmod(path, 0o600)
+    except (OSError, NotImplementedError):
+        pass
+
+
+def read_env_map(path: Path | str | None = None) -> dict[str, str]:
+    """Read SIGNALPILOT_* keys from a ``.env`` file without mutating ``os.environ``."""
+    target = resolve_env_path(path)
+    if target is None or not target.is_file():
+        return {}
+    try:
+        values = parse_env_text(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return {
+        k: v
+        for k, v in values.items()
+        if k.startswith(ENV_PREFIX) and k != ENV_FILE_VAR and v != ""
+    }
+
+
+def upsert_env_keys(
+    updates: dict[str, str | None],
+    path: Path | str | None = None,
+    *,
+    skip_empty: bool = True,
+) -> Path:
+    """Merge keys into ``.env`` (create if missing). Values are never logged.
+
+    ``None`` or empty string with ``skip_empty=True`` leaves an existing key unchanged
+    (used when the GUI form submits blank = keep previous secret).
+    """
+    target = resolve_env_path(path) or Path(".env")
+    existing: dict[str, str] = {}
+    header_lines: list[str] = []
+    if target.is_file():
+        try:
+            text = target.read_text(encoding="utf-8")
+            existing = parse_env_text(text)
+            for line in text.splitlines():
+                s = line.strip()
+                if s.startswith("#") or not s:
+                    header_lines.append(line)
+                else:
+                    break
+        except (OSError, UnicodeDecodeError):
+            existing = {}
+
+    for key, value in updates.items():
+        if not key.startswith(ENV_PREFIX) or not _KEY_RE.match(key):
+            continue
+        if value is None or (skip_empty and value == ""):
+            continue
+        existing[key] = value
+
+    # Preserve a short comment header; rewrite SIGNALPILOT_* body deterministically.
+    body_keys = sorted(k for k in existing if k.startswith(ENV_PREFIX))
+    lines: list[str] = []
+    if header_lines:
+        lines.extend(header_lines)
+        if lines and lines[-1].strip() != "":
+            lines.append("")
+    else:
+        lines.extend(
+            [
+                "# SignalPilot secrets — never commit this file.",
+                "# Permissions tip: chmod 600 .env",
+                "",
+            ]
+        )
+    for key in body_keys:
+        val = existing[key]
+        # Quote when needed to survive spaces / hashes.
+        if any(ch in val for ch in (" ", "#", "'", '"')) or val != val.strip():
+            escaped = val.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'{key}="{escaped}"')
+        else:
+            lines.append(f"{key}={val}")
+    lines.append("")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines), encoding="utf-8")
+    secure_file_perms(target)
+    return target

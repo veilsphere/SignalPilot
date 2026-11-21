@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("nav_risk") }}</h1>
+<form class="stack" method="post" action="/risk">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  <label>max concurrent positions
+    <input type="number" name="max_concurrent_positions" min="1" value="{{ cfg.risk.max_concurrent_positions }}" />
+  </label>
+  <label>daily loss limit %
+    <input type="number" step="0.1" name="daily_loss_limit_pct" min="0" value="{{ cfg.risk.daily_loss_limit_pct }}" />
+  </label>
+  <label>max drawdown %
+    <input type="number" step="0.1" name="max_drawdown_pct" min="0" value="{{ cfg.risk.max_drawdown_pct }}" />
+  </label>
+  <label>leverage
+    <input type="number" name="leverage" min="1" value="{{ cfg.leverage }}" />
+  </label>
+  <label>
+    <input type="checkbox" name="flatten_on_kill" value="1" {% if cfg.risk.flatten_on_kill %}checked{% endif %} />
+    flatten on kill
+  </label>
+  <button class="primary" type="submit">{{ t("btn_save") }}</button>
+</form>
+{% endblock %}

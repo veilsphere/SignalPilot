@@ -1,0 +1,162 @@
+"""Read/write local YAML config and masked secret views for the GUI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+
+from signalpilot.config import AppConfig, load_config
+from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
+from signalpilot.secrets import (
+    ENV_EXCHANGE_API_KEY,
+    ENV_EXCHANGE_API_SECRET,
+    ENV_EXCHANGE_PASSPHRASE,
+    ENV_EXCHANGE_UID,
+    ENV_MTB_API_KEY,
+)
+
+
+def default_config_path(root: Path | None = None) -> Path:
+    base = root or Path.cwd()
+    local = base / "configs" / "local.yaml"
+    return local
+
+
+def resolve_config_path(explicit: Path | None = None, root: Path | None = None) -> Path:
+    if explicit is not None:
+        return explicit
+    candidate = default_config_path(root)
+    if candidate.is_file():
+        return candidate
+    return candidate  # may not exist yet; callers create via save
+
+
+def load_app_config(config_path: Path | None) -> AppConfig:
+    if config_path is not None and config_path.is_file():
+        return load_config(config_path)
+    return load_config()
+
+
+def save_app_config(cfg: AppConfig, path: Path) -> None:
+    """Write YAML without secrets. Uses model_dump with Path → str."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = cfg.model_dump(mode="json")
+    # Keep process_state as stopped in file; runtime state is process-based.
+    text = yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def secret_masks(env_path: Path | None = None) -> dict[str, str]:
+    values = read_env_map(env_path)
+    keys = (
+        ENV_MTB_API_KEY,
+        ENV_EXCHANGE_API_KEY,
+        ENV_EXCHANGE_API_SECRET,
+        ENV_EXCHANGE_PASSPHRASE,
+        ENV_EXCHANGE_UID,
+    )
+    return {k: mask_secret(values.get(k)) for k in keys}
+
+
+def save_secrets_from_form(
+    *,
+    mtb_key: str | None,
+    exchange_key: str | None,
+    exchange_secret: str | None,
+    passphrase: str | None,
+    uid: str | None,
+    env_path: Path | None = None,
+) -> Path:
+    """Upsert secrets. Blank fields keep previous values (never clear by accident)."""
+    return upsert_env_keys(
+        {
+            ENV_MTB_API_KEY: mtb_key,
+            ENV_EXCHANGE_API_KEY: exchange_key,
+            ENV_EXCHANGE_API_SECRET: exchange_secret,
+            ENV_EXCHANGE_PASSPHRASE: passphrase,
+            ENV_EXCHANGE_UID: uid,
+        },
+        env_path,
+        skip_empty=True,
+    )
+
+
+def parse_csv_list(raw: str) -> list[str]:
+    parts = [p.strip() for p in raw.replace("\n", ",").split(",")]
+    return [p for p in parts if p]
+
+
+def list_to_csv(items: list[str]) -> str:
+    return ", ".join(items)
+
+
+def merge_setup_into_config(
+    cfg: AppConfig,
+    *,
+    exchange: str,
+    market_type: str,
+) -> AppConfig:
+    data = cfg.model_dump(mode="json")
+    data["exchange"] = {
+        **data.get("exchange", {}),
+        "name": exchange,
+        "market_type": market_type,
+    }
+    return AppConfig.model_validate(data)
+
+
+def merge_mode_into_config(
+    cfg: AppConfig,
+    *,
+    mode: str,
+    no_withdrawal: bool,
+) -> AppConfig:
+    data = cfg.model_dump(mode="json")
+    data["mode"] = mode
+    data["exchange"] = {
+        **data.get("exchange", {}),
+        "i_confirm_no_withdrawal_permission": no_withdrawal,
+    }
+    return AppConfig.model_validate(data)
+
+
+def apply_risk_form(
+    cfg: AppConfig,
+    *,
+    max_concurrent_positions: int,
+    daily_loss_limit_pct: float,
+    max_drawdown_pct: float,
+    leverage: int,
+    flatten_on_kill: bool,
+) -> AppConfig:
+    data = cfg.model_dump(mode="json")
+    data["leverage"] = leverage
+    data["risk"] = {
+        **data.get("risk", {}),
+        "max_concurrent_positions": max_concurrent_positions,
+        "daily_loss_limit_pct": daily_loss_limit_pct,
+        "max_drawdown_pct": max_drawdown_pct,
+        "flatten_on_kill": flatten_on_kill,
+    }
+    return AppConfig.model_validate(data)
+
+
+def apply_filters_form(
+    cfg: AppConfig,
+    *,
+    strategy_ids: list[str],
+    symbol_allow: list[str],
+    symbol_deny: list[str],
+    side_allow: list[str],
+) -> AppConfig:
+    sides = [s for s in side_allow if s in ("long", "short")]
+    data = cfg.model_dump(mode="json")
+    data["signals"] = {
+        **data.get("signals", {}),
+        "strategy_ids": strategy_ids,
+        "symbol_allow": symbol_allow,
+        "symbol_deny": symbol_deny,
+        "side_allow": sides or ["long", "short"],
+    }
+    return AppConfig.model_validate(data)

@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("status_heading") }}</h1>
+<div class="row" style="margin-bottom:1rem">
+  <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
+    {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+    {% if bot.pid %} · pid {{ bot.pid }}{% endif %}
+  </span>
+  <span class="badge">mode={{ cfg.mode.value }}</span>
+  <span class="badge">{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</span>
+  {% if killed %}<span class="badge kill">KILL {{ kill_reason }}</span>{% endif %}
+  <span class="badge">{{ t("pnl") }}: {{ "%.4f"|format(pnl) }}</span>
+</div>
+
+<div class="row" style="margin-bottom:1.25rem">
+  <form method="post" action="/control/start">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <button class="primary" type="submit">{{ t("btn_start") }}</button>
+  </form>
+  <form method="post" action="/control/stop">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <button type="submit">{{ t("btn_stop") }}</button>
+  </form>
+  <form method="post" action="/control/kill">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <button class="danger" type="submit">{{ t("btn_kill") }}</button>
+  </form>
+  <form
+    hx-post="/test-connection"
+    hx-target="#probe-result"
+    hx-swap="innerHTML">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <button type="submit">{{ t("btn_test") }}</button>
+  </form>
+</div>
+<div id="probe-result"></div>
+
+<h2>{{ t("positions") }}</h2>
+{% if positions %}
+<table>
+  <thead><tr><th>signal</th><th>symbol</th><th>side</th><th>qty</th><th>entry</th></tr></thead>
+  <tbody>
+  {% for p in positions %}
+    <tr>
+      <td>{{ p.signal_id }}</td>
+      <td>{{ p.symbol }}</td>
+      <td>{{ p.side }}</td>
+      <td>{{ p.qty }}</td>
+      <td>{{ p.entry_price }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">—</p>
+{% endif %}
+
+<h2>{{ t("orders") }}</h2>
+{% if orders %}
+<table>
+  <thead><tr><th>client id</th><th>symbol</th><th>side</th><th>status</th><th>qty</th></tr></thead>
+  <tbody>
+  {% for o in orders %}
+    <tr>
+      <td>{{ o.client_order_id }}</td>
+      <td>{{ o.symbol }}</td>
+      <td>{{ o.side }}</td>
+      <td>{{ o.status }}</td>
+      <td>{{ o.qty }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">—</p>
+{% endif %}
+
+<h2>{{ t("signals") }}</h2>
+{% if signals %}
+<table>
+  <thead><tr><th>id</th><th>status</th><th>last seen</th><th>skip</th></tr></thead>
+  <tbody>
+  {% for s in signals %}
+    <tr>
+      <td>{{ s.id }}</td>
+      <td>{{ s.last_status }}</td>
+      <td>{{ s.last_seen_at }}</td>
+      <td>{{ s.skip_reason or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">—</p>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t("nav_filters") }}</h1>
+<form class="stack" method="post" action="/filters">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  <label>strategy ids (comma-separated)
+    <input type="text" name="strategy_ids" value="{{ strategy_ids }}" />
+  </label>
+  <label>symbol allow
+    <input type="text" name="symbol_allow" value="{{ symbol_allow }}" />
+  </label>
+  <label>symbol deny
+    <input type="text" name="symbol_deny" value="{{ symbol_deny }}" />
+  </label>
+  <div class="row">
+    <label><input type="checkbox" name="side_long" value="1" {% if "long" in sides %}checked{% endif %} /> long</label>
+    <label><input type="checkbox" name="side_short" value="1" {% if "short" in sides %}checked{% endif %} /> short</label>
+  </div>
+  <button class="primary" type="submit">{{ t("btn_save") }}</button>
+</form>
+{% endblock %}
