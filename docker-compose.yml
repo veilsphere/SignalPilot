@@ -1,15 +1,36 @@
-# Stub for Phase 5 polish. Default is paper mode; do not expose dashboard publicly.
+# SignalPilot — GUI (controls paper bot). Prefer SSH tunnel for remote access.
+# Laptop:
+#   ssh -L 8765:127.0.0.1:8765 user@server
+#   open http://127.0.0.1:8765/
 services:
   signalpilot:
     build: .
+    restart: unless-stopped
     env_file:
       - .env
+    environment:
+      SIGNALPILOT_DATA_DIR: /data
+      SIGNALPILOT_ENV_FILE: /data/.env
     volumes:
-      - ./configs:/app/configs:ro
+      - ./configs:/app/configs
       - signalpilot-data:/data
-    command: ["doctor"]
-    # Dashboard (Phase 5) should bind 127.0.0.1 only; do not publish ports by default.
-    # ports: []
+    # Host-loopback only — not the public internet.
+    ports:
+      - "127.0.0.1:8765:8765"
+    # 0.0.0.0 inside the container is required for published ports; login password is required.
+    command: ["gui", "--host", "0.0.0.0", "--port", "8765", "--no-open-browser"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
 volumes:
   signalpilot-data:
