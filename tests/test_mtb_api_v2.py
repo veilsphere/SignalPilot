@@ -1,0 +1,398 @@
+"""MyTraderBot subscriber API v2: pagination, inclusive sync, status, webhooks, 429."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import time
+from pathlib import Path
+from typing import Any, cast
+
+import httpx
+import pytest
+import respx
+
+from signalpilot.config import SignalsFilterConfig
+from signalpilot.signals.client import MtbClient, MtbRateLimitError
+from signalpilot.signals.models import normalize_signal, parse_signal_list_payload
+from signalpilot.signals.poller import SignalPoller
+from signalpilot.signals.webhook import parse_webhook_body, verify_mtb_signature
+from signalpilot.storage import db as storage
+
+FIXTURES = Path(__file__).parent / "fixtures"
+OPENAPI_FIXTURE = FIXTURES / "mtb_openapi_ext_signals_v2.json"
+CANONICAL = FIXTURES / "signals" / "canonical_v2.json"
+BASE = "https://mytraderbot.online/api/v1"
+
+
+def _client(**kwargs: Any) -> MtbClient:
+    opts: dict[str, Any] = {
+        "base_url": BASE,
+        "api_key": "mtb_live_test",
+        "rate_limit_per_minute": 60,
+    }
+    opts.update(kwargs)
+    return MtbClient(**opts)
+
+
+def test_openapi_fixture_documents_cursor_contract() -> None:
+    data = cast(dict[str, Any], json.loads(OPENAPI_FIXTURE.read_text(encoding="utf-8")))
+    assert data["info"]["version"] == "2.0.0"
+    params = {
+        p["name"]: p
+        for p in data["paths"]["/api/v1/ext/signals"]["get"]["parameters"]
+    }
+    assert params["limit"]["schema"]["maximum"] == 200
+    assert "inclusive" in params["updated_since"]["description"].lower()
+    assert "partial" in params["only_open"]["description"].lower()
+    assert "legacy" in params["format"]["description"].lower()
+    assert "cursor" in params
+    example = data["docs_canonical_signal_example"]
+    assert example["channel"] == "live"
+    assert example["account_risk_pct"] == 0.75
+    assert example["risk_pct"] == 1.79
+    assert {tp["id"] for tp in example["tps"]} == {"tp1", "tp2", "tp3"}
+
+
+def test_canonical_v2_normalize() -> None:
+    raw = cast(dict[str, Any], json.loads(CANONICAL.read_text(encoding="utf-8")))
+    sig = normalize_signal(raw)
+    assert sig is not None
+    assert sig.id == "sig_abc123"
+    assert sig.strategy_id == "91"
+    assert sig.strategy_name == "demo_rsi"
+    assert sig.market_type == "spot"
+    assert sig.channel == "live"
+    assert sig.initial_sl == 63100.0
+    assert sig.account_risk_pct == 0.75
+    assert sig.risk_pct == 1.79
+    assert len(sig.tps) == 3
+    assert sig.tps[0].id == "tp1"
+    assert sig.tps[0].portion == 0.33
+    assert sig.tps[0].hit_at is None
+
+
+def test_closed_at_status_consistency() -> None:
+    closed = normalize_signal(
+        {
+            "id": "c1",
+            "status": "open",
+            "closed_at": "2026-11-21T12:00:00+00:00",
+            "side": "long",
+        }
+    )
+    assert closed is not None
+    assert closed.status == "closed"
+    assert closed.closed_at is not None
+
+    cancelled = normalize_signal(
+        {
+            "id": "c2",
+            "status": "cancelled",
+            "closed_at": "2026-11-21T12:00:00+00:00",
+            "side": "long",
+        }
+    )
+    assert cancelled is not None
+    assert cancelled.status == "cancelled"
+
+
+def test_parse_v2_page_and_legacy_envelope() -> None:
+    page = parse_signal_list_payload(
+        {
+            "items": [{"id": "a", "side": "long", "status": "open"}],
+            "next_cursor": "cur_1",
+            "has_more": True,
+            "server_time": "2026-11-21T10:00:00+00:00",
+        }
+    )
+    assert page.has_more is True
+    assert page.next_cursor == "cur_1"
+    assert page.server_time == "2026-11-21T10:00:00+00:00"
+    assert len(page.items) == 1
+
+    legacy = parse_signal_list_payload(
+        {"ok": True, "items": [{"id": "b", "side": "short"}], "total": 1}
+    )
+    assert legacy.has_more is False
+    assert legacy.next_cursor is None
+    assert len(legacy.items) == 1
+
+
+@respx.mock
+def test_cursor_pagination_client() -> None:
+    route = respx.get(f"{BASE}/ext/signals")
+    route.side_effect = [
+        httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": "1",
+                        "side": "long",
+                        "status": "open",
+                        "sl": 1,
+                        "tps": [{"price": 2}],
+                    }
+                ],
+                "next_cursor": "page2",
+                "has_more": True,
+                "server_time": "2026-11-21T10:00:00+00:00",
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": "2",
+                        "side": "long",
+                        "status": "partial",
+                        "sl": 1,
+                        "tps": [{"price": 2}],
+                    }
+                ],
+                "next_cursor": None,
+                "has_more": False,
+                "server_time": "2026-11-21T10:00:01+00:00",
+            },
+        ),
+    ]
+    client = _client()
+    pages = client.iter_signal_pages(only_open=True, limit=1)
+    assert len(pages) == 2
+    assert [p.items[0].id for p in pages] == ["1", "2"]
+    assert pages[0].has_more is True
+    assert pages[1].has_more is False
+    urls = [str(c.request.url) for c in route.calls]
+    assert "cursor=page2" in urls[1]
+    assert "limit=1" in urls[0]
+    client.close()
+
+
+@respx.mock
+def test_limit_clamped_to_200() -> None:
+    route = respx.get(f"{BASE}/ext/signals").mock(
+        return_value=httpx.Response(
+            200, json={"items": [], "has_more": False, "server_time": "t"}
+        )
+    )
+    client = _client()
+    client.list_signals_page(limit=999)
+    assert "limit=200" in str(route.calls.last.request.url)
+    client.close()
+
+
+@respx.mock
+def test_format_legacy_param() -> None:
+    route = respx.get(f"{BASE}/ext/signals").mock(
+        return_value=httpx.Response(200, json={"ok": True, "items": [], "total": 0})
+    )
+    client = _client()
+    page = client.list_signals_page(response_format="legacy")
+    assert "format=legacy" in str(route.calls.last.request.url)
+    assert page.has_more is False
+    client.close()
+
+
+@respx.mock
+def test_poller_never_infers_close_while_has_more(tmp_path: Path) -> None:
+    route = respx.get(f"{BASE}/ext/signals")
+    # Incomplete first cycle: has_more true without usable next page completion.
+    route.side_effect = [
+        httpx.Response(
+            200,
+            json={
+                "items": [
+                    {
+                        "id": "keep",
+                        "symbol": "BTC/USDT",
+                        "side": "long",
+                        "entry": 100,
+                        "sl": 90,
+                        "tps": [{"id": "tp1", "price": 110}],
+                        "status": "open",
+                    }
+                ],
+                "next_cursor": None,
+                "has_more": True,
+                "server_time": "2026-11-21T10:00:00+00:00",
+            },
+        ),
+    ]
+    # Seed prior open id that is missing from this incomplete page.
+    conn = storage.connect(tmp_path / "t.db")
+    storage.init_schema(conn)
+    storage.upsert_processed(
+        conn, signal_id="gone", status="open", raw_hash="x", skip_reason=None
+    )
+    cfg = SignalsFilterConfig(
+        require_sl=True,
+        require_at_least_one_tp=True,
+        infer_close_when_missing=True,
+        max_age_seconds=0,
+    )
+    events: list[Any] = []
+    client = _client()
+    poller = SignalPoller(
+        client, conn, cfg, on_event=events.append, refresh_truncated=False, incremental=False
+    )
+    batch = poller.poll_once()
+    assert not any(e.kind == "SignalDisappearedFromOpenList" for e in batch)
+    client.close()
+    conn.close()
+
+
+@respx.mock
+def test_inclusive_updated_since_dedupe(tmp_path: Path) -> None:
+    """Boundary row at watermark may reappear; hash dedupe suppresses re-emit."""
+    payload = {
+        "items": [
+            {
+                "id": "same",
+                "symbol": "BTC/USDT",
+                "side": "long",
+                "entry": 100,
+                "sl": 90,
+                "tps": [{"id": "tp1", "price": 110, "portion": 1.0}],
+                "status": "open",
+                "channel": "live",
+                "updated_at": "2026-11-21T10:00:00+00:00",
+            }
+        ],
+        "has_more": False,
+        "server_time": "2026-11-21T10:00:00+00:00",
+    }
+    route = respx.get(f"{BASE}/ext/signals")
+    route.side_effect = [
+        httpx.Response(200, json=payload),
+        httpx.Response(200, json=payload),  # inclusive re-delivery
+    ]
+    conn = storage.connect(tmp_path / "t.db")
+    cfg = SignalsFilterConfig(
+        require_sl=True,
+        require_at_least_one_tp=True,
+        max_age_seconds=0,
+        infer_close_when_missing=False,
+    )
+    client = _client()
+    poller = SignalPoller(
+        client, conn, cfg, refresh_truncated=False, incremental=True
+    )
+    first = poller.poll_once()
+    assert [e.kind for e in first] == ["SignalOpened"]
+    assert poller.updated_since_watermark == "2026-11-21T10:00:00+00:00"
+    second = poller.poll_once()
+    assert second == []
+    # Second request must pass updated_since (inclusive watermark).
+    assert "updated_since=" in str(route.calls[1].request.url)
+    client.close()
+    conn.close()
+
+
+def _sign(secret: str, body: bytes, ts: int) -> str:
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        f"{ts}.".encode() + body,
+        hashlib.sha256,
+    ).hexdigest()
+    return f"t={ts},v1={digest}"
+
+
+def test_webhook_signature_valid_tampered_expired() -> None:
+    secret = "whsec_v2"
+    body = json.dumps(
+        {
+            "event_id": "evt_1",
+            "event": "signal.created",
+            "occurred_at": "2026-11-21T10:00:00+00:00",
+            "data": {
+                "id": "w1",
+                "side": "long",
+                "status": "open",
+                "channel": "live",
+                "sl": 1,
+                "tps": [{"id": "tp1", "price": 2}],
+            },
+        }
+    ).encode("utf-8")
+    ts = int(time.time())
+    header = _sign(secret, body, ts)
+    assert verify_mtb_signature(
+        raw_body=body, header_value=header, signing_secret=secret, now=float(ts)
+    )
+    # Tampered body
+    assert not verify_mtb_signature(
+        raw_body=body + b" ",
+        header_value=header,
+        signing_secret=secret,
+        now=float(ts),
+    )
+    # Expired (>300s)
+    old_ts = ts - 301
+    old_header = _sign(secret, body, old_ts)
+    assert not verify_mtb_signature(
+        raw_body=body,
+        header_value=old_header,
+        signing_secret=secret,
+        now=float(ts),
+    )
+
+
+def test_webhook_event_kinds() -> None:
+    for event_name, kind in (
+        ("signal.created", "SignalOpened"),
+        ("signal.updated", "SignalUpdated"),
+        ("signal.target_hit", "SignalTargetHit"),
+        ("signal.closed", "SignalClosed"),
+        ("signal.cancelled", "SignalCancelled"),
+    ):
+        raw = json.dumps(
+            {
+                "event_id": "evt_x",
+                "event": event_name,
+                "data": {"id": "s1", "status": "open", "side": "long"},
+            }
+        ).encode()
+        events = parse_webhook_body(raw)
+        assert events[0].kind == kind
+        assert events[0].event_id == "evt_x"
+
+
+@respx.mock
+def test_429_surfaces_retry_after_without_infinite_retry() -> None:
+    route = respx.get(f"{BASE}/ext/me")
+    route.side_effect = [
+        httpx.Response(429, json={"detail": "rate_limited"}, headers={"Retry-After": "0"}),
+        httpx.Response(429, json={"detail": "rate_limited"}, headers={"Retry-After": "0"}),
+        httpx.Response(429, json={"detail": "rate_limited"}, headers={"Retry-After": "0"}),
+        httpx.Response(429, json={"detail": "rate_limited"}, headers={"Retry-After": "0"}),
+    ]
+    client = _client()
+    with pytest.raises(MtbRateLimitError) as excinfo:
+        client.get_me()
+    assert excinfo.value.retry_after == 0.0
+    assert excinfo.value.status_code == 429
+    # 1 initial + 3 retries = 4
+    assert route.call_count == 4
+    client.close()
+
+
+def test_channel_paper_filter() -> None:
+    from signalpilot.signals.filters import apply_filters
+    from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
+
+    cfg = SignalsFilterConfig(drop_paper_or_inactive=True)
+    paper = NormalizedSignal(
+        id="p",
+        side="long",
+        sl=1.0,
+        tps=[TakeProfitLevel(price=2.0)],
+        status="open",
+        channel="paper",
+        raw={"id": "p", "channel": "paper"},
+    )
+    live = paper.model_copy(update={"channel": "live", "raw": {"id": "p", "channel": "live"}})
+    assert apply_filters(paper, cfg).reason == "paper_or_inactive"
+    assert apply_filters(live, cfg).accepted is True
