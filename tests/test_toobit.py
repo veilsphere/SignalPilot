@@ -78,7 +78,7 @@ def test_precision_with_fake_markets() -> None:
             }
 
         def amount_to_precision(self, symbol: str, amount: float) -> str:
-            return f"{amount:.3f}"
+            return f"{(int(amount * 1000) / 1000):.3f}"
 
         def price_to_precision(self, symbol: str, price: float) -> str:
             return f"{price:.2f}"
