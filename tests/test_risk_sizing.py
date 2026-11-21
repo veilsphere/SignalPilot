@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+from pathlib import Path
 
 import pytest
 
@@ -382,14 +383,23 @@ def test_log_line_has_all_required_fields(caplog: pytest.LogCaptureFixture) -> N
 # --- 7. paper/dry-run identical, paper stays default ----------------------------------
 
 
-def test_paper_remains_default_and_sizing_is_mode_independent() -> None:
+def test_paper_remains_default_and_sizing_is_mode_independent(tmp_path: Path) -> None:
     assert AppConfig().mode == Mode.paper
+    from signalpilot.storage import db as storage
+
+    class _StubAdapter:
+        def fetch_balance_quote(self, quote: str = "USDT") -> float:
+            return EQUITY
+
     res = {}
     for mode in (Mode.paper, Mode.testnet, Mode.live):
-        mgr = ExecutionManager(AppConfig(mode=mode))
+        conn = storage.connect(tmp_path / f"risk_{mode.value}.db")
+        storage.init_schema(conn)
+        mgr = ExecutionManager(AppConfig(mode=mode), _StubAdapter(), conn)
         r = mgr.plan_entry(sig(account_risk_pct=1.0), equity=EQUITY)
         res[mode] = (r.ok, r.quantity, r.notional_usdt, r.margin_usdt, r.risk_usdt)
         assert mgr.state.value == "stopped"  # planning never starts the manager / places orders
+        conn.close()
     assert res[Mode.paper] == res[Mode.testnet] == res[Mode.live]
     assert res[Mode.paper][0] is True
 

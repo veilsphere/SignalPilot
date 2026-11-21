@@ -28,7 +28,8 @@ def test_limit_fills_when_crossed() -> None:
     broker = PaperBroker()
     broker.connect()
     broker.seed_market("BTC/USDT")
-    broker.set_ticker("BTC/USDT", last=99.0, bid=98.9, ask=99.1)
+    # Ask above limit → resting; then cross so ask <= limit fills.
+    broker.set_ticker("BTC/USDT", last=101.0, bid=100.9, ask=101.1)
     order = broker.create_order("BTC/USDT", "buy", "limit", 0.01, 100.0)
     assert order["status"] == "open"
     broker.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.0)
