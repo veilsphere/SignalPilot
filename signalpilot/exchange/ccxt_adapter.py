@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 def _import_ccxt() -> Any:
     try:
-        import ccxt  # type: ignore[import-untyped]
+        import ccxt
     except ImportError as exc:
         raise ExchangeError(
             "ccxt is not installed. Install with: pip install 'signalpilot[exchange]'"

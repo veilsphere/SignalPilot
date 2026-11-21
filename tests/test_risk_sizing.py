@@ -73,6 +73,7 @@ def test_long_size_includes_fees_and_slippage_in_stop_distance() -> None:
     assert r.stop_distance_pct == pytest.approx(2.0)
     assert r.effective_stop_distance_pct == pytest.approx(2.25)
     assert r.notional_usdt == pytest.approx(100.0 / 0.0225)
+    assert r.notional_usdt is not None
     assert r.quantity == pytest.approx(r.notional_usdt / 100.0)
     # losing the full stop distance + costs on that notional == 1% of equity
     assert r.risk_usdt == pytest.approx(100.0)
@@ -99,6 +100,7 @@ def test_leverage_changes_margin_only_never_risk() -> None:
     assert r3.ok and r10.ok
     assert r3.notional_usdt == pytest.approx(r10.notional_usdt)
     assert r3.risk_usdt == pytest.approx(100.0) == pytest.approx(r10.risk_usdt)
+    assert r3.notional_usdt is not None and r10.notional_usdt is not None
     assert r3.margin_usdt == pytest.approx(r3.notional_usdt / 3)
     assert r10.margin_usdt == pytest.approx(r10.notional_usdt / 10)
 
@@ -264,6 +266,7 @@ def test_step_size_rounds_down_and_reduces_risk_slightly() -> None:
     r = size_position(s, equity=EQUITY, config=CFG, settings=S(), limits=lim)
     assert r.ok
     assert r.quantity == pytest.approx(44.44)  # 44.4444 -> 44.44, never up
+    assert r.quantity is not None and r.risk_usdt is not None
     assert r.risk_usdt < 100.0
     assert r.notional_usdt == pytest.approx(r.quantity * 100.0)
 
@@ -309,10 +312,13 @@ def test_partial_closes_are_fractions_of_entry_size() -> None:
     p = _sizer()
     r = p.plan_entry(sig(account_risk_pct=1.0), equity=EQUITY)
     q0 = r.quantity
+    assert q0 is not None
     assert p.partial_close("sig1", 0.5) == pytest.approx(q0 * 0.5)
     # second 0.3 is 30% of the ENTRY size, not 30% of what is left
     assert p.partial_close("sig1", 0.3) == pytest.approx(q0 * 0.3)
-    assert p.book.get("sig1").remaining_qty == pytest.approx(q0 * 0.2)
+    pos = p.book.get("sig1")
+    assert pos is not None
+    assert pos.remaining_qty == pytest.approx(q0 * 0.2)
     assert p.partial_close("sig1", 0.0, final=True) == pytest.approx(q0 * 0.2)
     assert "sig1" not in p.book  # fully closed -> removed
 
@@ -321,6 +327,7 @@ def test_partial_close_respects_step_and_never_exceeds_remaining() -> None:
     p = _sizer()
     lim = MarketLimits(amount_step=0.01)
     r = p.plan_entry(sig(account_risk_pct=1.0), equity=EQUITY, limits=lim)
+    assert r.quantity is not None
     taken = p.partial_close("sig1", 0.5, amount_step=0.01)
     assert taken == pytest.approx(floor_to_step(r.quantity * 0.5, 0.01))
     assert p.partial_close("sig1", 5.0, amount_step=0.01) <= r.quantity - taken + 1e-9

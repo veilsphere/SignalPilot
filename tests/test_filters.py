@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from signalpilot.config import SignalsFilterConfig
 from signalpilot.signals.filters import apply_filters
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 
 
-def _sig(**kwargs) -> NormalizedSignal:
-    base = {
+def _sig(**kwargs: Any) -> NormalizedSignal:
+    base: dict[str, Any] = {
         "id": "s1",
         "symbol": "BTCUSDT",
         "side": "long",

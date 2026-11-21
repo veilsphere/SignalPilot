@@ -32,11 +32,10 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
             f"{venue} has no verified distinct sandbox; refusing testnet"
         )
 
+    live_or_test: Literal["testnet", "live"] = "live" if mode == Mode.live else "testnet"
+
     if venue in NATIVE_VENUES:
         if venue == "bitunix":
-            live_or_test: Literal["testnet", "live"] = (
-                "live" if mode == Mode.live else "testnet"
-            )
             if config.exchange.market_type == "usdt_swap":
                 return BitunixFuturesAdapter(
                     api_key=secrets.exchange_api_key,
@@ -54,7 +53,6 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
             )
         raise ExchangeError(f"Native venue not implemented: {venue}")
 
-    live_or_test: Literal["testnet", "live"] = "live" if mode == Mode.live else "testnet"
     return CcxtExchangeAdapter(
         venue=venue,
         mode=live_or_test,

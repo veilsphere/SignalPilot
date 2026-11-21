@@ -45,7 +45,7 @@ class _FakeExchange:
         }
 
     def market(self, symbol: str) -> dict[str, Any]:
-        return self.load_markets()[symbol]
+        return dict(self.load_markets()[symbol])
 
     def amount_to_precision(self, symbol: str, amount: float) -> str:
         return f"{amount:.3f}"

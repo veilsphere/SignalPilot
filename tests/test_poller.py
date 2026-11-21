@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import httpx
 import respx
@@ -22,7 +23,7 @@ def _client() -> MtbClient:
     )
 
 
-def _open_payload(*ids: str) -> dict:
+def _open_payload(*ids: str) -> dict[str, Any]:
     items = []
     for sid in ids:
         items.append(

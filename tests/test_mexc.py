@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import ccxt  # type: ignore[import-untyped]
+import ccxt
 import pytest
 
 from signalpilot.config import load_config
