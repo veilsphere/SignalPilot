@@ -72,7 +72,8 @@ def test_load_markets_and_precision() -> None:
                         "basePrecision": "4",
                         "quotePrecision": "2",
                         "minVolume": "0.0001",
-                        "minPrice": "5",
+                        # Docs: minPrice = "Minimum trading amount" (quote notional).
+                        "minPrice": "10",
                         "isOpen": "1",
                     }
                 ],
@@ -82,11 +83,18 @@ def test_load_markets_and_precision() -> None:
     adapter = BitunixAdapter(api_key="k", api_secret="s", mode="live")
     markets = adapter.load_markets()
     assert "BTC/USDT" in markets
-    prec = adapter.amount_to_precision("BTC/USDT", 0.00015, 100.0)
+    assert markets["BTC/USDT"].min_cost == 10.0
+    # 0.00015 → step 1e-4 → 0.0001; cost 0.0001*100000 = 10 meets min_cost.
+    prec = adapter.amount_to_precision("BTC/USDT", 0.00015, 100_000.0)
     assert prec.ok
     assert prec.amount == 0.0001
-    bad = adapter.amount_to_precision("BTC/USDT", 0.00001, 100.0)
-    assert not bad.ok
+    bad_vol = adapter.amount_to_precision("BTC/USDT", 0.00001, 100_000.0)
+    assert not bad_vol.ok
+    assert bad_vol.reject_reason == "below_min_size"
+    # Same qty at low price fails min notional (docs minPrice).
+    bad_cost = adapter.amount_to_precision("BTC/USDT", 0.00015, 100.0)
+    assert not bad_cost.ok
+    assert bad_cost.reject_reason == "below_min_cost"
     adapter.close()
 
 
