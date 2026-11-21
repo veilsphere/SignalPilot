@@ -9,6 +9,48 @@ only when you enable `testnet` or `live` (default is **paper**).
 
 > Not financial advice. You can lose money. See [DISCLAIMER.md](DISCLAIMER.md).
 
+## شروع سریع (بدون برنامه‌نویسی)
+
+داشبورد وب محلی — پیش‌فرض **کاغذی (paper)**، بدون سفارش واقعی تا خودتان حالت را عوض کنید.
+
+### دسکتاپ لینوکس / مک
+
+```bash
+./run.sh
+```
+
+مرورگر روی `http://127.0.0.1:8765/` باز می‌شود. از منوی **راه‌اندازی** صرافی
+(شامل LBank / Toobit / Bitunix / MEXC / XT / WEEX)، اسپات/فیوچرز و کلیدها را وارد کنید.
+کلیدها در `.env` با دسترسی محدود ذخیره می‌شوند و دوباره کامل نشان داده نمی‌شوند.
+
+### ویندوز
+
+- دوبار کلیک روی `run.bat`، یا در PowerShell: `.\run.ps1`
+- سپس `http://127.0.0.1:8765/`
+
+### سرور / Docker
+
+```bash
+# Ubuntu/Debian (systemd روی 127.0.0.1:8765)
+sudo bash install_server.sh
+
+# یا Docker — پورت فقط روی لوکال‌هاست میزبان
+docker compose up -d --build
+```
+
+از لپ‌تاپ با تونل SSH:
+
+```bash
+ssh -L 8765:127.0.0.1:8765 USER@SERVER
+# سپس http://127.0.0.1:8765/
+```
+
+اگر GUI روی `0.0.0.0` باشد، در اولین ورود باید رمز داشبورد بگذارید؛ ترجیحاً فقط تونل SSH.
+
+دستور معادل: `signalpilot gui` · ساخت باینری تک‌فایل: `packaging/signalpilot-gui.spec` (فقط روی همان سیستم‌عامل بسازید).
+
+---
+
 ## Non-goals
 
 SignalPilot will **not**:
@@ -27,9 +69,10 @@ controls**, not signal generation.
 
 ```
 signalpilot/
-  cli.py              # typer entrypoints
+  cli.py              # typer entrypoints (incl. `gui`)
   config.py           # YAML + pydantic v2 (extra=forbid)
   secrets.py          # SIGNALPILOT_* env / optional keyring
+  gui/                # local FastAPI + HTML/HTMX dashboard
   signals/            # MyTraderBot client + metadata filters (Phase 1)
   exchange/           # CCXT + paper + native Bitunix (Phase 2)
   risk/               # sizing + kill switches (Phase 3)
@@ -55,20 +98,33 @@ Secrets live in environment variables (`SIGNALPILOT_MTB_API_KEY`,
 `SIGNALPILOT_EXCHANGE_API_KEY`, …) or the OS keyring — **never** in YAML. Inline
 secret fields in config cause a hard refuse-to-start.
 
-## Quick start
+## Quick start (developers)
+
+Prefer `./run.sh` / `run.bat` above. From a checkout:
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev,exchange]"
 
-python -m signalpilot --help
+signalpilot gui             # http://127.0.0.1:8765/
 signalpilot doctor
 pytest
 ```
 
 Copy [configs/example.yaml](configs/example.yaml) and [.env.example](.env.example).
 Do not paste API keys into chat or git.
+
+### PyInstaller (optional)
+
+Build **on the same OS** you will run:
+
+```bash
+pip install pyinstaller
+pip install -e ".[exchange]"
+pyinstaller packaging/signalpilot-gui.spec
+# → dist/signalpilot-gui[.exe]
+```
 
 ### MyTraderBot API key (Phase 1)
 
@@ -131,7 +187,7 @@ risk to 0. Paper, testnet and live run the same sizing code; paper stays the def
 | 2 Exchange / paper / testnet / live | done (this branch) |
 | 3 Risk & sizing | done |
 | 4 Execution lifecycle & recovery | done |
-| 5 CLI wizard, Telegram, Docker UX | partial (CLI start/doctor) |
+| 5 CLI wizard, Telegram, Docker UX | GUI dashboard + one-click run + Docker/systemd |
 | 6 Replay tests, CI, docs hardening | in progress |
 
 ## License
