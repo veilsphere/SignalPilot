@@ -1,0 +1,22 @@
+[Unit]
+Description=SignalPilot local GUI + paper bot control
+After=network.target
+
+[Service]
+Type=simple
+User=signalpilot
+Group=signalpilot
+WorkingDirectory=/opt/signalpilot
+Environment=SIGNALPILOT_DATA_DIR=/opt/signalpilot/data
+Environment=SIGNALPILOT_ENV_FILE=/opt/signalpilot/.env
+Environment=SIGNALPILOT_GUI_HOST=127.0.0.1
+Environment=SIGNALPILOT_GUI_PORT=8765
+ExecStart=/opt/signalpilot/.venv/bin/signalpilot gui --host 127.0.0.1 --port 8765 --no-open-browser
+Restart=on-failure
+RestartSec=5
+# Harden a bit; secrets stay in .env with 0600.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
