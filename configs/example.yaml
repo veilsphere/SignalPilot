@@ -69,7 +69,7 @@ signals:
   max_age_seconds: 300
   infer_close_when_missing: true
   poll_interval_seconds: 15   # ≥ 5
-  rate_limit_per_minute: 50   # ≤ ~60 site limit
+  rate_limit_per_minute: 60   # site limit 60/min (429 + Retry-After)
 
 exchange:
   # Supported: binance, bybit, okx, bitget, kucoin, gate,

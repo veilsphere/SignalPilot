@@ -49,8 +49,17 @@ def _as_int(value: Any) -> int | None:
 
 
 def _is_paper_or_inactive(signal: NormalizedSignal) -> bool:
-    """Drop site-marked paper / inactive rows when those fields exist on the payload."""
+    """Drop site-marked paper / inactive rows when those fields exist on the payload.
+
+    Canonical v2 uses ``channel`` (``live`` | ``paper``); legacy payloads may use
+    ``source`` / boolean paper flags.
+    """
+    if signal.channel == "paper":
+        return True
     raw = signal.raw or {}
+    channel = str(raw.get("channel") or "").strip().lower()
+    if channel == "paper":
+        return True
     source = str(raw.get("source") or "").strip().lower()
     if source:
         if "paper" in source or "inactive" in source or source.endswith("_inactive"):

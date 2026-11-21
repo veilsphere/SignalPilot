@@ -126,7 +126,8 @@ class SignalsFilterConfig(BaseModel):
     max_age_seconds: int = Field(default=300, ge=0)
     infer_close_when_missing: bool = True
     poll_interval_seconds: int = Field(default=15, ge=5)
-    rate_limit_per_minute: int = Field(default=50, ge=1, le=60)
+    # Site docs / OpenAPI: ~60 requests per minute per API key (429 + Retry-After).
+    rate_limit_per_minute: int = Field(default=60, ge=1, le=60)
 
 
 class ExchangeConfig(BaseModel):
