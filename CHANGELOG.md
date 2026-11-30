@@ -2,6 +2,14 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Continue after dda8243 (2026-11-30)
+
+- Telegram `TelegramPollService` optional in `start` when `notifications.telegram` + env token.
+- MTB regime `GET /ext/market-regime` in poller; `backtest.replay` paper harness.
+- Webhook CLI replay store with `--config`; GUI `/system/queue`; signal transition validation.
+- UNKNOWN reconcile `unknown_cleared` audit; portfolio Decimal notional + registry cap; KuCoin WS dedupe reset.
+- pytest **304** passed.
+
 ### Guardian + reconcile deepening (2026-11-30)
 
 - `detect_manual_sl_removal`, `recover_crash_before_persist`, fill-during-cancel in `cancel_order` / `_cancel_signal_orders`.

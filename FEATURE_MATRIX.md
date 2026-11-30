@@ -5,20 +5,20 @@
 | Capability | Current | Required | Priority |
 |------------|---------|----------|----------|
 | MTB REST signal poll | Yes | Yes | — |
-| MTB webhook HMAC + replay id | Partial | idempotency/DLQ | P1 |
+| MTB webhook HMAC + replay id | Partial | HMAC + sqlite replay on `webhook --config` | P1 |
 | Signal vNext actions + revision | Partial | REDUCE/MOVE_STOP done; full schema | P1 |
 | Signal queue / DLQ | Yes | Yes | — |
 | Risk daily/weekly/DD/portfolio | Yes | Yes | — |
 | UNKNOWN order global block | Partial | reconcile-then-clear | P2 |
-| Order/position/signal state audit | Partial | all transitions validated | P2 |
+| Order/position/signal state audit | Partial | order/position/signal invalid transition audit | P2 |
 | Position Guardian | Partial | manual SL removal detect, SL repair, partial-fill sync | P2 |
 | Emergency L1–L3 + actions | Partial | L3 policy/auth; L2 wired | P2 |
 | KuCoin native | Partial | bullet WS client + reconnect (respx); UTA/classic; no live network WS | P1 |
-| Regime | Partial | MTB feed wire | P3 |
-| BACKTEST / SHADOW | Partial | replay harness thin | P4 |
+| Regime | Partial | `GET /ext/market-regime` via poller | P3 |
+| BACKTEST / SHADOW | Partial | `backtest.replay` paper path + shadow blocks | P4 |
 | Mandatory §19 scenarios | Partial | **~38** named in TEST_REPORT; live fault matrix, multi-host HA open | P4 |
-| Telegram | Partial | pause/resume/emergency via `execution_control` when wired | P5 |
-| GUI §15 pages | Partial | `/system/*` incl. `/system/guardian` + analytics API | P5 |
+| Telegram | Partial | optional background poll in `start` + unit tests | P5 |
+| GUI §15 pages | Partial | `/system/*` incl. queue, guardian, performance | P5 |
 | Performance analytics | Partial | summary API only | P5 |
 | Secrets at rest | Partial | documented `docs/SECRETS_AT_REST.md` | P1 |
 | Multi-exchange portfolio | Partial | `PortfolioRiskRegistry`; same DB per venue label | P3 |
