@@ -21,7 +21,7 @@
 | GUI §15 pages | Partial | `/system/*` + analytics API | P5 |
 | Performance analytics | Partial | summary API only | P5 |
 | Secrets at rest | Partial | documented `docs/SECRETS_AT_REST.md` | P1 |
-| Multi-exchange portfolio | No | cross-venue risk | P3 |
+| Multi-exchange portfolio | Partial | `PortfolioRiskRegistry`; same DB per venue label | P3 |
 | Decimal all money paths | Partial | DB cols + sizing | P1–2 |
 
 ## Per-exchange (unchanged count: 12)
