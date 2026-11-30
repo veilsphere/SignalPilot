@@ -11,14 +11,14 @@
 | Risk daily/weekly/DD/portfolio | Yes | Yes | — |
 | UNKNOWN order global block | Partial | reconcile-then-clear | P2 |
 | Order/position/signal state audit | Partial | all transitions validated | P2 |
-| Position Guardian | Partial | SL repair, partial-fill sync | P2 |
+| Position Guardian | Partial | manual SL removal detect, SL repair, partial-fill sync | P2 |
 | Emergency L1–L3 + actions | Partial | L3 policy/auth; L2 wired | P2 |
 | KuCoin native | Partial | bullet WS client + reconnect (respx); UTA/classic; no live network WS | P1 |
 | Regime | Partial | MTB feed wire | P3 |
 | BACKTEST / SHADOW | Partial | replay harness thin | P4 |
-| Mandatory §19 scenarios | Partial | **~32** named in TEST_REPORT; 10,14,15 E2E,20,27, multi-worker HA open | P4 |
-| Telegram | Partial | commands listed; bot wire to manager | P5 |
-| GUI §15 pages | Partial | `/system/*` + analytics API | P5 |
+| Mandatory §19 scenarios | Partial | **~38** named in TEST_REPORT; live fault matrix, multi-host HA open | P4 |
+| Telegram | Partial | pause/resume/emergency via `execution_control` when wired | P5 |
+| GUI §15 pages | Partial | `/system/*` incl. `/system/guardian` + analytics API | P5 |
 | Performance analytics | Partial | summary API only | P5 |
 | Secrets at rest | Partial | documented `docs/SECRETS_AT_REST.md` | P1 |
 | Multi-exchange portfolio | Partial | `PortfolioRiskRegistry`; same DB per venue label | P3 |

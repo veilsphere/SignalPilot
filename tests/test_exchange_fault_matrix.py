@@ -232,6 +232,30 @@ def test_38_market_halt_regime(tmp_path: Path) -> None:
     conn.close()
 
 
+def test_portfolio_registry_multi_venue_labels(tmp_path: Path) -> None:
+    from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
+
+    conn = storage.connect(tmp_path / "pv.db")
+    storage.init_schema(conn)
+    storage.upsert_position(
+        conn,
+        signal_id="a",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
+    reg = PortfolioRiskRegistry()
+    reg.refresh(conn, venue="kucoin")
+    reg.refresh(conn, venue="binance")
+    d = reg.as_dict()
+    assert set(d) == {"kucoin", "binance"}
+    assert reg.total_notional_usdt() == pytest.approx(200.0)
+    conn.close()
+
+
 def test_portfolio_registry_snapshot(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "pr.db")
     storage.init_schema(conn)

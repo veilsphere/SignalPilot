@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Guardian + reconcile deepening (2026-11-30)
+
+- `detect_manual_sl_removal`, `recover_crash_before_persist`, fill-during-cancel in `cancel_order` / `_cancel_signal_orders`.
+- Telegram `execution_control` (pause/resume/L2); GUI `/system/guardian`.
+- §19 tests **10, 14, 15 E2E, 27, 34**; pytest **296** passed.
+
 ### Fault matrix + WS (2026-11-30)
 
 - `test_exchange_fault_matrix.py` (§19: 08–09, 11–13, 16–19, 22, 25–26, 28–29, 37–38).

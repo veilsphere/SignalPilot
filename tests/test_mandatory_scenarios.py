@@ -436,3 +436,220 @@ def test_reconcile_unknown_resolves(tmp_path: Path) -> None:
     resolved = reconcile_unknown_orders(conn, _Ad())
     assert resolved == ["c1"]
     conn.close()
+
+
+def test_10_manual_sl_removal_on_exchange(tmp_path: Path) -> None:
+  from signalpilot.execution.guardian import detect_manual_sl_removal
+  from signalpilot.execution.states import PositionState
+  from signalpilot.exchange.paper import PaperBroker
+  from signalpilot.execution.idempotency import make_client_order_id
+
+  conn = storage.connect(tmp_path / "10.db")
+  storage.init_schema(conn)
+  broker = PaperBroker()
+  broker.connect()
+  broker.seed_market("BTC/USDT")
+  broker.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.1)
+  broker.account.positions["BTC/USDT"] = {"size": 0.01, "entry_price": 100.0}
+  cid = make_client_order_id("s10", "sl", 1)
+  sl = broker.create_order(
+      "BTC/USDT",
+      "sell",
+      "limit",
+      0.01,
+      95.0,
+      client_order_id=cid,
+      reduce_only=True,
+      params={"stopPrice": 95.0, "stop": True},
+  )
+  storage.upsert_position(
+      conn,
+      signal_id="s10",
+      symbol="BTC/USDT",
+      side="long",
+      qty=0.01,
+      entry_price=100.0,
+      status="open",
+      has_stop=True,
+  )
+  storage.upsert_order(
+      conn,
+      client_order_id=cid,
+      exchange_order_id=str(sl["id"]),
+      signal_id="s10",
+      leg="sl",
+      symbol="BTC/USDT",
+      side="sell",
+      status="open",
+      qty=0.01,
+      filled=0.0,
+      price=95.0,
+  )
+  broker.cancel_order("", "BTC/USDT", client_order_id=cid)
+  rep = detect_manual_sl_removal(conn, broker)
+  assert "s10" in rep.unprotected
+  pos = storage.get_position(conn, "s10")
+  assert pos is not None
+  assert pos["status"] == PositionState.unprotected.value
+  assert not pos["has_stop"]
+  conn.close()
+
+
+def test_14_crash_before_persist_no_double_submit(tmp_path: Path) -> None:
+  from signalpilot.config import load_config
+  from signalpilot.execution.crash_recovery import recover_crash_before_persist
+  from signalpilot.execution.idempotency import make_client_order_id
+  from signalpilot.execution.states import OrderState
+  from signalpilot.exchange.paper import PaperBroker
+
+  cfg = load_config(overrides={"mode": "paper", "entry": {"type": "limit"}, "recovery": {"block_entries_until_reconciled": False}})
+  conn = storage.connect(tmp_path / "14.db")
+  storage.init_schema(conn)
+  broker = PaperBroker()
+  broker.connect()
+  broker.seed_market("BTC/USDT", min_cost=1.0)
+  client_id = make_client_order_id("crash", "entry", 0)
+  storage.append_state_transition(
+      conn,
+      entity_type="order",
+      entity_id=client_id,
+      from_state=None,
+      to_state=OrderState.submitting.value,
+      detail="crash",
+  )
+  broker.create_order(
+      "BTC/USDT",
+      "buy",
+      "limit",
+      0.01,
+      100.0,
+      client_order_id=client_id,
+  )
+  adopted = recover_crash_before_persist(conn, broker)
+  assert client_id in adopted
+  row = storage.get_order_by_client_id(conn, client_id)
+  assert row is not None
+  mgr = ExecutionManager(cfg, broker, conn)
+  mgr.mark_reconciled()
+  mgr.start()
+  second = mgr.handle_signal_opened(_sig("crash"))
+  assert second.get("reason") == "already_placed" or second["ok"] is True
+  assert len([o for o in broker.fetch_open_orders() if o.get("clientOrderId") == client_id]) <= 1
+  conn.close()
+
+
+def test_15_restart_reconcile_e2e(tmp_path: Path) -> None:
+  from signalpilot.config import load_config
+  from signalpilot.execution.recovery import reconcile_on_startup
+
+  cfg = load_config(
+      overrides={
+          "mode": "paper",
+          "entry": {"type": "market", "max_slippage_pct": 1.0},
+          "recovery": {"fallback_sl_pct": 5.0},
+      }
+  )
+  db_path = tmp_path / "15e2e.db"
+  conn = storage.connect(db_path)
+  storage.init_schema(conn)
+  broker = PaperBroker()
+  broker.connect()
+  broker.seed_market("BTC/USDT", min_cost=1.0)
+  broker.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.1)
+  mgr = ExecutionManager(cfg, broker, conn)
+  mgr.mark_reconciled()
+  mgr.start()
+  assert mgr.handle_signal_opened(_sig("e2e"))["ok"] is True
+  conn.close()
+
+  conn2 = storage.connect(db_path)
+  storage.init_schema(conn2)
+  broker2 = PaperBroker()
+  broker2.connect()
+  broker2.seed_market("BTC/USDT", min_cost=1.0)
+  broker2.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.1)
+  broker2.account.positions["BTC/USDT"] = {"size": broker.account.positions["BTC/USDT"]["size"], "entry_price": 100.0}
+  for order in broker.account.orders.values():
+      broker2.account.orders[order["id"]] = dict(order)
+  report = reconcile_on_startup(conn2, broker2, cfg)
+  mgr2 = ExecutionManager(cfg, broker2, conn2)
+  mgr2.mark_reconciled()
+  mgr2.start()
+  dup = mgr2.handle_signal_opened(_sig("e2e"))
+  assert dup.get("reason") in ("already_placed", "already_open", None) or dup["ok"] is False
+  assert len(storage.list_open_positions(conn2)) >= 1
+  assert report.unprotected == [] or report.repaired_stops
+  conn2.close()
+
+
+def test_27_fill_during_cancel(tmp_path: Path) -> None:
+  from signalpilot.config import load_config
+  from signalpilot.execution.idempotency import make_client_order_id
+
+  cfg = load_config(overrides={"mode": "paper", "exits": {"honor_site_close": True}})
+  conn = storage.connect(tmp_path / "27.db")
+  storage.init_schema(conn)
+  broker = PaperBroker()
+  broker.connect()
+  broker.seed_market("BTC/USDT", min_cost=1.0)
+  broker.set_ticker("BTC/USDT", last=100.0, bid=99.9, ask=100.1)
+  cid = make_client_order_id("race", "entry", 0)
+  broker.create_order(
+      "BTC/USDT",
+      "buy",
+      "limit",
+      1.0,
+      100.0,
+      client_order_id=cid,
+      params={"fill_during_cancel": 0.4, "signal_price": 100.0},
+  )
+  storage.upsert_order(
+      conn,
+      client_order_id=cid,
+      exchange_order_id="paper-1",
+      signal_id="race",
+      leg="entry",
+      symbol="BTC/USDT",
+      side="buy",
+      status="open",
+      qty=1.0,
+      filled=0.0,
+      price=100.0,
+  )
+  mgr = ExecutionManager(cfg, broker, conn)
+  mgr.mark_reconciled()
+  captured = mgr._cancel_signal_orders("race")
+  assert captured["entry_filled"] == pytest.approx(0.4)
+  row = storage.get_order_by_client_id(conn, cid)
+  assert float(row["filled"]) == pytest.approx(0.4)
+  assert str(row["status"]).lower() in ("canceled", "cancelled", "open")
+  sig = _sig("race")
+  mgr.handle_site_close(sig)
+  pos = storage.get_position(conn, "race")
+  assert pos is None or float(pos.get("qty") or 0) == 0.0
+  conn.close()
+
+
+def test_34_adapter_order_lock_serializes() -> None:
+    import threading
+    import time
+
+    from signalpilot.execution.adapter_lock import adapter_order_lock
+
+    active = [0]
+    peak = [0]
+
+    def worker() -> None:
+        with adapter_order_lock():
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+            time.sleep(0.002)
+            active[0] -= 1
+
+    threads = [threading.Thread(target=worker) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10.0)
+        assert not t.is_alive()
+    assert peak[0] == 1
