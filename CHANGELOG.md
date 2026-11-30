@@ -6,7 +6,7 @@
 
 - `test_exchange_fault_matrix.py` (§19: 08–09, 11–13, 16–19, 22, 25–26, 28–29, 37–38).
 - KuCoin `KuCoinPrivateWs.connect_via_bullet` + reconnect; `PortfolioRiskRegistry`; `telegram_bridge`.
-- GUI `/system/performance`; L2 cancel audit rows; pytest **288** passed.
+- GUI `/system/performance`; L2 cancel audit rows; `test_telegram_bridge.py`; pytest **289** passed.
 
 ### Deepening pass (2026-11-30)
 
