@@ -316,7 +316,7 @@ class ExecutionManager:
                         l3_reduce_pct=self.config.emergency.l3_reduce_pct,
                         market_type=self.config.exchange.market_type,
                     )
-            audit_protection(self.conn, emergency=self.emergency)
+            audit_protection(self.conn, emergency=self.emergency, adapter=self.adapter)
             transition_order(
                 self.conn,
                 client_order_id=client_id,
@@ -437,6 +437,63 @@ class ExecutionManager:
         storage.append_risk_audit(self.conn, action="move_stop", detail=signal.id)
         return {"ok": True, "stop": float(signal.sl)}
 
+    def _cancel_signal_orders(self, signal_id: str) -> dict[str, float]:
+        """Cancel open legs; capture fills that race with cancel (§19.27)."""
+        captured: dict[str, float] = {"entry_filled": 0.0}
+        for order in storage.list_open_orders(self.conn):
+            if order.get("signal_id") != signal_id:
+                continue
+            cid = str(order["client_order_id"])
+            sym = order.get("symbol")
+            leg = str(order.get("leg") or "").lower()
+            before_filled = float(order.get("filled") or 0.0)
+            if self.adapter.supports_client_order_id():
+                try:
+                    remote = self.adapter.fetch_order(
+                        str(order.get("exchange_order_id") or ""), sym, client_order_id=cid
+                    )
+                    if remote is not None:
+                        before_filled = float(remote.get("filled") or before_filled)
+                except Exception:
+                    pass
+            try:
+                with adapter_order_lock():
+                    self.adapter.cancel_order(
+                        str(order.get("exchange_order_id") or ""),
+                        sym,
+                        client_order_id=cid,
+                    )
+            except Exception as exc:
+                logger.warning("cancel failed %s: %s", cid, exc)
+            after_filled = before_filled
+            after_status = "canceled"
+            if self.adapter.supports_client_order_id():
+                try:
+                    remote = self.adapter.fetch_order(
+                        str(order.get("exchange_order_id") or ""), sym, client_order_id=cid
+                    )
+                    if remote is not None:
+                        after_filled = float(remote.get("filled") or after_filled)
+                        after_status = str(remote.get("status") or after_status)
+                except Exception:
+                    pass
+            remember_order(
+                self.conn,
+                client_order_id=cid,
+                exchange_order_id=order.get("exchange_order_id"),
+                signal_id=order.get("signal_id"),
+                leg=order.get("leg") or "",
+                symbol=sym,
+                side=order.get("side"),
+                status=after_status,
+                qty=order.get("qty"),
+                filled=after_filled,
+                price=order.get("price"),
+            )
+            if leg == "entry":
+                captured["entry_filled"] = max(captured["entry_filled"], after_filled)
+        return captured
+
     def handle_site_close(
         self, signal: NormalizedSignal, *, inferred: bool = False
     ) -> dict[str, Any]:
@@ -447,21 +504,24 @@ class ExecutionManager:
             self.on_closed(signal.id)
             return {"ok": True, "reason": "no_local_symbol"}
 
-        # Cancel open legs for this signal.
-        for order in storage.list_open_orders(self.conn):
-            if order.get("signal_id") != signal.id:
-                continue
-            try:
-                self.adapter.cancel_order(
-                    str(order.get("exchange_order_id") or ""),
-                    order.get("symbol"),
-                    client_order_id=order.get("client_order_id"),
-                )
-            except Exception as exc:
-                logger.warning("cancel on close failed %s: %s", order.get("client_order_id"), exc)
+        captured = self._cancel_signal_orders(signal.id)
 
         pos = storage.get_position(self.conn, signal.id)
         qty = float(pos["qty"]) if pos else 0.0
+        if qty <= 0 and captured["entry_filled"] > 0:
+            qty = captured["entry_filled"]
+            if not pos:
+                storage.upsert_position(
+                    self.conn,
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=signal.side,
+                    qty=qty,
+                    entry_price=signal.entry,
+                    status="open",
+                    has_stop=False,
+                )
+                pos = storage.get_position(self.conn, signal.id)
         side = (pos or {}).get("side") or signal.side
         if qty > 0 and side in ("long", "short"):
             close_side: OrderSide = "sell" if side == "long" else "buy"

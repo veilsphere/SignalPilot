@@ -271,8 +271,20 @@ class PaperBroker:
         if symbol and order["symbol"] != symbol:
             raise ExchangeError("symbol mismatch on cancel")
         if order["status"] == "open":
-            order["status"] = "canceled"
-            order["remaining"] = 0.0
+            params = order.get("params") or {}
+            race = params.get("fill_during_cancel")
+            if race is not None:
+                race_qty = min(float(race), float(order.get("remaining") or 0))
+                if race_qty > 0:
+                    tick = self.account.tickers.get(order["symbol"])
+                    px = float(order.get("price") or 0) or (
+                        tick["last"] if tick else float((params.get("signal_price") or 0))
+                    )
+                    if px > 0:
+                        self._apply_fill(order, race_qty, px)
+            if order["status"] == "open":
+                order["status"] = "canceled"
+                order["remaining"] = 0.0
         return dict(order)
 
     def set_leverage_and_margin(

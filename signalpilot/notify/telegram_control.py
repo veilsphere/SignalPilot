@@ -1,0 +1,48 @@
+"""Optional execution control surface for Telegram (no network)."""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from signalpilot.emergency.engine import EmergencyLevel
+
+
+class ExecutionControl(Protocol):
+    def pause(self) -> None: ...
+
+    def resume(self) -> None: ...
+
+    @property
+    def emergency(self) -> Any: ...
+
+    @property
+    def config(self) -> Any: ...
+
+    @property
+    def adapter(self) -> Any: ...
+
+
+class ManagerExecutionControl:
+    def __init__(self, manager: ExecutionControl) -> None:
+        self._manager = manager
+
+    def pause(self) -> None:
+        self._manager.pause()
+
+    def resume(self) -> None:
+        self._manager.start()
+
+    def apply_emergency_l2(self) -> bool:
+        fired = self._manager.emergency.trigger(
+            EmergencyLevel.level_2,
+            reason="telegram_emergency",
+            detail="operator",
+            trigger_key="telegram:emergency",
+        )
+        if fired:
+            self._manager.emergency.apply_actions(
+                self._manager.adapter,
+                l3_reduce_pct=self._manager.config.emergency.l3_reduce_pct,
+                market_type=self._manager.config.exchange.market_type,
+            )
+        return fired

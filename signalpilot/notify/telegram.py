@@ -38,10 +38,12 @@ class TelegramNotifier:
         allowed_chat_ids: list[int] | None = None,
         transport: httpx.BaseTransport | None = None,
         context_provider: Callable[[], dict[str, Any]] | None = None,
+        execution_control: Any | None = None,
     ) -> None:
         self.token = token
         self.allowed_chat_ids = set(allowed_chat_ids or [])
         self.context_provider = context_provider
+        self.execution_control = execution_control
         self._client = (
             httpx.Client(
                 base_url=f"https://api.telegram.org/bot{token}" if token else None,
@@ -99,15 +101,23 @@ class TelegramNotifier:
         cmd = parts[0].lower() if parts else ""
         if cmd not in COMMANDS and cmd != "/confirm":
             return "Unknown command"
-        if cmd == "/confirm" and len(parts) >= 2:
-            if self.confirm_sensitive(chat_id, parts[1]):
-                pending = self._pending_sensitive.pop(chat_id, "")
-                return f"Confirmed: {pending or 'ok'}"
-            return "Invalid confirm token"
         if cmd in SENSITIVE_COMMANDS:
             tok = self.issue_confirm_token(chat_id)
             self._pending_sensitive[chat_id] = cmd
             return f"Send /confirm {tok} to run {cmd}"
+        if cmd == "/confirm":
+            if len(parts) < 2 or not self.confirm_sensitive(chat_id, parts[1]):
+                return "Invalid confirm token"
+            pending = self._pending_sensitive.pop(chat_id, "")
+            if pending == "/emergency" and self.execution_control is not None:
+                self.execution_control.apply_emergency_l2()
+                return "emergency L2 applied"
+            if pending == "/pause" and self.execution_control is not None:
+                self.execution_control.pause()
+                return "paused"
+            if pending in ("/close", "/closeall"):
+                return f"Confirmed: {pending} (use site close signals)"
+            return f"Confirmed: {pending or 'ok'}"
         ctx = self._ctx()
         if cmd == "/status":
             return f"mode={ctx.get('mode', 'paper')} state={ctx.get('state', 'unknown')}"
@@ -122,9 +132,15 @@ class TelegramNotifier:
         if cmd == "/health":
             return f"regime={ctx.get('regime', 'NORMAL')} reconciled={ctx.get('reconciled', True)}"
         if cmd == "/pause":
-            return "pause requested (wire bot controller)"
+            if self.execution_control is not None:
+                self.execution_control.pause()
+                return "paused"
+            return "pause unavailable (no execution control)"
         if cmd == "/resume":
-            return "resume requested"
+            if self.execution_control is not None:
+                self.execution_control.resume()
+                return "resumed"
+            return "resume unavailable (no execution control)"
         if cmd == "/report":
             return f"pnl_session={ctx.get('session_pnl', 0)}"
         if cmd in ("/pnl", "/signals", "/emergency"):

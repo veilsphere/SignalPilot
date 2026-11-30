@@ -5,7 +5,14 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from signalpilot.notify.telegram_control import ManagerExecutionControl
 from signalpilot.storage import db as storage
+
+
+def execution_control_for(manager: object | None) -> ManagerExecutionControl | None:
+    if manager is None:
+        return None
+    return ManagerExecutionControl(manager)  # type: ignore[arg-type]
 
 
 def context_from_db(conn: sqlite3.Connection, *, mode: str, state: str) -> dict[str, Any]:
@@ -24,4 +31,5 @@ def context_from_db(conn: sqlite3.Connection, *, mode: str, state: str) -> dict[
         "open_orders": len(storage.list_open_orders(conn)),
         "reconciled": True,
         "balance": "n/a",
+        "process_state": state,
     }

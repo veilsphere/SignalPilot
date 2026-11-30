@@ -696,6 +696,25 @@ def system_signals_inbox(request: Request) -> Any:
     return HTMLResponse(f"<pre>{lines or 'empty queue'}</pre>")
 
 
+@router.get("/system/guardian", response_class=HTMLResponse, response_model=None)
+def system_guardian(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    from signalpilot.execution.guardian import audit_protection
+
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    report = audit_protection(conn)
+    conn.close()
+    body = (
+        f"unprotected={report.unprotected} qty_mismatch={report.qty_mismatch} "
+        f"repaired={report.repaired}"
+    )
+    return HTMLResponse(f"<pre>{body}</pre>")
+
+
 @router.get("/system/audit", response_class=HTMLResponse, response_model=None)
 def system_audit(request: Request) -> Any:
     denied = _need_auth(request)

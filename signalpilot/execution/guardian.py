@@ -52,13 +52,83 @@ def reconcile_fill_vs_protection(
     return report
 
 
+def detect_manual_sl_removal(
+    conn: sqlite3.Connection,
+    adapter: Any,
+    *,
+    emergency: Any | None = None,
+    alert: CriticalAlert | None = None,
+) -> GuardianReport:
+    """Mark UNPROTECTED when a local SL row no longer exists open on the exchange."""
+    report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
+    if not adapter.supports_client_order_id():
+        return report
+    terminal = frozenset({"canceled", "cancelled", "closed", "rejected"})
+    for order in storage.list_open_orders(conn):
+        if str(order.get("leg") or "").lower() != "sl":
+            continue
+        cid = str(order["client_order_id"])
+        sym = order.get("symbol")
+        try:
+            remote = adapter.fetch_order(
+                str(order.get("exchange_order_id") or ""),
+                sym,
+                client_order_id=cid,
+            )
+        except Exception:
+            remote = None
+        if remote is not None and str(remote.get("status") or "").lower() not in terminal:
+            continue
+        signal_id = str(order.get("signal_id") or "")
+        if not signal_id:
+            continue
+        pos = storage.get_position(conn, signal_id)
+        if pos is None or not pos.get("has_stop"):
+            continue
+        storage.update_order_status(conn, cid, "canceled")
+        storage.upsert_position(
+            conn,
+            signal_id=signal_id,
+            symbol=str(pos["symbol"]),
+            side=pos.get("side"),
+            qty=float(pos.get("qty") or 0),
+            entry_price=pos.get("entry_price"),
+            status=PositionState.unprotected.value,
+            has_stop=False,
+        )
+        storage.append_state_transition(
+            conn,
+            entity_type="position",
+            entity_id=signal_id,
+            from_state=str(pos.get("status") or PositionState.open.value),
+            to_state=PositionState.unprotected.value,
+            detail="manual_sl_removed",
+        )
+        storage.append_risk_audit(conn, action="manual_sl_removed", detail=signal_id)
+        report.unprotected.append(signal_id)
+        if emergency is not None:
+            emergency.trigger(
+                EmergencyLevel.level_1,
+                reason="manual_sl_removed",
+                detail=signal_id,
+                trigger_key=f"manual_sl:{signal_id}",
+            )
+        if alert is not None:
+            alert(f"CRITICAL manual SL removal signal={signal_id}")
+    return report
+
+
 def audit_protection(
     conn: sqlite3.Connection,
     *,
     emergency: Any | None = None,
     alert: CriticalAlert | None = None,
+    adapter: Any | None = None,
 ) -> GuardianReport:
     report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
+    if adapter is not None:
+        ext = detect_manual_sl_removal(conn, adapter, emergency=emergency, alert=alert)
+        report.unprotected.extend(ext.unprotected)
     for row in storage.list_open_positions(conn):
         signal_id = str(row["signal_id"])
         has_stop = bool(row.get("has_stop"))

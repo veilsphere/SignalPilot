@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from signalpilot.config import AppConfig
+from signalpilot.execution.crash_recovery import recover_crash_before_persist
+from signalpilot.execution.guardian import audit_protection, detect_manual_sl_removal
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,10 @@ def reconcile_on_startup(
     """
     storage.init_schema(conn)
     report = ReconcileReport()
+
+    adopted = recover_crash_before_persist(conn, adapter)
+    if adopted:
+        report.alerts.append(f"adopted {len(adopted)} orders after crash-before-persist")
 
     local_orders = {o["client_order_id"]: o for o in storage.list_open_orders(conn)}
     try:
@@ -104,6 +110,9 @@ def reconcile_on_startup(
                 report.alerts.append(msg + " (not adopted; recovery.adopt_orphans=false)")
             else:
                 report.alerts.append(msg + " (adopt requested — manual review still required)")
+
+    detect_manual_sl_removal(conn, adapter)
+    audit_protection(conn, adapter=adapter)
 
     for alert in report.alerts:
         logger.warning("reconcile: %s", alert)
