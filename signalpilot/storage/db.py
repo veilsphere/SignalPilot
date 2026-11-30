@@ -154,6 +154,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             sent_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS emergency_triggers (
+            trigger_key TEXT PRIMARY KEY,
+            level INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            fired_at TEXT NOT NULL
+        );
         """
     )
     conn.commit()
@@ -202,6 +209,51 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE orders ADD COLUMN qty_decimal TEXT")
     if "price_decimal" not in ocols:
         conn.execute("ALTER TABLE orders ADD COLUMN price_decimal TEXT")
+    cur = conn.execute("PRAGMA table_info(processed_signals)")
+    pcols = {row[1] for row in cur.fetchall()}
+    if "revision" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN revision INTEGER")
+    if "protected_qty" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN protected_qty REAL")
+    conn.commit()
+
+
+def update_order_status(conn: sqlite3.Connection, client_order_id: str, status: str) -> None:
+    conn.execute(
+        "UPDATE orders SET status = ?, updated_at = ? WHERE client_order_id = ?",
+        (status, _utc_now_iso(), client_order_id),
+    )
+    conn.commit()
+
+
+def record_emergency_trigger(
+    conn: sqlite3.Connection, *, trigger_key: str, level: int, reason: str
+) -> bool:
+    """Return True if first firing of this trigger key."""
+    init_schema(conn)
+    try:
+        conn.execute(
+            "INSERT INTO emergency_triggers (trigger_key, level, reason, fired_at) VALUES (?, ?, ?, ?)",
+            (trigger_key, level, reason, _utc_now_iso()),
+        )
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def get_signal_revision(conn: sqlite3.Connection, signal_id: str) -> int | None:
+    init_schema(conn)
+    cur = conn.execute("SELECT revision FROM processed_signals WHERE id = ?", (signal_id,))
+    row = cur.fetchone()
+    if row is None or row["revision"] is None:
+        return None
+    return int(row["revision"])
+
+
+def set_signal_revision(conn: sqlite3.Connection, signal_id: str, revision: int) -> None:
+    init_schema(conn)
+    conn.execute("UPDATE processed_signals SET revision = ? WHERE id = ?", (revision, signal_id))
     conn.commit()
 
 

@@ -30,6 +30,8 @@ from signalpilot.exchange.adapter import (
     PrecisionResult,
     SandboxUnsupportedError,
 )
+from signalpilot.exchange.kucoin_capabilities import KuCoinRuntimeCaps
+from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
 from signalpilot.risk.sizing import floor_to_step
 
 logger = logging.getLogger(__name__)
@@ -107,6 +109,8 @@ class KuCoinAdapter:
         else:
             self.base_url = KUCOIN_SPOT_URL
         self._markets: dict[str, MarketInfo] = {}
+        self._rate = KuCoinRateLimiter()
+        self.caps = KuCoinRuntimeCaps(private_ws=False)
         self._client = httpx.Client(
             base_url=self.base_url,
             timeout=timeout_seconds,
@@ -149,6 +153,8 @@ class KuCoinAdapter:
         body_s = json.dumps(body) if body is not None else ""
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if private:
+            pool = "futures" if self.market_type == "usdt_swap" else "spot"
+            self._rate.acquire(pool)
             if not self.api_key or not self.api_secret:
                 raise ExchangeError("KuCoin credentials missing")
             ts = str(int(time.time() * 1000))

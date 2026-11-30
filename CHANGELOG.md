@@ -2,6 +2,16 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Gap closure (2026-11-30)
+
+- Emergency L2/L3 actions (`emergency/actions.py`), idempotent `emergency_triggers`.
+- Position Guardian: qty mismatch audit, unprotected → L1 + optional L2 apply.
+- Global UNKNOWN block, order transition audit, vNext dispatch (`signals/vnext.py`).
+- KuCoin rate limit, capabilities, private WS helper; analytics `/api/analytics/summary`.
+- Telegram full command surface + confirm flow; GUI `/system/positions`, `/system/signals`.
+- `tests/test_mandatory_scenarios.py` (14 scenarios); `docs/SECRETS_AT_REST.md`.
+- pytest **257** passed.
+
 ### Phases 1–6 (2026-11-30)
 
 - Signal gateway: durable `signal_queue`, DLQ, webhook replay table, poller enqueue.

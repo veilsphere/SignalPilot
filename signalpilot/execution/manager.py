@@ -14,6 +14,8 @@ from signalpilot.execution.adapter_lock import adapter_order_lock
 from signalpilot.execution.guardian import audit_protection
 from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
 from signalpilot.execution.states import OrderState
+from signalpilot.execution.transition import transition_order
+from signalpilot.execution.unknown_guard import blocks_new_entry
 from signalpilot.feedback.mtb import record_event
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import RiskGuard
@@ -120,9 +122,9 @@ class ExecutionManager:
         if not self.regime.allows_new_entries():
             return {"ok": False, "reason": "regime_block"}
 
-        for unk in storage.list_orders_with_status(self.conn, OrderState.unknown.value.lower()):
-            if unk.get("signal_id") == signal.id:
-                return {"ok": False, "reason": "unknown_order_block"}
+        blocked, unk_reason = blocks_new_entry(self.conn, signal_id=signal.id)
+        if blocked:
+            return {"ok": False, "reason": unk_reason}
 
         equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
         ok, reason = self.risk_guard.can_open_new(
@@ -177,6 +179,10 @@ class ExecutionManager:
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
         existing = find_existing(self.conn, client_id)
+        if existing:
+            st = str(existing.get("status") or "").lower()
+            if st == OrderState.unknown.value.lower():
+                return {"ok": False, "reason": "unknown_order_block"}
         if existing and existing.get("exchange_order_id"):
             logger.info("Idempotent skip; entry already mapped clientOrderId=%s", client_id)
             return {
@@ -224,6 +230,13 @@ class ExecutionManager:
             if self.adapter.supports_client_order_id():
                 found = self.adapter.fetch_order("", symbol, client_order_id=client_id)
             if found is None:
+                transition_order(
+                    self.conn,
+                    client_order_id=client_id,
+                    from_state=OrderState.submitting.value,
+                    to_state=OrderState.unknown,
+                    detail=str(exc),
+                )
                 remember_order(
                     self.conn,
                     client_order_id=client_id,
@@ -287,12 +300,27 @@ class ExecutionManager:
             if protect.get("stop_ok"):
                 record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal.id})
             else:
-                self.emergency.trigger(
+                fired = self.emergency.trigger(
                     EmergencyLevel.level_1,
                     reason="unprotected_position",
                     detail=signal.id,
+                    trigger_key=f"unprotected:{signal.id}",
                 )
-            audit_protection(self.conn)
+                if fired and self.config.emergency.auto_apply_l2:
+                    self.emergency.apply_actions(
+                        self.adapter,
+                        l3_reduce_pct=self.config.emergency.l3_reduce_pct,
+                        market_type=self.config.exchange.market_type,
+                    )
+            audit_protection(self.conn, emergency=self.emergency)
+            transition_order(
+                self.conn,
+                client_order_id=client_id,
+                from_state=OrderState.submitting.value,
+                to_state=OrderState.filled
+                if status == "closed"
+                else OrderState.acknowledged,
+            )
         return result
 
     def handle_tp_fill(self, signal: NormalizedSignal, tp_index: int) -> dict[str, Any]:

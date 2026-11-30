@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 import sqlite3
 from enum import IntEnum
+from typing import Any
 
+from signalpilot.emergency.actions import cancel_pending_entry_orders, execute_authorized_reduction
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -13,9 +15,9 @@ logger = logging.getLogger(__name__)
 
 class EmergencyLevel(IntEnum):
     none = 0
-    level_1 = 1  # no new entries
-    level_2 = 2  # cancel pending entries; keep protective
-    level_3 = 3  # authorized reduction/close
+    level_1 = 1
+    level_2 = 2
+    level_3 = 3
 
 
 class EmergencyEngine:
@@ -44,8 +46,19 @@ class EmergencyEngine:
             detail=self.reason,
         )
 
-    def trigger(self, level: EmergencyLevel, *, reason: str, detail: str | None = None) -> bool:
-        """Idempotent: same or lower level is a no-op upgrade."""
+    def trigger(
+        self,
+        level: EmergencyLevel,
+        *,
+        reason: str,
+        detail: str | None = None,
+        trigger_key: str | None = None,
+    ) -> bool:
+        key = trigger_key or f"{reason}:{int(level)}"
+        if not storage.record_emergency_trigger(
+            self.conn, trigger_key=key, level=int(level), reason=reason
+        ):
+            return False
         if level <= self.level:
             return False
         self.level = level
@@ -55,6 +68,26 @@ class EmergencyEngine:
         logger.error("EMERGENCY level=%s reason=%s", int(level), reason)
         storage.append_risk_audit(self.conn, action="emergency_trigger", detail=reason)
         return True
+
+    def apply_actions(
+        self,
+        adapter: Any,
+        *,
+        l3_reduce_pct: float = 100.0,
+        market_type: str = "spot",
+    ) -> dict[str, Any]:
+        """Run level-appropriate exchange actions (idempotent per trigger keys)."""
+        out: dict[str, Any] = {"level": int(self.level)}
+        if self.should_cancel_pending_entries_only():
+            out["cancelled_entries"] = cancel_pending_entry_orders(self.conn, adapter)
+        if self.should_reduce_positions():
+            out["reduced_signals"] = execute_authorized_reduction(
+                self.conn,
+                adapter,
+                reduce_pct=l3_reduce_pct,
+                market_type=market_type,  # type: ignore[arg-type]
+            )
+        return out
 
     def clear(self, *, admin_token: str | None = None) -> bool:
         if not admin_token:

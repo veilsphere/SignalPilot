@@ -1,17 +1,33 @@
-"""Telegram notifier with allowlist and rate-limited alerts."""
+"""Telegram control plane: allowlist, dedup alerts, sensitive confirm tokens."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
 import time
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 SENSITIVE_COMMANDS = frozenset({"/closeall", "/emergency", "/close"})
+COMMANDS = (
+    "/status",
+    "/balance",
+    "/positions",
+    "/orders",
+    "/pnl",
+    "/risk",
+    "/signals",
+    "/health",
+    "/pause",
+    "/resume",
+    "/close",
+    "/closeall",
+    "/emergency",
+    "/report",
+)
 
 
 class TelegramNotifier:
@@ -21,9 +37,11 @@ class TelegramNotifier:
         token: str | None = None,
         allowed_chat_ids: list[int] | None = None,
         transport: httpx.BaseTransport | None = None,
+        context_provider: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.token = token
         self.allowed_chat_ids = set(allowed_chat_ids or [])
+        self.context_provider = context_provider
         self._client = (
             httpx.Client(
                 base_url=f"https://api.telegram.org/bot{token}" if token else None,
@@ -35,6 +53,7 @@ class TelegramNotifier:
         )
         self._dedup: dict[str, float] = {}
         self._confirm_tokens: dict[int, str] = {}
+        self._pending_sensitive: dict[int, str] = {}
 
     def is_allowed(self, chat_id: int) -> bool:
         return not self.allowed_chat_ids or chat_id in self.allowed_chat_ids
@@ -45,7 +64,7 @@ class TelegramNotifier:
         return token
 
     def confirm_sensitive(self, chat_id: int, token: str) -> bool:
-        return self._confirm_tokens.get(chat_id) == token
+        return self._confirm_tokens.pop(chat_id, None) == token
 
     def send(self, message: str, *, chat_id: int, level: str = "INFO") -> bool:
         if not self._client or not self.token:
@@ -70,11 +89,44 @@ class TelegramNotifier:
             logger.warning("telegram send failed: %s", exc)
             return False
 
+    def _ctx(self) -> dict[str, Any]:
+        if self.context_provider:
+            return self.context_provider()
+        return {}
+
     def handle_command(self, text: str, *, chat_id: int) -> str:
-        cmd = (text or "").strip().split()[0].lower() if text else ""
+        parts = (text or "").strip().split()
+        cmd = parts[0].lower() if parts else ""
+        if cmd not in COMMANDS and cmd != "/confirm":
+            return "Unknown command"
+        if cmd == "/confirm" and len(parts) >= 2:
+            if self.confirm_sensitive(chat_id, parts[1]):
+                pending = self._pending_sensitive.pop(chat_id, "")
+                return f"Confirmed: {pending or 'ok'}"
+            return "Invalid confirm token"
         if cmd in SENSITIVE_COMMANDS:
-            token = self.issue_confirm_token(chat_id)
-            return f"Confirm with token: {token}"
+            tok = self.issue_confirm_token(chat_id)
+            self._pending_sensitive[chat_id] = cmd
+            return f"Send /confirm {tok} to run {cmd}"
+        ctx = self._ctx()
         if cmd == "/status":
-            return "SignalPilot running (paper default)."
-        return "Unknown command"
+            return f"mode={ctx.get('mode', 'paper')} state={ctx.get('state', 'unknown')}"
+        if cmd == "/balance":
+            return f"balance_usdt={ctx.get('balance', 'n/a')}"
+        if cmd == "/positions":
+            return f"open_positions={ctx.get('open_positions', 0)}"
+        if cmd == "/orders":
+            return f"open_orders={ctx.get('open_orders', 0)}"
+        if cmd == "/risk":
+            return f"killed={ctx.get('killed', False)} emergency_L={ctx.get('emergency_level', 0)}"
+        if cmd == "/health":
+            return f"regime={ctx.get('regime', 'NORMAL')} reconciled={ctx.get('reconciled', True)}"
+        if cmd == "/pause":
+            return "pause requested (wire bot controller)"
+        if cmd == "/resume":
+            return "resume requested"
+        if cmd == "/report":
+            return f"pnl_session={ctx.get('session_pnl', 0)}"
+        if cmd in ("/pnl", "/signals", "/emergency"):
+            return f"{cmd}: see dashboard /system/*"
+        return "ok"

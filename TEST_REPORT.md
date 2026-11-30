@@ -25,6 +25,14 @@ Command: .venv/bin/pytest -q --tb=short
 Result: PASS
 Passed: 243 | Failed: 0 | Skipped: 0
 Gate: PASS — no stop between phases
+
+## Gap closure — 2026-11-30
+
+```
+Command: .venv/bin/pytest -q --tb=no
+Passed: 257 | Failed: 0 | Skipped: 0
+Gate: PASS
+```
 ```
 
 New tests: `tests/test_upgrade_phases.py` (queue, KuCoin sign/HTTP, emergency, regime, shadow, backtest, reconcile gate, feedback, webhook replay).
@@ -38,9 +46,13 @@ New tests: `tests/test_upgrade_phases.py` (queue, KuCoin sign/HTTP, emergency, r
 - Safety: `test_live_gate`, `test_locking`, `test_redaction`, `test_no_strategy_modules`
 - GUI: `test_gui`, `test_gui_i18n`
 
-### Not yet covered (master prompt §19)
+### Mandatory scenarios covered (`tests/test_mandatory_scenarios.py`)
 
-Duplicate contradictory signals, timeout-after-accept, WS disconnect, DB failure mid-order, concurrent workers, market regime CRISIS, emergency levels, SHADOW/LIVE technical isolation (beyond live CLI flag), stablecoin depeg, and most fault-injection scenarios — track in Phase 4.
+`test_01_duplicate_signal_queue`, `test_03_expired_signal`, `test_04_invalid_signature`, `test_06_unknown_blocks_reentry`, `test_21_daily_loss_cap`, `test_23_site_outage_manage_existing`, `test_24_regime_crisis`, `test_30_live_gate_cli`, `test_31_emergency_l2_skips_protective`, `test_33_vnext_revision_conflict`, `test_35_shadow_zero_orders`, `test_emergency_trigger_idempotent`, `test_vnext_dispatch_pause`, `test_webhook_replay_header`, plus `tests/test_upgrade_phases.py`.
+
+### Still not covered (examples)
+
+02 contradictory simultaneous, 05 entry range, 07 partial fill guardian, 08–20 exchange fault matrix, 22 MTB outage automated, 25–29 venue edge cases, 32 SL failure E2E, 34 concurrent workers, 36–38 depeg/halt/funding — remain Partial in FEATURE_MATRIX.
 
 ### Phase 1+ template
 

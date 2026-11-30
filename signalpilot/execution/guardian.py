@@ -1,28 +1,71 @@
-"""Position protection integrity checks."""
+"""Position Guardian: protection integrity, partial fills, trade-scoped cleanup."""
 
 from __future__ import annotations
 
 import logging
 import sqlite3
 from dataclasses import dataclass
+from typing import Any, Callable
 
+from signalpilot.emergency.engine import EmergencyLevel
 from signalpilot.execution.states import PositionState
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
+
+CriticalAlert = Callable[[str], None]
 
 
 @dataclass
 class GuardianReport:
     unprotected: list[str]
     repaired: list[str]
+    qty_mismatch: list[str]
 
 
-def audit_protection(conn: sqlite3.Connection) -> GuardianReport:
-    report = GuardianReport(unprotected=[], repaired=[])
+def _protected_qty_for_signal(conn: sqlite3.Connection, signal_id: str) -> float:
+    total = 0.0
+    for row in storage.list_open_orders(conn):
+        if row.get("signal_id") != signal_id:
+            continue
+        leg = str(row.get("leg") or "").lower()
+        if leg == "sl" or leg.startswith("tp"):
+            total += float(row.get("qty") or 0.0)
+    return total
+
+
+def reconcile_fill_vs_protection(
+    conn: sqlite3.Connection,
+    *,
+    signal_id: str,
+    position_qty: float,
+) -> GuardianReport:
+    report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
+    protected = _protected_qty_for_signal(conn, signal_id)
+    if protected > 0 and abs(protected - position_qty) > 1e-6:
+        report.qty_mismatch.append(signal_id)
+        storage.append_risk_audit(
+            conn,
+            action="protection_qty_mismatch",
+            detail=f"signal={signal_id} pos={position_qty} protected={protected}",
+        )
+    return report
+
+
+def audit_protection(
+    conn: sqlite3.Connection,
+    *,
+    emergency: Any | None = None,
+    alert: CriticalAlert | None = None,
+) -> GuardianReport:
+    report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
     for row in storage.list_open_positions(conn):
         signal_id = str(row["signal_id"])
         has_stop = bool(row.get("has_stop"))
+        pos_qty = float(row.get("qty") or 0)
+        fill_report = reconcile_fill_vs_protection(conn, signal_id=signal_id, position_qty=pos_qty)
+        report.qty_mismatch.extend(fill_report.qty_mismatch)
+
         if not has_stop:
             report.unprotected.append(signal_id)
             storage.upsert_position(
@@ -30,7 +73,7 @@ def audit_protection(conn: sqlite3.Connection) -> GuardianReport:
                 signal_id=signal_id,
                 symbol=str(row["symbol"]),
                 side=row.get("side"),
-                qty=float(row["qty"]),
+                qty=pos_qty,
                 entry_price=row.get("entry_price"),
                 status=PositionState.unprotected.value,
                 has_stop=False,
@@ -43,4 +86,54 @@ def audit_protection(conn: sqlite3.Connection) -> GuardianReport:
                 to_state=PositionState.unprotected.value,
                 detail="missing_stop",
             )
+            if emergency is not None:
+                emergency.trigger(
+                    EmergencyLevel.level_1,
+                    reason="unprotected_position",
+                    detail=signal_id,
+                    trigger_key=f"unprotected:{signal_id}",
+                )
+            if alert is not None:
+                alert(f"CRITICAL unprotected position signal={signal_id}")
     return report
+
+
+def repair_stop_if_missing(
+    conn: sqlite3.Connection,
+    adapter: Any,
+    *,
+    signal_id: str,
+    symbol: str,
+    side: str,
+    qty: float,
+    stop_price: float,
+) -> bool:
+    from signalpilot.execution.idempotency import make_client_order_id
+
+    close_side = "sell" if side == "long" else "buy"
+    cid = make_client_order_id(signal_id, "sl", 1)
+    try:
+        adapter.place_protective_stop(
+            symbol,
+            close_side,  # type: ignore[arg-type]
+            qty,
+            stop_price,
+            client_order_id=cid,
+            reduce_only=True,
+        )
+        pos = storage.get_position(conn, signal_id)
+        if pos:
+            storage.upsert_position(
+                conn,
+                signal_id=signal_id,
+                symbol=symbol,
+                side=side,
+                qty=qty,
+                entry_price=pos.get("entry_price"),
+                status=PositionState.protected.value,
+                has_stop=True,
+            )
+        return True
+    except Exception as exc:
+        logger.error("guardian repair SL failed %s: %s", signal_id, exc)
+        return False

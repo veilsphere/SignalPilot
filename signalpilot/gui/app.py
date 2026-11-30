@@ -22,6 +22,7 @@ from signalpilot.gui.i18n import (
     THEME_COOKIE,
     resolve_lang,
 )
+from signalpilot.analytics.api import router as analytics_router
 from signalpilot.gui.routes import router
 from signalpilot.logging_setup import setup_logging
 
@@ -62,6 +63,7 @@ def create_app(
     )
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
+    app.include_router(analytics_router)
 
     app.state.host = host
     app.state.root = root_path

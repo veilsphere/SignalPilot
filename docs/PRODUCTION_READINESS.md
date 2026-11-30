@@ -12,7 +12,8 @@
 | Site outage does not drop protection | Partial |
 | Size matches exchange rules | Partial (Decimal steps + adapter precision) |
 | No withdrawal access | Operator + config flag |
-| Emergency engine independent & tested | Yes (unit tests) |
+| Emergency engine independent & tested | Partial (L2/L3 actions wired; L3 needs policy) |
+| UNKNOWN blocks reconcile | Partial (global block + transition audit) |
 | Secrets protected | Partial (env/keyring; no DB encryption) |
 | Paper/shadow evaluated | Partial |
 | LIVE requires explicit confirmation | Yes (CLI flag) |

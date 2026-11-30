@@ -178,6 +178,14 @@ class RecoveryConfig(BaseModel):
     block_entries_until_reconciled: bool = True
 
 
+class EmergencyConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    l3_reduce_pct: float = Field(default=100.0, gt=0.0, le=100.0)
+    auto_apply_l2: bool = True
+    auto_apply_l3: bool = False
+
+
 class NotificationsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -216,6 +224,7 @@ class AppConfig(BaseModel):
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     exits: ExitsConfig = Field(default_factory=ExitsConfig)
     recovery: RecoveryConfig = Field(default_factory=RecoveryConfig)
+    emergency: EmergencyConfig = Field(default_factory=EmergencyConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)
 
