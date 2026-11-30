@@ -69,8 +69,10 @@ def cancel_pending_entry_orders(
                 detail="emergency_l2",
             )
             cancelled.append(cid)
+            storage.append_risk_audit(conn, action="emergency_l2_cancel", detail=cid)
         except Exception as exc:
             logger.error("emergency L2 cancel failed %s: %s", cid, exc)
+            storage.append_risk_audit(conn, action="emergency_l2_cancel_failed", detail=f"{cid}:{exc}")
     return cancelled
 
 

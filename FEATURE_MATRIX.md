@@ -13,10 +13,10 @@
 | Order/position/signal state audit | Partial | all transitions validated | P2 |
 | Position Guardian | Partial | SL repair, partial-fill sync | P2 |
 | Emergency L1–L3 + actions | Partial | L3 policy/auth; L2 wired | P2 |
-| KuCoin native | Partial | classic/UTA detect, bullet-private, rate limit; no live WS | P1 |
+| KuCoin native | Partial | bullet WS client + reconnect (respx); UTA/classic; no live network WS | P1 |
 | Regime | Partial | MTB feed wire | P3 |
 | BACKTEST / SHADOW | Partial | replay harness thin | P4 |
-| Mandatory §19 scenarios | Partial | **27+** named (see TEST_REPORT); 08–20,25–29,37–38 open | P4 |
+| Mandatory §19 scenarios | Partial | **~32** named in TEST_REPORT; 10,14,15 E2E,20,27, multi-worker HA open | P4 |
 | Telegram | Partial | commands listed; bot wire to manager | P5 |
 | GUI §15 pages | Partial | `/system/*` + analytics API | P5 |
 | Performance analytics | Partial | summary API only | P5 |

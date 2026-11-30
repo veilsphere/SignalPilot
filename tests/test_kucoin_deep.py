@@ -51,7 +51,6 @@ def test_fetch_private_bullet_mock() -> None:
     data = fetch_private_bullet(
         client,
         base_url=KUCOIN_SPOT_URL,
-        api_key="k",
         api_sign_headers={"KC-API-KEY": "k"},
     )
     assert data["token"] == "tok"

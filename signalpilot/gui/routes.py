@@ -644,6 +644,24 @@ def system_positions(request: Request) -> Any:
     return HTMLResponse(f"<pre>{lines or 'none'}</pre>")
 
 
+@router.get("/system/performance", response_class=HTMLResponse, response_model=None)
+def system_performance(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
+
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    reg = PortfolioRiskRegistry()
+    reg.refresh(conn, venue=cfg.exchange.name)
+    risk = storage.load_risk_state(conn)
+    conn.close()
+    body = f"venue={cfg.exchange.name} notional={reg.total_notional_usdt():.2f} session_pnl={risk.session_realized_pnl}"
+    return HTMLResponse(f"<pre>{body}</pre>")
+
+
 @router.get("/system/orders", response_class=HTMLResponse, response_model=None)
 def system_orders(request: Request) -> Any:
     denied = _need_auth(request)
