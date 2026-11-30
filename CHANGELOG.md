@@ -2,6 +2,13 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Bug hunt after 4e93fed (2026-11-30)
+
+- Fix UNKNOWN reconcile terminal status mapping (canceled ≠ filled).
+- Fix crash-recovery clientOrderId leg parsing; thread-safe Telegram DB reads in `start`.
+- Telegram `/resume` respects kill switch; poll loop survives command exceptions.
+- Regression: `tests/test_bug_hunt_4e93fed.py`; pytest **308** passed.
+
 ### Continue after dda8243 (2026-11-30)
 
 - Telegram `TelegramPollService` optional in `start` when `notifications.telegram` + env token.

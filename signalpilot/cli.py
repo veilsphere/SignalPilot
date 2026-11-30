@@ -282,12 +282,22 @@ def start(
             tg_token = telegram_token_from_env()
             if tg_token:
                 ctl = execution_control_for(manager)
+                _db_path = cfg.db_path
+
+                def _tg_context() -> dict[str, Any]:
+                    tconn = storage.connect(_db_path)
+                    try:
+                        storage.init_schema(tconn)
+                        return context_from_db(
+                            tconn, mode=cfg.mode.value, state=manager.state.value
+                        )
+                    finally:
+                        tconn.close()
+
                 notifier = TelegramNotifier(
                     token=tg_token,
                     allowed_chat_ids=cfg.notifications.telegram_chat_ids,
-                    context_provider=lambda: context_from_db(
-                        conn, mode=cfg.mode.value, state=manager.state.value
-                    ),
+                    context_provider=_tg_context,
                     execution_control=ctl,
                 )
                 tg_service = TelegramPollService(token=tg_token, notifier=notifier)

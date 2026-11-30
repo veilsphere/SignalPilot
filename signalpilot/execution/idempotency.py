@@ -11,6 +11,17 @@ from signalpilot.storage import db as storage
 _SANITIZE = re.compile(r"[^A-Za-z0-9]")
 
 
+_CLIENT_ID_LEG_RE = re.compile(r"^mtb[a-z0-9]+(entry|reduce|close|sl|tp)\d+", re.IGNORECASE)
+
+
+def infer_leg_from_client_order_id(client_order_id: str) -> str:
+    """Parse leg slug from deterministic clientOrderId (avoids 'sl' in 'entry' false positives)."""
+    m = _CLIENT_ID_LEG_RE.match(client_order_id.strip())
+    if m:
+        return m.group(1).lower()
+    return "entry"
+
+
 def make_client_order_id(signal_id: str, leg: str, n: int = 0, *, max_len: int = 32) -> str:
     """Deterministic slug: mtb{signal_id_short}{leg}{n}, sanitized for venue limits."""
     short = _SANITIZE.sub("", signal_id)[:12]

@@ -29,8 +29,12 @@ class ManagerExecutionControl:
     def pause(self) -> None:
         self._manager.pause()
 
-    def resume(self) -> None:
-        self._manager.start()
+    def resume(self) -> bool:
+        try:
+            self._manager.start()
+        except RuntimeError:
+            return False
+        return True
 
     def apply_emergency_l2(self) -> bool:
         fired = self._manager.emergency.trigger(

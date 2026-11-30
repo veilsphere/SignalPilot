@@ -14,6 +14,21 @@ from signalpilot.storage import db as storage
 logger = logging.getLogger(__name__)
 
 
+def _map_exchange_status_to_order_state(status: str) -> OrderState:
+    s = status.lower()
+    if s in ("open", "new"):
+        return OrderState.acknowledged
+    if s in ("partially_filled", "partial"):
+        return OrderState.partially_filled
+    if s in ("closed", "filled"):
+        return OrderState.filled
+    if s in ("canceled", "cancelled"):
+        return OrderState.cancelled
+    if s == "rejected":
+        return OrderState.rejected
+    return OrderState.unknown
+
+
 def reconcile_unknown_orders(conn: sqlite3.Connection, adapter: Any) -> list[str]:
     """Return client_order_ids resolved from UNKNOWN to a terminal/open state."""
     resolved: list[str] = []
@@ -46,14 +61,13 @@ def reconcile_unknown_orders(conn: sqlite3.Connection, adapter: Any) -> list[str
             filled=float(found.get("filled") or row.get("filled") or 0),
             price=found.get("average") or row.get("price"),
         )
-        mark_resolved(conn, cid, new_status)
+        mapped = _map_exchange_status_to_order_state(new_status)
+        mark_resolved(conn, cid, mapped.value)
         transition_order(
             conn,
             client_order_id=cid,
             from_state=OrderState.unknown.value,
-            to_state=OrderState.acknowledged
-            if new_status in ("open", "new")
-            else OrderState.filled,
+            to_state=mapped,
             detail="reconcile_unknown",
         )
         resolved.append(cid)

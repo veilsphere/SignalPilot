@@ -73,7 +73,11 @@ class TelegramPollService:
                 continue
             if not self._notifier.is_allowed(cid):
                 continue
-            reply = self._notifier.handle_command(str(text), chat_id=cid)
+            try:
+                reply = self._notifier.handle_command(str(text), chat_id=cid)
+            except Exception as exc:
+                logger.warning("telegram command failed: %s", exc)
+                reply = "command failed"
             self._notifier.send(reply, chat_id=cid)
             handled += 1
         return handled

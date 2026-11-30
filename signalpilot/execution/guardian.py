@@ -63,7 +63,7 @@ def detect_manual_sl_removal(
     report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
     if not adapter.supports_client_order_id():
         return report
-    terminal = frozenset({"canceled", "cancelled", "closed", "rejected"})
+    terminal = frozenset({"canceled", "cancelled", "closed", "rejected", "filled"})
     for order in storage.list_open_orders(conn):
         if str(order.get("leg") or "").lower() != "sl":
             continue

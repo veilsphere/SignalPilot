@@ -6,7 +6,7 @@ import logging
 import sqlite3
 from typing import Any
 
-from signalpilot.execution.idempotency import remember_order
+from signalpilot.execution.idempotency import infer_leg_from_client_order_id, remember_order
 from signalpilot.execution.states import OrderState
 from signalpilot.execution.transition import transition_order
 from signalpilot.storage import db as storage
@@ -44,11 +44,7 @@ def recover_crash_before_persist(conn: sqlite3.Connection, adapter: Any) -> list
             continue
         if not found:
             continue
-        leg = "entry"
-        if "sl" in cid.lower():
-            leg = "sl"
-        elif "tp" in cid.lower():
-            leg = "tp"
+        leg = infer_leg_from_client_order_id(cid)
         remember_order(
             conn,
             client_order_id=cid,

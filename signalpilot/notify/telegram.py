@@ -138,8 +138,9 @@ class TelegramNotifier:
             return "pause unavailable (no execution control)"
         if cmd == "/resume":
             if self.execution_control is not None:
-                self.execution_control.resume()
-                return "resumed"
+                if self.execution_control.resume():
+                    return "resumed"
+                return "resume blocked (kill switch or killed state)"
             return "resume unavailable (no execution control)"
         if cmd == "/report":
             return f"pnl_session={ctx.get('session_pnl', 0)}"
