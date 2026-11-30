@@ -33,3 +33,8 @@ class PortfolioRiskRegistry:
             }
             for k, v in self._exposures.items()
         }
+
+    def exceeds_notional_cap(self, cap_usdt: float) -> bool:
+        if cap_usdt <= 0:
+            return False
+        return self.total_notional_usdt() > cap_usdt

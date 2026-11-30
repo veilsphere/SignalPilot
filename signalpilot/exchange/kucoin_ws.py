@@ -65,6 +65,7 @@ class KuCoinPrivateWs:
         )
         self.token = str(data["token"])
         self._connected = True
+        self._seen.clear()
         self.reconnect_count += 1
         logger.info("kucoin ws token acquired reconnect=%s", self.reconnect_count)
 

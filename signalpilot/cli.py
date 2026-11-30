@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -268,6 +269,38 @@ def start(
         manager.start()
         typer.echo(f"mode={cfg.mode.value} state=running venue={cfg.exchange.name}")
 
+        tg_stop = threading.Event()
+        tg_service = None
+        if cfg.notifications.enabled and cfg.notifications.telegram:
+            from signalpilot.notify.telegram import TelegramNotifier
+            from signalpilot.notify.telegram_bridge import (
+                context_from_db,
+                execution_control_for,
+            )
+            from signalpilot.notify.telegram_poll import TelegramPollService, telegram_token_from_env
+
+            tg_token = telegram_token_from_env()
+            if tg_token:
+                ctl = execution_control_for(manager)
+                notifier = TelegramNotifier(
+                    token=tg_token,
+                    allowed_chat_ids=cfg.notifications.telegram_chat_ids,
+                    context_provider=lambda: context_from_db(
+                        conn, mode=cfg.mode.value, state=manager.state.value
+                    ),
+                    execution_control=ctl,
+                )
+                tg_service = TelegramPollService(token=tg_token, notifier=notifier)
+                tg_service.start_background(
+                    tg_stop, interval_seconds=cfg.notifications.telegram_poll_seconds
+                )
+                typer.echo("Telegram control poll enabled (background)")
+            else:
+                typer.echo(
+                    "notifications.telegram set but no bot token "
+                    f"(set SIGNALPILOT_TELEGRAM_BOT_TOKEN)"
+                )
+
         client: MtbClient | None = None
         if secrets.mtb_api_key:
             client = MtbClient(
@@ -328,6 +361,9 @@ def start(
         except KeyboardInterrupt:
             typer.echo("Stopped.")
         finally:
+            tg_stop.set()
+            if tg_service is not None:
+                tg_service.close()
             if client is not None:
                 client.close()
     finally:
@@ -490,9 +526,15 @@ def signals_poll(
 def webhook(
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8787, "--port"),
+    config: Path | None = typer.Option(None, "--config", "-c"),
 ) -> None:
     """Local webhook receiver for MyTraderBot per-key push (X-MTB-Signature)."""
     secrets = load_secrets(require_mtb=False)
+    cfg = _load_cfg(config) if config else None
+    conn = None
+    if cfg is not None and cfg.db_path is not None:
+        conn = storage.connect(cfg.db_path)
+        storage.init_schema(conn)
     typer.echo(
         "Webhook receiver for MyTraderBot push events "
         "(X-MTB-Signature HMAC). Polling remains the default path."
@@ -501,15 +543,24 @@ def webhook(
     def _on_event(event: SignalEvent) -> None:
         typer.echo(f"[{event.kind}] {format_signal_line(event.signal)}")
 
+    def _check_delivery(delivery_id: str) -> bool:
+        if conn is None:
+            return True
+        return storage.record_webhook_delivery(conn, delivery_id)
+
     try:
         serve_webhook(
             host=host,
             port=port,
             signing_secret=secrets.signing_secret,
             on_event=_on_event,
+            check_delivery_id=_check_delivery if conn is not None else None,
         )
     except KeyboardInterrupt:
         typer.echo("Webhook stopped.")
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 @paper_app.command("reset")

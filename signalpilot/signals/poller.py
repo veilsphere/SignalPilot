@@ -36,6 +36,7 @@ class SignalPoller:
         on_event: SignalEventHandler | None = None,
         refresh_truncated: bool = True,
         incremental: bool = True,
+        poll_regime: bool = True,
     ) -> None:
         self.client = client
         self.app_config: AppConfig | None
@@ -49,6 +50,7 @@ class SignalPoller:
         self.on_event = on_event
         self.refresh_truncated = refresh_truncated
         self.incremental = incremental
+        self.poll_regime = poll_regime
         self._updated_since: str | None = None
         storage.init_schema(self.conn)
 
@@ -262,6 +264,14 @@ class SignalPoller:
 
         if server_time and self.incremental:
             self._updated_since = server_time
+
+        if self.poll_regime:
+            try:
+                from signalpilot.regime.mtb_feed import poll_mtb_regime
+
+                poll_mtb_regime(self.conn, self.client)
+            except Exception as exc:
+                logger.debug("regime poll skipped: %s", exc)
 
         return events
 

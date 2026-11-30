@@ -214,6 +214,19 @@ class MtbClient:
             raise MtbClientError("Unexpected /ext/me payload", body=payload)
         return payload
 
+    def get_market_regime(self) -> dict[str, Any] | None:
+        """GET /ext/market-regime when published; None if route absent."""
+        try:
+            payload = self.request("GET", "/ext/market-regime")
+        except MtbClientError as exc:
+            if exc.status_code in (404, 405):
+                return None
+            raise
+        if not isinstance(payload, dict):
+            return None
+        data = payload.get("data")
+        return data if isinstance(data, dict) else payload
+
     @staticmethod
     def _clamp_limit(limit: int) -> int:
         return max(1, min(int(limit), MAX_LIST_LIMIT))

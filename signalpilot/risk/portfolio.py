@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
 from signalpilot.storage import db as storage
@@ -25,14 +26,15 @@ def aggregate_exposure(
 ) -> VenueExposure:
     """Read-only rollup from sqlite; optional adapter balance for equity context."""
     positions = storage.list_open_positions(conn)
-    notional = 0.0
     unprot = 0
+    total = Decimal("0")
     for p in positions:
-        qty = float(p.get("qty") or 0.0)
-        px = float(p.get("entry_price") or 0.0)
-        notional += qty * px
+        qty = Decimal(str(p.get("qty") or 0.0))
+        px = Decimal(str(p.get("entry_price") or 0.0))
+        total += qty * px
         if not p.get("has_stop"):
             unprot += 1
+    notional = float(total)
     _ = adapter
     return VenueExposure(
         venue=venue,

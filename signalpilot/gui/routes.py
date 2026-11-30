@@ -696,6 +696,24 @@ def system_signals_inbox(request: Request) -> Any:
     return HTMLResponse(f"<pre>{lines or 'empty queue'}</pre>")
 
 
+@router.get("/system/queue", response_class=HTMLResponse, response_model=None)
+def system_queue(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    cur = conn.execute(
+        "SELECT status, COUNT(*) AS n FROM signal_queue GROUP BY status ORDER BY status"
+    )
+    rows = cur.fetchall()
+    dlq = conn.execute("SELECT COUNT(*) FROM signal_dlq").fetchone()[0]
+    conn.close()
+    lines = "\n".join(f"{r['status']}={r['n']}" for r in rows)
+    return HTMLResponse(f"<pre>queue:\n{lines or 'empty'}\nDLQ={dlq}</pre>")
+
+
 @router.get("/system/guardian", response_class=HTMLResponse, response_model=None)
 def system_guardian(request: Request) -> Any:
     denied = _need_auth(request)

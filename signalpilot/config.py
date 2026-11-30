@@ -191,6 +191,8 @@ class NotificationsConfig(BaseModel):
 
     enabled: bool = False
     telegram: bool = False
+    telegram_poll_seconds: float = Field(default=2.0, ge=0.5, le=60.0)
+    telegram_chat_ids: list[int] = Field(default_factory=list)
 
 
 class PaperConfig(BaseModel):

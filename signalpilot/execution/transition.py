@@ -119,6 +119,18 @@ def transition_signal(
     to_state: SignalState,
     detail: str | None = None,
 ) -> bool:
+    if from_state:
+        try:
+            frm = SignalState(from_state.upper())
+        except ValueError:
+            frm = None
+        if frm and frm in _SIGNAL_ALLOWED and to_state not in _SIGNAL_ALLOWED[frm]:
+            storage.append_risk_audit(
+                conn,
+                action="invalid_signal_transition",
+                detail=f"{frm}->{to_state}:{signal_id}",
+            )
+            return False
     storage.append_state_transition(
         conn,
         entity_type="signal",

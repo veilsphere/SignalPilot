@@ -8,7 +8,7 @@ from typing import Any
 
 from signalpilot.execution.states import OrderState
 from signalpilot.execution.transition import transition_order
-from signalpilot.execution.unknown_guard import mark_resolved
+from signalpilot.execution.unknown_guard import count_unresolved_unknown, mark_resolved
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -57,4 +57,10 @@ def reconcile_unknown_orders(conn: sqlite3.Connection, adapter: Any) -> list[str
             detail="reconcile_unknown",
         )
         resolved.append(cid)
+    if resolved and count_unresolved_unknown(conn) == 0:
+        storage.append_risk_audit(
+            conn,
+            action="unknown_cleared",
+            detail=f"resolved={','.join(resolved[:8])}",
+        )
     return resolved

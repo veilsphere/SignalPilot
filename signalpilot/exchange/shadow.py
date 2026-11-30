@@ -41,6 +41,7 @@ class ShadowExchangeWrapper:
         raise CapabilityError("SHADOW mode cannot place take-profit orders")
 
     def set_leverage_and_margin(self, *args: Any, **kwargs: Any) -> None:
+        self.planned_orders.append({"fn": "set_leverage_and_margin", "args": args, "kwargs": kwargs})
         return None
 
 
