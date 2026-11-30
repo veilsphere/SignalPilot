@@ -4,7 +4,7 @@
 
 | Field | Value |
 |-------|--------|
-| Date | 2025-11-30 |
+| Date | 2026-11-30 |
 | Branch | `upgrade/mtb-execution-engine` |
 | Command | `.venv/bin/pytest -q --tb=no` |
 | Python | 3.14 (local `.venv`) |
