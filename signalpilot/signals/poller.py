@@ -13,6 +13,7 @@ from signalpilot.signals.client import MtbClient, MtbRateLimitError
 from signalpilot.signals.events import SignalEvent, SignalEventHandler, SignalEventKind
 from signalpilot.signals.filters import apply_filters
 from signalpilot.signals.models import NormalizedSignal, SignalListPage
+from signalpilot.signals import gateway as signal_gateway
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -144,6 +145,7 @@ class SignalPoller:
         )
 
         if is_new or (existing and existing.skip_reason):
+            signal_gateway.enqueue_signal(self.conn, signal)
             event = SignalEvent(kind="SignalOpened", signal=signal)
             events.append(event)
             self._emit(event)

@@ -16,7 +16,18 @@
 
 ### Phase 0 critical gate
 
-Existing suite must pass before Phase 1 → **PASSED**. Safe to schedule Phase 1 after owner review (no implementation in this commit).
+Existing suite must pass before Phase 1 → **PASSED**.
+
+## Phases 1–6 — 2026-11-30
+
+```
+Command: .venv/bin/pytest -q --tb=short
+Result: PASS
+Passed: 243 | Failed: 0 | Skipped: 0
+Gate: PASS — no stop between phases
+```
+
+New tests: `tests/test_upgrade_phases.py` (queue, KuCoin sign/HTTP, emergency, regime, shadow, backtest, reconcile gate, feedback, webhook replay).
 
 ### Coverage by area (test modules)
 

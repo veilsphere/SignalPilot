@@ -142,6 +142,7 @@ def make_handler(
     *,
     signing_secret: str | None,
     on_event: WebhookHandler | None,
+    check_delivery_id: Callable[[str], bool] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     class HookHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: object) -> None:
@@ -178,6 +179,13 @@ def make_handler(
             except ValueError as exc:
                 self._send(400, {"detail": str(exc)})
                 return
+            delivery_id = self.headers.get("X-MTB-Delivery-Id") or self.headers.get(
+                "X-Delivery-Id"
+            )
+            if delivery_id and check_delivery_id is not None:
+                if not check_delivery_id(str(delivery_id)):
+                    self._send(409, {"detail": "replay"})
+                    return
             for event in events:
                 if on_event is not None:
                     on_event(event)
@@ -207,9 +215,14 @@ def serve_webhook(
     port: int = 8787,
     signing_secret: str | None = None,
     on_event: WebhookHandler | None = None,
+    check_delivery_id: Callable[[str], bool] | None = None,
 ) -> ThreadingHTTPServer:
     """Start a blocking webhook server (Ctrl+C to stop)."""
-    handler = make_handler(signing_secret=signing_secret, on_event=on_event)
+    handler = make_handler(
+        signing_secret=signing_secret,
+        on_event=on_event,
+        check_delivery_id=check_delivery_id,
+    )
     server = ThreadingHTTPServer((host, port), handler)
     logger.info(
         "Webhook listening on http://%s:%s/hooks/mtb (signing=%s)",

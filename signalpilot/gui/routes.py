@@ -590,4 +590,61 @@ def logs_page(request: Request) -> Any:
     )
 
 
+@router.get("/system/health", response_class=HTMLResponse, response_model=None)
+def system_health(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, _, data_dir = _paths(request)
+    ctl = BotController(data_dir)
+    lang = _lang(request)
+    body = f"<pre>process={ctl.state()}\nvenue=configured</pre>"
+    return HTMLResponse(
+        f"<html><head><title>Health</title></head><body>{body}</body></html>"
+    )
+
+
+@router.get("/system/emergency", response_class=HTMLResponse, response_model=None)
+def system_emergency(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    emerg = storage.load_emergency(conn)
+    conn.close()
+    return HTMLResponse(f"<pre>level={emerg.level} reason={emerg.reason or ''}</pre>")
+
+
+@router.get("/system/regime", response_class=HTMLResponse, response_model=None)
+def system_regime(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    regime = storage.load_market_regime(conn)
+    conn.close()
+    return HTMLResponse(f"<pre>state={regime.state} expires={regime.expires_at or ''}</pre>")
+
+
+@router.get("/system/audit", response_class=HTMLResponse, response_model=None)
+def system_audit(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    cur = conn.execute(
+        "SELECT action, detail, created_at FROM risk_audit ORDER BY id DESC LIMIT 50"
+    )
+    rows = cur.fetchall()
+    conn.close()
+    lines = "\n".join(f"{r['created_at']} {r['action']} {r['detail'] or ''}" for r in rows)
+    return HTMLResponse(f"<pre>{lines or 'empty'}</pre>")
+
+
 __all__ = ["TEMPLATES_DIR", "router"]

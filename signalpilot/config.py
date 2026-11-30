@@ -29,6 +29,8 @@ class Mode(StrEnum):
     paper = "paper"
     testnet = "testnet"
     live = "live"
+    backtest = "backtest"
+    shadow = "shadow"
 
 
 class ProcessState(StrEnum):
@@ -93,11 +95,14 @@ class RiskConfig(BaseModel):
     max_concurrent_positions: int = Field(default=3, ge=1)
     max_positions_per_symbol: int = Field(default=1, ge=1)
     max_total_notional_usdt: float | None = Field(default=None, gt=0.0)
+    max_portfolio_risk_pct: float = Field(default=2.0, ge=0.0, le=100.0)
     daily_loss_limit_pct: float = Field(default=3.0, ge=0.0)
+    weekly_loss_limit_pct: float = Field(default=5.0, ge=0.0)
     max_drawdown_pct: float = Field(default=8.0, ge=0.0)
     on_daily_limit: Literal["stop_new", "flatten"] = "stop_new"
     flatten_on_kill: bool = False
     cooldown_seconds_after_sl: int = Field(default=0, ge=0)
+    config_version: int = Field(default=1, ge=1)
 
 
 def _default_sides() -> list[Literal["long", "short"]]:
@@ -133,6 +138,7 @@ class SignalsFilterConfig(BaseModel):
 class ExchangeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    use_native_kucoin: bool = True
     name: Literal[
         "binance",
         "bybit",
@@ -169,6 +175,7 @@ class RecoveryConfig(BaseModel):
 
     adopt_orphans: bool = False
     fallback_sl_pct: float | None = None
+    block_entries_until_reconciled: bool = True
 
 
 class NotificationsConfig(BaseModel):

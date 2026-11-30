@@ -52,6 +52,7 @@ def test_long_three_tps_and_breakeven(tmp_path: Path) -> None:
     broker.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
 
     mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
     mgr.start()
     result = mgr.handle_signal_opened(_signal())
     assert result["ok"] is True
@@ -83,6 +84,7 @@ def test_create_order_timeout_no_double_entry(tmp_path: Path) -> None:
     broker.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
 
     mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
     mgr.start()
     first = mgr.handle_signal_opened(_signal())
     assert first["ok"] is True

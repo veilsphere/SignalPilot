@@ -6,8 +6,16 @@ import logging
 import sqlite3
 from typing import Any, Literal
 
+from decimal import Decimal
+
 from signalpilot.config import AppConfig, ProcessState
+from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
+from signalpilot.execution.adapter_lock import adapter_order_lock
+from signalpilot.execution.guardian import audit_protection
 from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
+from signalpilot.execution.states import OrderState
+from signalpilot.feedback.mtb import record_event
+from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import RiskGuard
 from signalpilot.risk.sizing import MarketLimits, PositionSizer, SizingResult
 from signalpilot.signals.models import NormalizedSignal
@@ -64,12 +72,19 @@ class ExecutionManager:
         self.state: ProcessState = ProcessState.stopped
         self.sizer = PositionSizer(config=config.sizing, leverage=config.leverage)
         self.risk_guard = risk_guard or RiskGuard(conn, config.risk)
+        self.emergency = EmergencyEngine(conn)
+        self.regime = MarketRegimeConsumer(conn)
+        self.reconciled = not config.recovery.block_entries_until_reconciled
         self._symbol_by_signal: dict[str, str] = {}
+
+    def mark_reconciled(self) -> None:
+        self.reconciled = True
 
     def start(self) -> None:
         if self.state == ProcessState.killed or self.risk_guard.state.killed:
             raise RuntimeError("Process is killed; reset kill switch before starting")
         self.state = ProcessState.running
+        self.risk_guard.log_config_apply("execution_start")
 
     def pause(self) -> None:
         self.state = ProcessState.paused
@@ -98,10 +113,26 @@ class ExecutionManager:
             return {"ok": False, "reason": f"process_{self.state.value}"}
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
             return {"ok": False, "reason": "not_running"}
+        if not self.reconciled:
+            return {"ok": False, "reason": "awaiting_reconcile"}
+        if not self.emergency.allows_new_entries():
+            return {"ok": False, "reason": "emergency_block"}
+        if not self.regime.allows_new_entries():
+            return {"ok": False, "reason": "regime_block"}
 
-        ok, reason = self.risk_guard.can_open_new(open_positions=self.sizer.book.open_count())
+        for unk in storage.list_orders_with_status(self.conn, OrderState.unknown.value.lower()):
+            if unk.get("signal_id") == signal.id:
+                return {"ok": False, "reason": "unknown_order_block"}
+
+        equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
+        ok, reason = self.risk_guard.can_open_new(
+            open_positions=self.sizer.book.open_count(),
+            book=self.sizer.book,
+            equity=equity_pre,
+        )
         if not ok:
             logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
             return {"ok": False, "reason": reason}
 
         symbol = signal_to_ccxt_symbol(signal.symbol)
@@ -122,11 +153,26 @@ class ExecutionManager:
         entry_ref = self._entry_ref(signal)
         sizing = self.plan_entry(signal, equity=equity, limits=limits)
         if not sizing.ok or sizing.quantity is None:
+            record_event(
+                self.conn,
+                "RISK_REJECTED",
+                {"signal_id": signal.id, "reason": sizing.reject_reason or "sizing_reject"},
+            )
             return {
                 "ok": False,
                 "reason": sizing.reject_reason or "sizing_reject",
                 "sizing": sizing,
             }
+
+        ok, reason = self.risk_guard.can_open_new(
+            open_positions=self.sizer.book.open_count(),
+            book=self.sizer.book,
+            new_risk_usdt=float(sizing.risk_usdt or 0.0),
+            equity=equity,
+        )
+        if not ok:
+            self.sizer.close(signal.id)
+            return {"ok": False, "reason": reason}
 
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
@@ -153,22 +199,46 @@ class ExecutionManager:
             self.sizer.close(signal.id)
             return {"ok": False, "reason": f"leverage:{exc}"}
 
+        storage.append_state_transition(
+            self.conn,
+            entity_type="order",
+            entity_id=client_id,
+            from_state=None,
+            to_state=OrderState.submitting.value,
+            detail=signal.id,
+        )
         try:
-            order = self.adapter.create_order(
-                symbol,
-                side,
-                order_type,
-                sizing.quantity,
-                price,
-                client_order_id=client_id,
-                params=params,
-            )
+            with adapter_order_lock():
+                order = self.adapter.create_order(
+                    symbol,
+                    side,
+                    order_type,
+                    sizing.quantity,
+                    price,
+                    client_order_id=client_id,
+                    params=params,
+                )
         except Exception as exc:
             # Reconcile path for uncertain create.
             found = None
             if self.adapter.supports_client_order_id():
                 found = self.adapter.fetch_order("", symbol, client_order_id=client_id)
             if found is None:
+                remember_order(
+                    self.conn,
+                    client_order_id=client_id,
+                    exchange_order_id=None,
+                    signal_id=signal.id,
+                    leg="entry",
+                    symbol=symbol,
+                    side=side,
+                    status=OrderState.unknown.value.lower(),
+                    qty=sizing.quantity,
+                    filled=0.0,
+                    price=entry_ref,
+                    qty_decimal=str(Decimal(str(sizing.quantity))),
+                    price_decimal=str(Decimal(str(entry_ref))) if entry_ref else None,
+                )
                 self.sizer.close(signal.id)
                 return {"ok": False, "reason": f"create_order:{exc}"}
             order = found
@@ -185,7 +255,10 @@ class ExecutionManager:
             qty=sizing.quantity,
             filled=float(order.get("filled") or 0.0),
             price=order.get("average") or order.get("price") or entry_ref,
+            qty_decimal=str(Decimal(str(sizing.quantity))),
+            price_decimal=str(Decimal(str(entry_ref))) if entry_ref is not None else None,
         )
+        record_event(self.conn, "ORDER_SUBMITTED", {"signal_id": signal.id, "client_order_id": client_id})
 
         filled = float(order.get("filled") or 0.0)
         status = str(order.get("status") or "")
@@ -211,6 +284,15 @@ class ExecutionManager:
                 status="open",
                 has_stop=bool(protect.get("stop_ok")),
             )
+            if protect.get("stop_ok"):
+                record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal.id})
+            else:
+                self.emergency.trigger(
+                    EmergencyLevel.level_1,
+                    reason="unprotected_position",
+                    detail=signal.id,
+                )
+            audit_protection(self.conn)
         return result
 
     def handle_tp_fill(self, signal: NormalizedSignal, tp_index: int) -> dict[str, Any]:

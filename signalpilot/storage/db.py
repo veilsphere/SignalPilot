@@ -79,10 +79,86 @@ def init_schema(conn: sqlite3.Connection) -> None:
             has_stop INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS signal_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            signal_id TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL UNIQUE,
+            payload_json TEXT NOT NULL,
+            priority INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            expires_at TEXT,
+            received_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_signal_queue_status ON signal_queue(status);
+
+        CREATE TABLE IF NOT EXISTS signal_dlq (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            signal_id TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            error_reason TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            moved_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS webhook_replay (
+            delivery_id TEXT PRIMARY KEY,
+            seen_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS risk_audit (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action TEXT NOT NULL,
+            detail TEXT,
+            config_version INTEGER,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS state_transitions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            from_state TEXT,
+            to_state TEXT NOT NULL,
+            detail TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS market_regime (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            state TEXT NOT NULL DEFAULT 'NORMAL',
+            source TEXT,
+            revision INTEGER,
+            confidence REAL,
+            expires_at TEXT,
+            received_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS emergency_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            level INTEGER NOT NULL DEFAULT 0,
+            reason TEXT,
+            detail TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS mtb_feedback_outbox (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL,
+            sent_at TEXT
+        );
         """
     )
     conn.commit()
-    # Ensure a risk_state singleton row exists.
+    _migrate_schema(conn)
+    # Ensure singleton rows exist.
     cur = conn.execute("SELECT id FROM risk_state WHERE id = 1")
     if cur.fetchone() is None:
         conn.execute(
@@ -91,6 +167,42 @@ def init_schema(conn: sqlite3.Connection) -> None:
             (_utc_now_iso(),),
         )
         conn.commit()
+    for table, default in (
+        ("market_regime", ("UNKNOWN",)),
+        ("emergency_state", (0,)),
+    ):
+        cur = conn.execute(f"SELECT id FROM {table} WHERE id = 1")
+        if cur.fetchone() is None:
+            if table == "market_regime":
+                conn.execute(
+                    "INSERT INTO market_regime (id, state, received_at) VALUES (1, 'NORMAL', ?)",
+                    (_utc_now_iso(),),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO emergency_state (id, level, updated_at) VALUES (1, ?, ?)",
+                    (*default, _utc_now_iso()),
+                )
+            conn.commit()
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Additive migrations (backward compatible)."""
+    cur = conn.execute("PRAGMA table_info(risk_state)")
+    cols = {row[1] for row in cur.fetchall()}
+    if "week_anchor_iso" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN week_anchor_iso TEXT")
+    if "week_realized_pnl" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN week_realized_pnl REAL NOT NULL DEFAULT 0")
+    if "config_version" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1")
+    cur = conn.execute("PRAGMA table_info(orders)")
+    ocols = {row[1] for row in cur.fetchall()}
+    if "qty_decimal" not in ocols:
+        conn.execute("ALTER TABLE orders ADD COLUMN qty_decimal TEXT")
+    if "price_decimal" not in ocols:
+        conn.execute("ALTER TABLE orders ADD COLUMN price_decimal TEXT")
+    conn.commit()
 
 
 def _utc_now_iso() -> str:
@@ -242,22 +354,32 @@ class PersistedRiskState:
     reason: str | None = None
     equity_high_water: float | None = None
     session_realized_pnl: float = 0.0
+    week_anchor_iso: str | None = None
+    week_realized_pnl: float = 0.0
+    config_version: int = 1
 
 
 def load_risk_state(conn: sqlite3.Connection) -> PersistedRiskState:
     init_schema(conn)
     cur = conn.execute(
-        "SELECT killed, reason, equity_high_water, session_realized_pnl "
+        "SELECT killed, reason, equity_high_water, session_realized_pnl, "
+        "week_anchor_iso, week_realized_pnl, config_version "
         "FROM risk_state WHERE id = 1"
     )
     row = cur.fetchone()
     if row is None:
         return PersistedRiskState()
+    keys = row.keys()
     return PersistedRiskState(
         killed=bool(row["killed"]),
         reason=row["reason"],
         equity_high_water=row["equity_high_water"],
         session_realized_pnl=float(row["session_realized_pnl"] or 0.0),
+        week_anchor_iso=row["week_anchor_iso"] if "week_anchor_iso" in keys else None,
+        week_realized_pnl=float(row["week_realized_pnl"] or 0.0)
+        if "week_realized_pnl" in keys
+        else 0.0,
+        config_version=int(row["config_version"] or 1) if "config_version" in keys else 1,
     )
 
 
@@ -267,7 +389,8 @@ def save_risk_state(conn: sqlite3.Connection, state: PersistedRiskState) -> None
         """
         UPDATE risk_state
         SET killed = ?, reason = ?, equity_high_water = ?,
-            session_realized_pnl = ?, updated_at = ?
+            session_realized_pnl = ?, week_anchor_iso = ?, week_realized_pnl = ?,
+            config_version = ?, updated_at = ?
         WHERE id = 1
         """,
         (
@@ -275,6 +398,9 @@ def save_risk_state(conn: sqlite3.Connection, state: PersistedRiskState) -> None
             state.reason,
             state.equity_high_water,
             state.session_realized_pnl,
+            state.week_anchor_iso,
+            state.week_realized_pnl,
+            state.config_version,
             _utc_now_iso(),
         ),
     )
@@ -297,19 +423,24 @@ def upsert_order(
     qty: float | None,
     filled: float | None,
     price: float | None,
+    qty_decimal: str | None = None,
+    price_decimal: str | None = None,
 ) -> None:
     now = _utc_now_iso()
     conn.execute(
         """
         INSERT INTO orders (
             client_order_id, exchange_order_id, signal_id, leg, symbol, side,
-            status, qty, filled, price, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            status, qty, filled, price, qty_decimal, price_decimal,
+            created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(client_order_id) DO UPDATE SET
             exchange_order_id=excluded.exchange_order_id,
             status=excluded.status,
             filled=excluded.filled,
             price=excluded.price,
+            qty_decimal=excluded.qty_decimal,
+            price_decimal=excluded.price_decimal,
             updated_at=excluded.updated_at
         """,
         (
@@ -323,6 +454,8 @@ def upsert_order(
             qty,
             filled,
             price,
+            qty_decimal,
+            price_decimal,
             now,
             now,
         ),
@@ -392,3 +525,280 @@ def get_position(conn: sqlite3.Connection, signal_id: str) -> dict[str, Any] | N
 def list_open_positions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     cur = conn.execute("SELECT * FROM positions WHERE status = 'open'")
     return [dict(r) for r in cur.fetchall()]
+
+
+def list_orders_with_status(conn: sqlite3.Connection, status: str) -> list[dict[str, Any]]:
+    cur = conn.execute("SELECT * FROM orders WHERE status = ?", (status,))
+    return [dict(r) for r in cur.fetchall()]
+
+
+# -- signal queue / DLQ ---------------------------------------------------------
+
+
+def enqueue_signal(
+    conn: sqlite3.Connection,
+    *,
+    signal_id: str,
+    idempotency_key: str,
+    payload_json: str,
+    priority: int = 0,
+    expires_at: str | None = None,
+) -> tuple[bool, int | None]:
+    """Insert if new idempotency key. Returns (is_new, row_id)."""
+    init_schema(conn)
+    now = _utc_now_iso()
+    try:
+        conn.execute(
+            """
+            INSERT INTO signal_queue (
+                signal_id, idempotency_key, payload_json, priority, status,
+                expires_at, received_at, updated_at
+            ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+            """,
+            (signal_id, idempotency_key, payload_json, priority, expires_at, now, now),
+        )
+        conn.commit()
+        row_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        return True, int(row_id)
+    except sqlite3.IntegrityError:
+        return False, None
+
+
+def claim_next_queue_row(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    init_schema(conn)
+    now = _utc_now_iso()
+    cur = conn.execute(
+        """
+        SELECT id, signal_id, idempotency_key, payload_json, priority, attempts, expires_at
+        FROM signal_queue
+        WHERE status = 'pending'
+          AND (expires_at IS NULL OR expires_at > ?)
+        ORDER BY priority DESC, id ASC
+        LIMIT 1
+        """,
+        (now,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    conn.execute(
+        "UPDATE signal_queue SET status = 'processing', updated_at = ?, attempts = attempts + 1 "
+        "WHERE id = ?",
+        (now, row["id"]),
+    )
+    conn.commit()
+    return dict(row)
+
+
+def complete_queue_row(conn: sqlite3.Connection, row_id: int, *, status: str = "done") -> None:
+    conn.execute(
+        "UPDATE signal_queue SET status = ?, updated_at = ? WHERE id = ?",
+        (status, _utc_now_iso(), row_id),
+    )
+    conn.commit()
+
+
+def move_queue_to_dlq(
+    conn: sqlite3.Connection,
+    *,
+    signal_id: str,
+    idempotency_key: str,
+    payload_json: str,
+    error_reason: str,
+    attempts: int,
+) -> None:
+    now = _utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO signal_dlq (signal_id, idempotency_key, payload_json, error_reason, attempts, moved_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (signal_id, idempotency_key, payload_json, error_reason, attempts, now),
+    )
+    conn.execute(
+        "UPDATE signal_queue SET status = 'dlq', updated_at = ? WHERE idempotency_key = ?",
+        (now, idempotency_key),
+    )
+    conn.commit()
+
+
+def mark_queue_expired(conn: sqlite3.Connection) -> int:
+    now = _utc_now_iso()
+    cur = conn.execute(
+        "UPDATE signal_queue SET status = 'expired', updated_at = ? "
+        "WHERE status = 'pending' AND expires_at IS NOT NULL AND expires_at <= ?",
+        (now, now),
+    )
+    conn.commit()
+    return int(cur.rowcount)
+
+
+# -- webhook replay -------------------------------------------------------------
+
+
+def record_webhook_delivery(conn: sqlite3.Connection, delivery_id: str) -> bool:
+    """Return True if first time seeing this delivery id."""
+    init_schema(conn)
+    try:
+        conn.execute(
+            "INSERT INTO webhook_replay (delivery_id, seen_at) VALUES (?, ?)",
+            (delivery_id, _utc_now_iso()),
+        )
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+# -- audit / transitions --------------------------------------------------------
+
+
+def append_risk_audit(
+    conn: sqlite3.Connection,
+    *,
+    action: str,
+    detail: str | None = None,
+    config_version: int | None = None,
+) -> None:
+    init_schema(conn)
+    conn.execute(
+        "INSERT INTO risk_audit (action, detail, config_version, created_at) VALUES (?, ?, ?, ?)",
+        (action, detail, config_version, _utc_now_iso()),
+    )
+    conn.commit()
+
+
+def append_state_transition(
+    conn: sqlite3.Connection,
+    *,
+    entity_type: str,
+    entity_id: str,
+    from_state: str | None,
+    to_state: str,
+    detail: str | None = None,
+) -> None:
+    init_schema(conn)
+    conn.execute(
+        """
+        INSERT INTO state_transitions (entity_type, entity_id, from_state, to_state, detail, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (entity_type, entity_id, from_state, to_state, detail, _utc_now_iso()),
+    )
+    conn.commit()
+
+
+# -- market regime / emergency --------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PersistedRegime:
+    state: str = "UNKNOWN"
+    source: str | None = None
+    revision: int | None = None
+    confidence: float | None = None
+    expires_at: str | None = None
+    received_at: str = ""
+
+
+def load_market_regime(conn: sqlite3.Connection) -> PersistedRegime:
+    init_schema(conn)
+    cur = conn.execute(
+        "SELECT state, source, revision, confidence, expires_at, received_at "
+        "FROM market_regime WHERE id = 1"
+    )
+    row = cur.fetchone()
+    if row is None:
+        return PersistedRegime(received_at=_utc_now_iso())
+    return PersistedRegime(
+        state=str(row["state"]),
+        source=row["source"],
+        revision=row["revision"],
+        confidence=row["confidence"],
+        expires_at=row["expires_at"],
+        received_at=str(row["received_at"]),
+    )
+
+
+def save_market_regime(conn: sqlite3.Connection, regime: PersistedRegime) -> None:
+    init_schema(conn)
+    conn.execute(
+        """
+        UPDATE market_regime
+        SET state = ?, source = ?, revision = ?, confidence = ?, expires_at = ?, received_at = ?
+        WHERE id = 1
+        """,
+        (
+            regime.state,
+            regime.source,
+            regime.revision,
+            regime.confidence,
+            regime.expires_at,
+            regime.received_at or _utc_now_iso(),
+        ),
+    )
+    conn.commit()
+
+
+@dataclass(frozen=True)
+class PersistedEmergency:
+    level: int = 0
+    reason: str | None = None
+    detail: str | None = None
+
+
+def load_emergency(conn: sqlite3.Connection) -> PersistedEmergency:
+    init_schema(conn)
+    cur = conn.execute("SELECT level, reason, detail FROM emergency_state WHERE id = 1")
+    row = cur.fetchone()
+    if row is None:
+        return PersistedEmergency()
+    return PersistedEmergency(level=int(row["level"]), reason=row["reason"], detail=row["detail"])
+
+
+def save_emergency(conn: sqlite3.Connection, state: PersistedEmergency) -> None:
+    init_schema(conn)
+    conn.execute(
+        "UPDATE emergency_state SET level = ?, reason = ?, detail = ?, updated_at = ? WHERE id = 1",
+        (state.level, state.reason, state.detail, _utc_now_iso()),
+    )
+    conn.commit()
+
+
+# -- MTB feedback outbox --------------------------------------------------------
+
+
+def enqueue_feedback(
+    conn: sqlite3.Connection,
+    *,
+    event_type: str,
+    payload_json: str,
+) -> int:
+    init_schema(conn)
+    now = _utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO mtb_feedback_outbox (event_type, payload_json, status, created_at)
+        VALUES (?, ?, 'pending', ?)
+        """,
+        (event_type, payload_json, now),
+    )
+    conn.commit()
+    return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+
+def list_pending_feedback(conn: sqlite3.Connection, limit: int = 100) -> list[dict[str, Any]]:
+    cur = conn.execute(
+        "SELECT id, event_type, payload_json, created_at FROM mtb_feedback_outbox "
+        "WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+        (limit,),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def mark_feedback_sent(conn: sqlite3.Connection, row_id: int) -> None:
+    conn.execute(
+        "UPDATE mtb_feedback_outbox SET status = 'sent', sent_at = ? WHERE id = ?",
+        (_utc_now_iso(), row_id),
+    )
+    conn.commit()

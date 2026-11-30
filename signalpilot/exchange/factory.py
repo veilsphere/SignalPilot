@@ -10,7 +10,9 @@ from signalpilot.exchange.bitunix import BitunixAdapter
 from signalpilot.exchange.bitunix_futures import BitunixFuturesAdapter
 from signalpilot.exchange.capabilities import NATIVE_VENUES, get_capabilities
 from signalpilot.exchange.ccxt_adapter import CcxtExchangeAdapter
+from signalpilot.exchange.kucoin import KuCoinAdapter
 from signalpilot.exchange.paper import PaperBroker
+from signalpilot.exchange.shadow import BacktestBroker, ShadowExchangeWrapper
 from signalpilot.secrets import Secrets
 
 
@@ -26,13 +28,22 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
             underlying_venue=venue,
         )
 
+    if mode == Mode.backtest:
+        return BacktestBroker(underlying_venue=venue)
+
     caps = get_capabilities(venue)
     if mode == Mode.testnet and not caps.sandbox_supported:
         raise SandboxUnsupportedError(
             f"{venue} has no verified distinct sandbox; refusing testnet"
         )
 
-    live_or_test: Literal["testnet", "live"] = "live" if mode == Mode.live else "testnet"
+    if mode == Mode.live:
+        live_or_test: Literal["testnet", "live"] = "live"
+    elif mode == Mode.testnet:
+        live_or_test = "testnet"
+    else:
+        # shadow: prefer testnet URLs when available
+        live_or_test = "testnet"
 
     if venue in NATIVE_VENUES:
         if venue == "bitunix":
@@ -53,10 +64,24 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
             )
         raise ExchangeError(f"Native venue not implemented: {venue}")
 
-    return CcxtExchangeAdapter(
-        venue=venue,
-        mode=live_or_test,
-        secrets=secrets,
-        market_type=config.exchange.market_type,
-        confirm_no_withdrawal=config.exchange.i_confirm_no_withdrawal_permission,
-    )
+    inner: Any
+    if venue == "kucoin" and config.exchange.use_native_kucoin:
+        inner = KuCoinAdapter(
+            api_key=secrets.exchange_api_key,
+            api_secret=secrets.exchange_api_secret,
+            passphrase=secrets.exchange_passphrase,
+            mode=live_or_test,
+            market_type=config.exchange.market_type,
+        )
+    else:
+        inner = CcxtExchangeAdapter(
+            venue=venue,
+            mode=live_or_test,
+            secrets=secrets,
+            market_type=config.exchange.market_type,
+            confirm_no_withdrawal=config.exchange.i_confirm_no_withdrawal_permission,
+        )
+
+    if mode == Mode.shadow:
+        return ShadowExchangeWrapper(inner)
+    return inner

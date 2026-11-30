@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 class KillReason(StrEnum):
     daily_loss = "daily_loss"
+    weekly_loss = "weekly_loss"
     max_drawdown = "max_drawdown"
     manual = "manual"
 
@@ -124,6 +125,8 @@ class RiskGuard:
             equity_high_water=persisted.equity_high_water,
             session_realized_pnl=persisted.session_realized_pnl,
         )
+        self._week_anchor = persisted.week_anchor_iso
+        self._week_pnl = persisted.week_realized_pnl
 
     def _persist(self) -> None:
         storage.save_risk_state(
@@ -133,6 +136,9 @@ class RiskGuard:
                 reason=self.state.reason.value if self.state.reason else None,
                 equity_high_water=self.state.equity_high_water,
                 session_realized_pnl=self.state.session_realized_pnl,
+                week_anchor_iso=self._week_anchor,
+                week_realized_pnl=self._week_pnl,
+                config_version=self.config.config_version,
             ),
         )
 
@@ -161,16 +167,49 @@ class RiskGuard:
             self.kill(KillReason.max_drawdown)
 
     def record_realized_pnl(self, pnl: float, *, equity: float) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        now = datetime.now(UTC)
+        week_start = (now - timedelta(days=now.weekday())).date().isoformat()
+        if self._week_anchor != week_start:
+            self._week_anchor = week_start
+            self._week_pnl = 0.0
+        self._week_pnl += pnl
         self.state.session_realized_pnl += pnl
         self._persist()
         if equity > 0:
             loss_pct = -self.state.session_realized_pnl / equity * 100.0
             if self.state.session_realized_pnl < 0 and loss_pct >= self.config.daily_loss_limit_pct:
                 self.kill(KillReason.daily_loss)
+            week_loss_pct = -self._week_pnl / equity * 100.0
+            if self._week_pnl < 0 and week_loss_pct >= self.config.weekly_loss_limit_pct:
+                self.kill(KillReason.weekly_loss)
 
-    def can_open_new(self, *, open_positions: int) -> tuple[bool, str | None]:
+    def can_open_new(
+        self,
+        *,
+        open_positions: int,
+        book: OpenRiskBook | None = None,
+        new_risk_usdt: float = 0.0,
+        equity: float | None = None,
+    ) -> tuple[bool, str | None]:
         if self.state.killed:
             return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
         if open_positions >= self.config.max_concurrent_positions:
             return False, "max_concurrent_positions"
+        if book is not None and equity and equity > 0 and new_risk_usdt > 0:
+            if book.would_exceed(
+                new_risk_usdt=new_risk_usdt,
+                equity=equity,
+                max_total_pct=self.config.max_portfolio_risk_pct,
+            ):
+                return False, "max_portfolio_risk_pct"
         return True, None
+
+    def log_config_apply(self, detail: str) -> None:
+        storage.append_risk_audit(
+            self.conn,
+            action="risk_config",
+            detail=detail,
+            config_version=self.config.config_version,
+        )

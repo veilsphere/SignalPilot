@@ -259,6 +259,7 @@ def start(
 
         guard = RiskGuard(conn, cfg.risk)
         manager = ExecutionManager(cfg, adapter, conn, risk_guard=guard)
+        manager.mark_reconciled()
         manager.start()
         typer.echo(f"mode={cfg.mode.value} state=running venue={cfg.exchange.name}")
 

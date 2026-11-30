@@ -2,6 +2,18 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Phases 1–6 (2026-11-30)
+
+- Signal gateway: durable `signal_queue`, DLQ, webhook replay table, poller enqueue.
+- SQLite migrations: risk weekly fields, `qty_decimal`/`price_decimal`, audit/regime/emergency/feedback tables.
+- Risk: weekly loss cap, `max_portfolio_risk_pct`, audit log.
+- Native `KuCoinAdapter` (CCXT fallback via `exchange.use_native_kucoin`).
+- Execution: state enums, adapter lock, UNKNOWN persistence, reconcile gate, position guardian audit, MTB feedback outbox.
+- Modes: `backtest`, `shadow` (+ `ShadowExchangeWrapper`, `BacktestBroker`).
+- Emergency engine (L1–L3), market regime consumer.
+- Telegram notifier (allowlist, confirm tokens), GUI `/system/*` pages, AI advisor (read-only).
+- `docs/PRODUCTION_READINESS.md`. Pytest 243 passed.
+
 ### Phase 0 (2025-11-30)
 
 - Added architecture and audit documentation: `ARCHITECTURE.md`, `AUDIT_REPORT.md`, `FEATURE_MATRIX.md`, `IMPLEMENTATION_PLAN.md`, `RISK_POLICY.md`, `SECURITY.md`, `TEST_REPORT.md`, `RUNBOOK.md`.

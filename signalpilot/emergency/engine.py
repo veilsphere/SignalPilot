@@ -1,0 +1,76 @@
+"""Emergency levels L1–L3 with persistent, idempotent state."""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from enum import IntEnum
+
+from signalpilot.storage import db as storage
+
+logger = logging.getLogger(__name__)
+
+
+class EmergencyLevel(IntEnum):
+    none = 0
+    level_1 = 1  # no new entries
+    level_2 = 2  # cancel pending entries; keep protective
+    level_3 = 3  # authorized reduction/close
+
+
+class EmergencyEngine:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        persisted = storage.load_emergency(conn)
+        self.level = EmergencyLevel(persisted.level)
+        self.reason = persisted.reason
+        self.detail = persisted.detail
+
+    def _persist(self) -> None:
+        storage.save_emergency(
+            self.conn,
+            storage.PersistedEmergency(
+                level=int(self.level),
+                reason=self.reason,
+                detail=self.detail,
+            ),
+        )
+        storage.append_state_transition(
+            self.conn,
+            entity_type="emergency",
+            entity_id="global",
+            from_state=None,
+            to_state=f"L{int(self.level)}",
+            detail=self.reason,
+        )
+
+    def trigger(self, level: EmergencyLevel, *, reason: str, detail: str | None = None) -> bool:
+        """Idempotent: same or lower level is a no-op upgrade."""
+        if level <= self.level:
+            return False
+        self.level = level
+        self.reason = reason
+        self.detail = detail
+        self._persist()
+        logger.error("EMERGENCY level=%s reason=%s", int(level), reason)
+        storage.append_risk_audit(self.conn, action="emergency_trigger", detail=reason)
+        return True
+
+    def clear(self, *, admin_token: str | None = None) -> bool:
+        if not admin_token:
+            return False
+        self.level = EmergencyLevel.none
+        self.reason = None
+        self.detail = None
+        self._persist()
+        storage.append_risk_audit(self.conn, action="emergency_clear", detail="admin")
+        return True
+
+    def allows_new_entries(self) -> bool:
+        return int(self.level) < int(EmergencyLevel.level_1)
+
+    def should_cancel_pending_entries_only(self) -> bool:
+        return int(self.level) >= int(EmergencyLevel.level_2)
+
+    def should_reduce_positions(self) -> bool:
+        return int(self.level) >= int(EmergencyLevel.level_3)

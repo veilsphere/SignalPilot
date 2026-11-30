@@ -32,6 +32,8 @@ def remember_order(
     qty: float | None,
     filled: float | None = 0.0,
     price: float | None = None,
+    qty_decimal: str | None = None,
+    price_decimal: str | None = None,
 ) -> None:
     storage.upsert_order(
         conn,
@@ -45,6 +47,8 @@ def remember_order(
         qty=qty,
         filled=filled,
         price=price,
+        qty_decimal=qty_decimal,
+        price_decimal=price_decimal,
     )
 
 
