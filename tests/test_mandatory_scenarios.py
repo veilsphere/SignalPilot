@@ -220,3 +220,219 @@ def test_webhook_replay_header() -> None:
         check_delivery_id=lambda d: seen.append(d) or (d == "new"),
     )
     assert Handler is not None
+
+
+def test_02_contradictory_same_symbol_blocked(tmp_path: Path) -> None:
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "risk": {"max_positions_per_symbol": 1},
+            "recovery": {"block_entries_until_reconciled": False},
+        }
+    )
+    conn = storage.connect(tmp_path / "2.db")
+    storage.init_schema(conn)
+    broker = PaperBroker()
+    broker.connect()
+    broker.seed_market("BTC/USDT")
+    broker.set_ticker("BTC/USDT", last=100.0)
+    mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
+    mgr.start()
+    mgr._symbol_by_signal["s1"] = "BTC/USDT"
+    s2 = _sig("s2")
+    r = mgr.handle_signal_opened(s2)
+    assert not r["ok"] and r["reason"] == "max_positions_per_symbol"
+    conn.close()
+
+
+def test_05_price_outside_entry_zone(tmp_path: Path) -> None:
+    from signalpilot.signals.models import EntryZone
+
+    cfg = load_config(
+        overrides={"mode": "paper", "recovery": {"block_entries_until_reconciled": False}}
+    )
+    conn = storage.connect(tmp_path / "5.db")
+    storage.init_schema(conn)
+    broker = PaperBroker()
+    broker.connect()
+    broker.seed_market("BTC/USDT")
+    broker.set_ticker("BTC/USDT", last=50.0)
+    mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
+    mgr.start()
+    s = _sig("z1")
+    s.entry_zone = EntryZone(low=90.0, high=95.0)
+    r = mgr.handle_signal_opened(s)
+    assert not r["ok"] and r["reason"] == "price_outside_entry_zone"
+    conn.close()
+
+
+def test_07_partial_fill_protection_mismatch(tmp_path: Path) -> None:
+    from signalpilot.execution.guardian import reconcile_fill_vs_protection
+
+    conn = storage.connect(tmp_path / "7.db")
+    storage.init_schema(conn)
+    storage.upsert_position(
+        conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=0.5,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
+    storage.upsert_order(
+        conn,
+        client_order_id="sl1",
+        exchange_order_id="1",
+        signal_id="s1",
+        leg="sl",
+        symbol="BTC/USDT",
+        side="sell",
+        status="open",
+        qty=1.0,
+        filled=0.0,
+        price=95.0,
+    )
+    rep = reconcile_fill_vs_protection(conn, signal_id="s1", position_qty=0.5)
+    assert "s1" in rep.qty_mismatch
+    conn.close()
+
+
+def test_15_restart_position_row_persists(tmp_path: Path) -> None:
+    conn = storage.connect(tmp_path / "15.db")
+    storage.init_schema(conn)
+    storage.upsert_position(
+        conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
+    conn.close()
+    conn2 = storage.connect(tmp_path / "15.db")
+    storage.init_schema(conn2)
+    assert len(storage.list_open_positions(conn2)) == 1
+    conn2.close()
+
+
+def test_32_sl_failure_triggers_emergency(tmp_path: Path) -> None:
+    from signalpilot.execution.manager import ExecutionManager
+    from signalpilot.signals.models import TakeProfitLevel
+
+    class _FailSL:
+        venue = "paper"
+        mode = "paper"
+
+        def fetch_balance_quote(self, q: str = "USDT") -> float:
+            return 10_000.0
+
+        def supports_client_order_id(self) -> bool:
+            return True
+
+        def load_markets(self) -> dict:
+            from signalpilot.exchange.adapter import MarketInfo
+
+            return {"BTC/USDT": MarketInfo("BTC/USDT", "BTC", "USDT", min_amount=0.001)}
+
+        def fetch_ticker(self, symbol: str) -> dict[str, float]:
+            return {"last": 100.0}
+
+        def set_leverage_and_margin(self, *a: object, **k: object) -> None:
+            return None
+
+        def create_order(self, *a: object, **k: object) -> dict:
+            return {"id": "1", "status": "closed", "filled": 0.01, "average": 100.0}
+
+        def place_protective_stop(self, *a: object, **k: object) -> dict:
+            raise RuntimeError("sl_fail")
+
+        def place_take_profit(self, *a: object, **k: object) -> dict:
+            return {"id": "tp", "status": "open"}
+
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "recovery": {"block_entries_until_reconciled": False},
+            "entry": {"type": "market"},
+        }
+    )
+    conn = storage.connect(tmp_path / "32.db")
+    storage.init_schema(conn)
+    mgr = ExecutionManager(cfg, _FailSL(), conn)
+    mgr.mark_reconciled()
+    mgr.start()
+    sig = NormalizedSignal(
+        id="sf",
+        symbol="BTC/USDT",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        initial_sl=95.0,
+        account_risk_pct=1.0,
+        tps=[TakeProfitLevel(price=105.0)],
+        status="open",
+        created_at=datetime.now(UTC),
+        raw={"id": "sf"},
+    )
+    mgr.handle_signal_opened(sig)
+    assert mgr.emergency.level.value >= 1
+    conn.close()
+
+
+def test_34_concurrent_instance_lock(tmp_path: Path) -> None:
+    from signalpilot.locking import InstanceLock, InstanceLockError
+
+    db = tmp_path / "lock.db"
+    storage.init_schema(storage.connect(db))
+    lock = InstanceLock(db)
+    lock.acquire()
+    with pytest.raises(InstanceLockError):
+        InstanceLock(db).acquire()
+
+
+def test_36_stablecoin_depeg_blocks_entries(tmp_path: Path) -> None:
+    from signalpilot.regime.consumer import MarketRegimeConsumer
+
+    conn = storage.connect(tmp_path / "36.db")
+    storage.init_schema(conn)
+    mc = MarketRegimeConsumer(conn)
+    assert mc.ingest_depeg_alert({"confidence": 0.9})
+    assert not mc.allows_new_entries()
+    conn.close()
+
+
+def test_reconcile_unknown_resolves(tmp_path: Path) -> None:
+    from signalpilot.execution.reconcile_unknown import reconcile_unknown_orders
+
+    conn = storage.connect(tmp_path / "ru.db")
+    storage.init_schema(conn)
+    storage.upsert_order(
+        conn,
+        client_order_id="c1",
+        exchange_order_id=None,
+        signal_id="s",
+        leg="entry",
+        symbol="BTC/USDT",
+        side="buy",
+        status="unknown",
+        qty=1.0,
+        filled=0.0,
+        price=100.0,
+    )
+
+    class _Ad:
+        def supports_client_order_id(self) -> bool:
+            return True
+
+        def fetch_order(self, oid: str, sym: str | None, *, client_order_id: str | None) -> dict:
+            return {"id": "ex", "status": "open", "filled": 0.0}
+
+    resolved = reconcile_unknown_orders(conn, _Ad())
+    assert resolved == ["c1"]
+    conn.close()

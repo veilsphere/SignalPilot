@@ -644,6 +644,23 @@ def system_positions(request: Request) -> Any:
     return HTMLResponse(f"<pre>{lines or 'none'}</pre>")
 
 
+@router.get("/system/orders", response_class=HTMLResponse, response_model=None)
+def system_orders(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    rows = storage.list_open_orders(conn)
+    conn.close()
+    lines = "\n".join(
+        f"{r['client_order_id']} {r.get('leg')} {r.get('status')} sig={r.get('signal_id')}"
+        for r in rows
+    )
+    return HTMLResponse(f"<pre>{lines or 'none'}</pre>")
+
+
 @router.get("/system/signals", response_class=HTMLResponse, response_model=None)
 def system_signals_inbox(request: Request) -> Any:
     denied = _need_auth(request)

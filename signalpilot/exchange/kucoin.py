@@ -30,7 +30,7 @@ from signalpilot.exchange.adapter import (
     PrecisionResult,
     SandboxUnsupportedError,
 )
-from signalpilot.exchange.kucoin_capabilities import KuCoinRuntimeCaps
+from signalpilot.exchange.kucoin_capabilities import KuCoinAccountMode, KuCoinRuntimeCaps
 from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
 from signalpilot.risk.sizing import floor_to_step
 
@@ -466,12 +466,81 @@ class KuCoinAdapter:
             "average": data.get("price") or data.get("dealPrice"),
         }
 
+    def detect_account_mode(self) -> KuCoinAccountMode:
+        """Classify classic vs UTA from account summary; never fakes UTA."""
+        from signalpilot.exchange.kucoin_capabilities import KuCoinAccountMode
+
+        try:
+            if self.market_type == "usdt_swap":
+                data = self._request("GET", "/api/v1/account-overview") or {}
+                if data.get("accountType") == "UTA" or data.get("unified") is True:
+                    self.caps = KuCoinRuntimeCaps(
+                        account_mode=KuCoinAccountMode.uta,
+                        margin_mode=self.caps.margin_mode,
+                        position_mode=self.caps.position_mode,
+                        contract_multiplier=self.caps.contract_multiplier,
+                        private_ws=self.caps.private_ws,
+                    )
+                    return KuCoinAccountMode.uta
+            else:
+                data = self._request("GET", "/api/v1/accounts", params={"type": "trade"}) or []
+                if isinstance(data, list) and data and data[0].get("accountType") == "UTA":
+                    self.caps = KuCoinRuntimeCaps(
+                        account_mode=KuCoinAccountMode.uta,
+                        margin_mode=self.caps.margin_mode,
+                    )
+                    return KuCoinAccountMode.uta
+        except ExchangeError:
+            pass
+        self.caps = KuCoinRuntimeCaps(account_mode=KuCoinAccountMode.classic)
+        return KuCoinAccountMode.classic
+
+    def set_position_mode(self, *, hedge: bool) -> None:
+        from signalpilot.exchange.kucoin_capabilities import KuCoinPositionMode
+
+        if self.market_type != "usdt_swap":
+            raise CapabilityError(f"{UNSUPPORTED}:hedge_mode_on_spot")
+        if hedge:
+            try:
+                self._request(
+                    "POST",
+                    "/api/v2/position/switchPositionMode",
+                    body={"symbol": "XBTUSDTM", "mode": "1"},
+                )
+            except ExchangeError as exc:
+                raise CapabilityError(f"{UNSUPPORTED}:hedge_mode") from exc
+        mode = KuCoinPositionMode.hedge if hedge else KuCoinPositionMode.one_way
+        self.caps = KuCoinRuntimeCaps(
+            account_mode=self.caps.account_mode,
+            position_mode=mode,
+            margin_mode=self.caps.margin_mode,
+            contract_multiplier=self.caps.contract_multiplier,
+            private_ws=self.caps.private_ws,
+            reduce_only=self.caps.reduce_only,
+        )
+
+    def contract_multiplier(self, symbol: str) -> float:
+        markets = self.load_markets()
+        info = markets.get(symbol)
+        if info is None:
+            return 1.0
+        if self.market_type == "usdt_swap":
+            data = self._request("GET", "/api/v1/contracts/" + kucoin_symbol(symbol, futures=True), private=False)
+            if isinstance(data, dict) and data.get("multiplier") is not None:
+                return float(data["multiplier"])
+        return 1.0
+
     def reconcile(self) -> dict[str, Any]:
-        """Best-effort open orders + positions snapshot."""
-        return {
+        """REST reconcile snapshot (WS is additive)."""
+        resolved = {
             "open_orders": len(self.fetch_open_orders()),
-            "positions": 1 if self.fetch_position("BTC/USDT") else 0,
+            "account_mode": self.detect_account_mode().value,
         }
+        try:
+            resolved["balance_usdt"] = self.fetch_balance_quote("USDT")
+        except ExchangeError:
+            resolved["balance_usdt"] = None
+        return resolved
 
 
 def unsupported_native_feature(name: str) -> str:

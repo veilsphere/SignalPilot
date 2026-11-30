@@ -69,6 +69,28 @@ class EmergencyEngine:
         storage.append_risk_audit(self.conn, action="emergency_trigger", detail=reason)
         return True
 
+    def trigger_and_apply(
+        self,
+        level: EmergencyLevel,
+        adapter: Any,
+        *,
+        reason: str,
+        detail: str | None = None,
+        trigger_key: str | None = None,
+        l3_reduce_pct: float = 100.0,
+        market_type: str = "spot",
+    ) -> dict[str, Any]:
+        """Idempotent trigger plus immediate L2/L3 exchange actions when level rises."""
+        upgraded = self.trigger(
+            level, reason=reason, detail=detail, trigger_key=trigger_key
+        )
+        actions: dict[str, Any] = {}
+        if upgraded and level >= EmergencyLevel.level_2:
+            actions = self.apply_actions(
+                adapter, l3_reduce_pct=l3_reduce_pct, market_type=market_type
+            )
+        return {"upgraded": upgraded, "actions": actions}
+
     def apply_actions(
         self,
         adapter: Any,

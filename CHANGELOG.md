@@ -2,6 +2,13 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Deepening pass (2026-11-30)
+
+- vNext REDUCE/MOVE_STOP in `ExecutionManager` + tests.
+- Entry zone vs live ticker gate; UNKNOWN reconcile on startup; portfolio exposure API.
+- KuCoin account mode, hedge UNSUPPORTED, bullet-private helper; L3 policy doc.
+- 13 additional §19 scenario tests; pytest **270** passed.
+
 ### Gap closure (2026-11-30)
 
 - Emergency L2/L3 actions (`emergency/actions.py`), idempotent `emergency_triggers`.
@@ -24,7 +31,7 @@
 - Telegram notifier (allowlist, confirm tokens), GUI `/system/*` pages, AI advisor (read-only).
 - `docs/PRODUCTION_READINESS.md`. Pytest 243 passed.
 
-### Phase 0 (2025-11-30)
+### Phase 0 (2026-11-30)
 
 - Added architecture and audit documentation: `ARCHITECTURE.md`, `AUDIT_REPORT.md`, `FEATURE_MATRIX.md`, `IMPLEMENTATION_PLAN.md`, `RISK_POLICY.md`, `SECURITY.md`, `TEST_REPORT.md`, `RUNBOOK.md`.
 - Recorded pytest baseline: 227 passed, 0 failed.

@@ -2,12 +2,38 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
 from typing import Any, Callable
 
+import httpx
+
 logger = logging.getLogger(__name__)
+
+
+def fetch_private_bullet(
+    client: httpx.Client,
+    *,
+    base_url: str,
+    api_key: str,
+    api_sign_headers: dict[str, str],
+) -> dict[str, Any]:
+    """POST /api/v1/bullet-private → {instanceServers, token}."""
+    resp = client.post(
+        f"{base_url.rstrip('/')}/api/v1/bullet-private",
+        headers=api_sign_headers,
+        content="",
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    if payload.get("code") != "200000":
+        raise RuntimeError(f"bullet-private failed: {payload.get('msg')}")
+    data = payload.get("data") or {}
+    if not data.get("token"):
+        raise RuntimeError("bullet-private missing token")
+    return data
 
 
 class KuCoinPrivateWs:

@@ -22,3 +22,7 @@
 ## Future (optional)
 
 - Field-level encryption for any future credential table would use a single `SIGNALPILOT_DB_ENCRYPTION_KEY` (32-byte base64) and AES-GCM — **not implemented** until a stored-secret schema is required.
+
+## Safe local improvement (implemented)
+
+- Credentials are not written to SQLite; only env/keyring paths. Feedback outbox strips secret-shaped keys before enqueue (`feedback/mtb.py`). No KMS added.

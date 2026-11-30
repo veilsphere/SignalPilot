@@ -253,6 +253,11 @@ def start(
             adapter.sync_time()
 
         report = reconcile_on_startup(conn, adapter, cfg)
+        from signalpilot.execution.reconcile_unknown import reconcile_unknown_orders
+
+        resolved = reconcile_unknown_orders(conn, adapter)
+        if resolved:
+            typer.echo(f"reconcile: resolved {len(resolved)} UNKNOWN order(s)")
         if report.alerts:
             for alert in report.alerts:
                 typer.echo(f"reconcile: {alert}")

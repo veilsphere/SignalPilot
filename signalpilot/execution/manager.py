@@ -11,9 +11,11 @@ from decimal import Decimal
 from signalpilot.config import AppConfig, ProcessState
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.execution.adapter_lock import adapter_order_lock
-from signalpilot.execution.guardian import audit_protection
+from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
+from signalpilot.execution.guardian import reconcile_fill_vs_protection
 from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
-from signalpilot.execution.states import OrderState
+from signalpilot.execution.states import OrderState, PositionState
+from signalpilot.execution.transition import transition_position
 from signalpilot.execution.transition import transition_order
 from signalpilot.execution.unknown_guard import blocks_new_entry
 from signalpilot.feedback.mtb import record_event
@@ -140,6 +142,8 @@ class ExecutionManager:
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
+        if not self._entry_price_allowed(signal, symbol):
+            return {"ok": False, "reason": "price_outside_entry_zone"}
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
@@ -331,6 +335,108 @@ class ExecutionManager:
             return {"ok": True, "breakeven": True}
         return {"ok": True, "breakeven": False}
 
+    def handle_reduce(
+        self,
+        signal: NormalizedSignal,
+        *,
+        reduce_pct: float = 50.0,
+    ) -> dict[str, Any]:
+        """Partial close (REDUCE vNext); does not cancel protective legs first."""
+        if self.state != ProcessState.running:
+            return {"ok": False, "reason": f"process_{self.state.value}"}
+        symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
+        if not symbol:
+            return {"ok": False, "reason": "no_local_symbol"}
+        pos = storage.get_position(self.conn, signal.id)
+        if not pos:
+            return {"ok": False, "reason": "no_position"}
+        qty = float(pos["qty"] or 0.0)
+        if qty <= 0:
+            return {"ok": False, "reason": "zero_qty"}
+        reduce_qty = qty * max(0.0, min(100.0, reduce_pct)) / 100.0
+        side = pos.get("side") or signal.side
+        if side not in ("long", "short"):
+            return {"ok": False, "reason": "unknown_side"}
+        close_side: OrderSide = "sell" if side == "long" else "buy"
+        cid = make_client_order_id(signal.id, "reduce", 0)
+        with adapter_order_lock():
+            try:
+                self.adapter.create_order(
+                    symbol,
+                    close_side,
+                    "market",
+                    reduce_qty,
+                    client_order_id=cid,
+                    reduce_only=self.config.exchange.market_type == "usdt_swap",
+                )
+            except Exception as exc:
+                return {"ok": False, "reason": str(exc)}
+        new_qty = max(0.0, qty - reduce_qty)
+        self.sizer.partial_close(signal.id, reduce_pct / 100.0)
+        storage.upsert_position(
+            self.conn,
+            signal_id=signal.id,
+            symbol=symbol,
+            side=side if isinstance(side, str) else None,
+            qty=new_qty,
+            entry_price=pos.get("entry_price"),
+            status="open" if new_qty > 0 else "closed",
+            has_stop=bool(pos.get("has_stop")),
+        )
+        reconcile_fill_vs_protection(self.conn, signal_id=signal.id, position_qty=new_qty)
+        transition_position(
+            self.conn,
+            signal_id=signal.id,
+            from_state=pos.get("status"),
+            to_state=PositionState.partially_closed if new_qty > 0 else PositionState.closed,
+            detail=f"reduce_{reduce_pct}",
+        )
+        if new_qty <= 0:
+            self.on_closed(signal.id)
+        return {"ok": True, "reduced_qty": reduce_qty, "remaining_qty": new_qty}
+
+    def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
+        """Cancel/replace SL at ``signal.sl`` when position exists."""
+        if signal.sl is None:
+            return {"ok": False, "reason": "no_sl_price"}
+        symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
+        if not symbol:
+            return {"ok": False, "reason": "no_symbol"}
+        pos = storage.get_position(self.conn, signal.id)
+        if not pos or float(pos.get("qty") or 0) <= 0:
+            return {"ok": False, "reason": "no_position"}
+        qty = float(pos["qty"])
+        side = pos.get("side") or signal.side
+        for order in storage.list_open_orders(self.conn):
+            if order.get("signal_id") == signal.id and str(order.get("leg") or "").lower() == "sl":
+                try:
+                    self.adapter.cancel_order(
+                        str(order.get("exchange_order_id") or ""),
+                        symbol,
+                        client_order_id=order.get("client_order_id"),
+                    )
+                except Exception as exc:
+                    logger.warning("move_stop cancel old SL %s: %s", order.get("client_order_id"), exc)
+        ok = repair_stop_if_missing(
+            self.conn,
+            self.adapter,
+            signal_id=signal.id,
+            symbol=symbol,
+            side=str(side),
+            qty=qty,
+            stop_price=float(signal.sl),
+        )
+        if not ok:
+            self.emergency.trigger(
+                EmergencyLevel.level_1,
+                reason="move_stop_failed",
+                detail=signal.id,
+                trigger_key=f"move_stop_failed:{signal.id}",
+            )
+            return {"ok": False, "reason": "sl_placement_failed"}
+        storage.append_risk_audit(self.conn, action="move_stop", detail=signal.id)
+        return {"ok": True, "stop": float(signal.sl)}
+
     def handle_site_close(
         self, signal: NormalizedSignal, *, inferred: bool = False
     ) -> dict[str, Any]:
@@ -468,6 +574,25 @@ class ExecutionManager:
                 out.setdefault("tp_errors", []).append(str(exc))
         _ = entry_avg
         return out
+
+    def _entry_price_allowed(self, signal: NormalizedSignal, symbol: str) -> bool:
+        zone = signal.entry_zone
+        if zone is None:
+            return True
+        try:
+            last = float(self.adapter.fetch_ticker(symbol).get("last") or 0.0)
+        except Exception:
+            return True
+        if last <= 0:
+            return True
+        low, high = float(zone.low), float(zone.high)
+        if low > high:
+            low, high = high, low
+        if signal.side == "long":
+            return low <= last <= high
+        if signal.side == "short":
+            return low <= last <= high
+        return True
 
     def _entry_ref(self, signal: NormalizedSignal) -> float | None:
         if signal.entry is not None:

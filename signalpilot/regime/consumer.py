@@ -69,4 +69,18 @@ class MarketRegimeConsumer:
 
     def allows_new_entries(self) -> bool:
         state = self.effective_state()
+        if self._cached.source == "stablecoin_depeg":
+            return False
         return state in (RegimeState.normal, RegimeState.caution)
+
+    def ingest_depeg_alert(self, payload: dict[str, Any]) -> bool:
+        """Record depeg alert without auto-liquidating (master prompt: unverified alert)."""
+        self.ingest(
+            {
+                "state": "HIGH_RISK",
+                "source": "stablecoin_depeg",
+                "expires_at": payload.get("expires_at"),
+                "confidence": payload.get("confidence"),
+            }
+        )
+        return not self.allows_new_entries()

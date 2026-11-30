@@ -33,6 +33,24 @@ Command: .venv/bin/pytest -q --tb=no
 Passed: 257 | Failed: 0 | Skipped: 0
 Gate: PASS
 ```
+
+## Deepening pass — 2026-11-30 (post-9fb6e62)
+
+```
+Command: .venv/bin/pytest -q --tb=no
+Passed: 270 | Failed: 0 | Skipped: 0
+Gate: PASS
+```
+
+### §19 scenarios now named in tests
+
+`test_mandatory_scenarios.py`: 01, 02, 03, 04, 05, 06, 07, 15, 21, 23, 24, 30, 31, 32, 33, 34, 35, 36, `test_reconcile_unknown_resolves`, emergency idempotent, vnext pause, webhook replay.
+
+`test_vnext_actions.py`: REDUCE, MOVE_STOP.
+
+`test_kucoin_deep.py`: account classic, hedge UNSUPPORTED, bullet-private.
+
+Still missing (explicit): 08–20 exchange fault matrix, 22 MTB outage automation, 25–29 venue edges, 37 funding errors, 38 market halt.
 ```
 
 New tests: `tests/test_upgrade_phases.py` (queue, KuCoin sign/HTTP, emergency, regime, shadow, backtest, reconcile gate, feedback, webhook replay).

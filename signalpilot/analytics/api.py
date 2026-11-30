@@ -30,6 +30,30 @@ def _metrics(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
+@router.get("/exposure")
+def analytics_exposure(db_path: str, venue: str = "paper") -> dict[str, Any]:
+    from pathlib import Path
+
+    from signalpilot.risk.portfolio import aggregate_exposure
+    from signalpilot.storage import db as storage
+
+    path = Path(db_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="db_not_found")
+    conn = storage.connect(path)
+    storage.init_schema(conn)
+    try:
+        exp = aggregate_exposure(conn, venue=venue)
+        return {
+            "venue": exp.venue,
+            "open_positions": exp.open_positions,
+            "total_notional_usdt": exp.total_notional_usdt,
+            "unprotected": exp.unprotected,
+        }
+    finally:
+        conn.close()
+
+
 @router.get("/summary")
 def analytics_summary(db_path: str) -> dict[str, Any]:
     from pathlib import Path

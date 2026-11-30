@@ -93,25 +93,36 @@ def dispatch_vnext(
     if action == SignalAction.emergency:
         from signalpilot.emergency.engine import EmergencyLevel
 
-        manager.emergency.trigger(
+        fired = manager.emergency.trigger(
             EmergencyLevel.level_2,
             reason="signal_emergency",
             detail=json.dumps(raw)[:200],
             trigger_key=f"signal_emergency:{signal.id}",
         )
-        return {"ok": True, "action": action.value}
+        if fired:
+            manager.emergency.apply_actions(
+                manager.adapter,
+                l3_reduce_pct=manager.config.emergency.l3_reduce_pct,
+                market_type=manager.config.exchange.market_type,
+            )
+        return {"ok": True, "action": action.value, "applied": fired}
 
     if action == SignalAction.cancel:
         transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled)
         return manager.handle_site_close(signal, inferred=False)
 
-    if action in (SignalAction.close, SignalAction.reduce):
+    if action == SignalAction.close:
         transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled)
         return manager.handle_site_close(signal, inferred=False)
 
+    if action == SignalAction.reduce:
+        pct = float(raw.get("reduce_pct") or raw.get("allocation_pct") or 50.0)
+        transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.approved)
+        return manager.handle_reduce(signal, reduce_pct=pct)
+
     if action == SignalAction.move_stop:
-        storage.append_risk_audit(conn, action="move_stop", detail=signal.id)
-        return {"ok": True, "action": action.value, "note": "stop_move_via_protective_repair"}
+        transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.approved)
+        return manager.handle_move_stop(signal)
 
     if action in (SignalAction.open, SignalAction.update, SignalAction.ingest):
         transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.queued)
