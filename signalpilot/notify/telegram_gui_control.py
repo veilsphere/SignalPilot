@@ -100,3 +100,25 @@ class GuiTelegramControl:
 
     def resume(self) -> bool:
         return self.resume_entries()
+
+    def close_signal(self, signal_id: str, *, actor: str, source: str) -> dict[str, object]:
+        from signalpilot.envfile import load_env_file
+        from signalpilot.execution.operator_close import close_open_signal
+        from signalpilot.gui.configio import load_app_config
+
+        cfg = load_app_config(self._config_path if self._config_path.is_file() else None)
+        load_env_file(self._root / ".env")
+        assert cfg.db_path is not None
+        conn = storage.connect(cfg.db_path)
+        try:
+            storage.init_schema(conn)
+            return close_open_signal(
+                cfg=cfg,
+                conn=conn,
+                signal_id=signal_id,
+                actor=actor,
+                source=source,
+            )
+        finally:
+            conn.close()
+

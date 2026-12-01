@@ -85,7 +85,7 @@ def _kind_from_envelope(data: dict[str, Any]) -> SignalEventKind:
         return "SignalTargetHit"
     if "cancel" in et:
         return "SignalCancelled"
-    if "close" in et:
+    if "close" in et or "manually_closed" in et or "manual_close" in et:
         return "SignalClosed"
     if "update" in et:
         return "SignalUpdated"

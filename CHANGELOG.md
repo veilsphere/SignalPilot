@@ -2,10 +2,25 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Operator symbol denylist in the dashboard (2026-12-01)
+
+- The dashboard can add or remove one or more banned symbols (Filters page, and the simple account home after setup). The worker skips new entry signals for those symbols with skip reason `symbol_denied`. Matching is venue-safe: `BTC/USDT`, `btcusdt`, and `BTC/USDT:USDT` are the same symbol.
+- This operator block still applies when follow-API mode is on. Already-open positions on a newly banned symbol are not closed automatically.
+- The list is stored in gitignored `configs/local.yaml` (`signals.symbol_deny`); the packaged default is an empty list. Add/remove is login+CSRF protected and written to the operator audit log.
+- Tests: `tests/test_symbol_denylist.py`, `tests/test_gui_symbol_deny.py`.
+
+
+### Follow-the-API execution mode and manual close (2026-12-01)
+
+- New opt-in `signals.follow_api` (default **off** in packaged configs). When on, the MyTraderBot API is the source of truth for active/live signals: local extra entry filters are bypassed (regime, reconcile hold, portfolio/symbol caps, signal age, automatic entry pauses). Paper or inactive API labels are still respected. Operator kill and operator-initiated emergency still apply. PAPER, SHADOW, and BACKTEST still cannot place real live orders.
+- If the API reports a signal closed, cancelled, or manually closed, the matching exchange position is flattened and outstanding entry/SL/TP/reduce orders are cancelled on the existing poll and HMAC webhook paths.
+- Operators can close an open position from the dashboard (confirm + CSRF) and from the Telegram allowlist (`/close` or a Close button on `/positions`, 30-second confirm). Failures are reported honestly; no fills or PnL are invented. Actions are written to the operator audit log.
+- Tests: `tests/test_follow_api.py`, `tests/test_operator_manual_close.py`.
+
+
 ### Web GUI mobile drawer open + static cache bust (2026-12-01)
 
 - Cache-busted `/static/` URLs (`?v=` content hash) on dashboard and login pages so phones do not keep stale `app.js` after deploy. Mobile drawer uses logical `inset-inline-start` (RTL-safe), drops `overflow-x: clip` on `.shell`, and opens on every hamburger tap even when `matchMedia` disagrees; init runs when the document is already interactive.
-
 
 ### Web GUI mobile header and navigation drawer (2026-12-01)
 

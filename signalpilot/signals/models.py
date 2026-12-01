@@ -203,9 +203,27 @@ _STATUS_CLOSED = frozenset(
         "برد",  # win
         "باخت",  # loss
         "بسته",
+        "manual",
+        "manually_closed",
+        "manual_close",
+        "manually closed",
+        "closed_manual",
+        "بسته دستی",
+        "بسته شدن دستی",
     }
 )
-_STATUS_CANCELLED = frozenset({"cancelled", "canceled", "لغو", "کنسل"})
+_STATUS_CANCELLED = frozenset(
+    {
+        "cancelled",
+        "canceled",
+        "لغو",
+        "کنسل",
+        "manual_cancel",
+        "manually_cancelled",
+        "manually_canceled",
+        "cancelled_manual",
+    }
+)
 _STATUS_EXPIRED = frozenset({"expired", "منقضی", "منقضي"})
 
 _LIFECYCLE_CLOSED = frozenset(
@@ -274,6 +292,10 @@ def _status_from_label(value: Any) -> SignalStatus | None:
         return "cancelled"
     if text in _STATUS_EXPIRED or text_l in _STATUS_EXPIRED:
         return "expired"
+    if "manual" in text_l and ("cancel" in text_l or "لغو" in text or "کنسل" in text):
+        return "cancelled"
+    if "manual" in text_l and ("close" in text_l or "closed" in text_l or "بسته" in text):
+        return "closed"
     if text_l == "unknown":
         return "unknown"
     return None

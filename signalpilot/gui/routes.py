@@ -16,6 +16,7 @@ from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.envfile import load_env_file, read_env_map
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
 from signalpilot.exchange.factory import create_adapter
+from signalpilot.execution.operator_close import close_open_signal
 from signalpilot.gui.auth import (
     GUI_USERNAME,
     LIVE_CONFIRM_PHRASE,
@@ -147,6 +148,9 @@ _ERROR_KEYS = {
     "telegram_test": "telegram_error_test",
     "telegram_settings": "telegram_error_settings",
     "start_failed": "error_start_failed",
+    "close_failed": "error_close_failed",
+    "close_missing": "error_close_missing",
+    "close_no_signal": "error_close_no_signal",
 }
 
 _FLASH_KEYS = {
@@ -157,6 +161,7 @@ _FLASH_KEYS = {
     "killed": "killed",
     "telegram_saved": "telegram_flash_saved",
     "telegram_test": "telegram_flash_test_sent",
+    "closed": "flash_position_closed",
 }
 
 logger = logging.getLogger(__name__)
@@ -228,13 +233,23 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
         "flash": flash_raw,
         "flash_text": t(_FLASH_KEYS[flash_raw], lang) if flash_raw in _FLASH_KEYS else None,
         "error": error_raw,
-        "error_text": t(_ERROR_KEYS[error_raw], lang) if error_raw in _ERROR_KEYS else None,
+        "error_text": _format_error_text(error_raw, lang, request),
         "cfg": cfg,
         "ui_view": ui_view,
         "skip_reason_i18n_key": skip_reason_i18n_key,
         "symbol_icon_url": symbol_icon_url,
         **extra,
     }
+
+
+def _format_error_text(error_raw: str | None, lang: str, request: Request) -> str | None:
+    if not error_raw or error_raw not in _ERROR_KEYS:
+        return None
+    text = t(_ERROR_KEYS[error_raw], lang)
+    if "{reason}" in text:
+        reason = (request.query_params.get("reason") or "").strip()[:200]
+        text = text.format(reason=reason or "—")
+    return text
 
 
 def _need_auth(request: Request) -> RedirectResponse | None:
@@ -259,6 +274,7 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/system/updates/apply": "/system/updates",
     "/system/telegram/save": "/system/telegram",
     "/system/telegram/test": "/system/telegram",
+    "/system/positions/close": "/system/positions",
 }
 
 
@@ -922,6 +938,7 @@ def filters_save(
     symbol_deny: str = Form(""),
     side_long: str | None = Form(None),
     side_short: str | None = Form(None),
+    follow_api: str | None = Form(None),
 ) -> RedirectResponse:
     denied = _need_auth(request)
     if denied:
@@ -942,6 +959,7 @@ def filters_save(
         symbol_allow=parse_csv_list(symbol_allow),
         symbol_deny=parse_csv_list(symbol_deny),
         side_allow=sides,
+        follow_api=bool(follow_api),
     )
     failed = _save_config_or_redirect(cfg, config_path, error_target="/filters")
     if failed:
@@ -1289,6 +1307,65 @@ def system_regime(request: Request) -> Any:
 @router.get("/system/positions", response_class=HTMLResponse, response_model=None)
 def system_positions(request: Request) -> Any:
     return _system_template(request, "system/positions.html")
+
+
+def _safe_close_redirect(next_path: str, *, query: str) -> RedirectResponse:
+    allowed = {"/", "/system/positions"}
+    target = next_path if next_path in allowed else "/system/positions"
+    if query.startswith("?"):
+        dest = f"{target}{query}"
+    else:
+        dest = f"{target}?{query}"
+    return RedirectResponse(dest, status_code=303)
+
+
+@router.get("/system/positions/close")
+def system_positions_close_get(request: Request) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return redirect_post_only_form_get(request)
+
+
+@router.post("/system/positions/close")
+def system_positions_close(
+    request: Request,
+    csrf_token: str = Form(...),
+    signal_id: str = Form(""),
+    next: str = Form("/system/positions"),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    sid = (signal_id or "").strip()
+    nxt = (next or "/system/positions").strip() or "/system/positions"
+    if not sid:
+        return _safe_close_redirect(nxt, query="error=close_no_signal")
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    load_env_file(request.app.state.env_path)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        result = close_open_signal(
+            cfg=cfg,
+            conn=conn,
+            signal_id=sid,
+            actor="admin",
+            source="dashboard",
+        )
+    finally:
+        conn.close()
+    if result.get("ok"):
+        return _safe_close_redirect(nxt, query="flash=closed")
+    reason = str(result.get("reason") or "close_failed")
+    if reason in {"not_found", "already_closed", "missing_signal_id"}:
+        return _safe_close_redirect(nxt, query="error=close_missing")
+    from urllib.parse import quote
+
+    return _safe_close_redirect(nxt, query=f"error=close_failed&reason={quote(reason, safe='')}")
 
 
 @router.get("/system/performance", response_class=HTMLResponse, response_model=None)

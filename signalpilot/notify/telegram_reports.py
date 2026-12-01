@@ -351,13 +351,24 @@ def format_operator_health_html(ctx: dict[str, Any], lang: str) -> str:
 
 
 def format_operator_positions_html(ctx: dict[str, Any], lang: str) -> str:
-    n = int(ctx.get("open_positions", 0))
-    return "\n".join(
-        [
-            icon_line(ICON_POSITIONS, f"<b>{t('telegram_positions_title', lang)}</b>"),
-            t("telegram_positions_count", lang).format(n=n),
-        ]
-    )
+    positions = list(ctx.get("positions") or [])
+    n = int(ctx.get("open_positions", 0) or len(positions))
+    lines = [
+        icon_line(ICON_POSITIONS, f"<b>{t('telegram_positions_title', lang)}</b>"),
+        t("telegram_positions_count", lang).format(n=n),
+    ]
+    for pos in positions[:20]:
+        sid = _h(pos.get("signal_id") or "?")
+        symbol = _h(pos.get("symbol") or "—")
+        side = _h(pos.get("side") or "—")
+        qty = pos.get("qty")
+        qty_s = _h(qty) if qty is not None else "—"
+        lines.append(f"• <code>{sid}</code> {symbol} {side} qty={qty_s}")
+    if n > 20:
+        lines.append(t("telegram_positions_more", lang).format(n=n - 20))
+    if n == 0:
+        lines.append(t("telegram_close_empty", lang))
+    return "\n".join(lines)
 
 
 def format_welcome_html(ctx: dict[str, Any], lang: str, *, reporting_enabled: bool) -> str:

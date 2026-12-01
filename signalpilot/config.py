@@ -128,6 +128,12 @@ class SignalsFilterConfig(BaseModel):
     # Refuse to trade when side could not be resolved (and was not safely inferred).
     require_known_side: bool = True
     drop_paper_or_inactive: bool = True
+    # Opt-in: MTB API is the source of truth for active/live signals.
+    # When true, local extra entry filters are bypassed (regime, reconcile
+    # hold, portfolio/symbol caps, signal age, automatic entry pauses).
+    # Paper or inactive API labels are still respected. Operator kill and
+    # operator-initiated emergency still apply. Default remains off.
+    follow_api: bool = False
     max_age_seconds: int = Field(default=300, ge=0)
     infer_close_when_missing: bool = True
     poll_interval_seconds: int = Field(default=15, ge=5)

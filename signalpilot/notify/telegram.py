@@ -26,6 +26,7 @@ CALLBACK_CONFIRM_PREFIX = "sp:confirm:"
 CALLBACK_CANCEL = "sp:cancel"
 CALLBACK_PANEL_PREFIX = "sp:panel:"
 CALLBACK_LANG_PREFIX = "sp:lang:"
+CALLBACK_CLOSE_ASK_PREFIX = "sp:closeask:"
 CMD_WORKER_START = "/worker_start"
 
 SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop"})
@@ -42,6 +43,7 @@ PUBLIC_COMMANDS = frozenset(
         CMD_WORKER_START,
         "/stop",
         "/emergency",
+        "/close",
         "/confirm",
         "/report",
         "/digest",
@@ -73,6 +75,7 @@ _PANEL_ACTIONS = frozenset(
         "worker_start",
         "language",
         "home",
+        "close",
     }
 )
 
@@ -98,6 +101,7 @@ _CONFIRM_ICONS = {
     "telegram_confirm_start": "🟢",
     "telegram_confirm_stop": "⏹️",
     "telegram_emergency_confirm": "🚨",
+    "telegram_confirm_close": "📤",
 }
 
 
@@ -141,6 +145,7 @@ class TelegramNotifier:
         )
         self._dedup: dict[str, float] = {}
         self._pending_confirm: dict[int, dict[str, Any]] = {}
+        self._close_asks: dict[str, dict[str, Any]] = {}
         self._chat_lang: dict[int, str] = dict(chat_languages or {})
         self._rate: dict[int, list[float]] = {}
 
@@ -336,6 +341,9 @@ class TelegramNotifier:
             if action not in _PANEL_ACTIONS:
                 return CommandResponse("")
             return self._panel_action(action, chat_id)
+        if data.startswith(CALLBACK_CLOSE_ASK_PREFIX):
+            token = data[len(CALLBACK_CLOSE_ASK_PREFIX) :]
+            return self._begin_close_confirm(chat_id, ask_token=token)
         if not data.startswith(CALLBACK_CONFIRM_PREFIX):
             return CommandResponse("")
         token = data[len(CALLBACK_CONFIRM_PREFIX) :]
@@ -413,7 +421,12 @@ class TelegramNotifier:
         if cmd == "/status":
             return CommandResponse(format_operator_status_html(ctx, lang))
         if cmd == "/positions":
-            return CommandResponse(format_operator_positions_html(ctx, lang))
+            return self._positions_response(chat_id, ctx)
+        if cmd == "/close":
+            target = parts[1].strip() if len(parts) > 1 else ""
+            if target:
+                return self._begin_close_confirm(chat_id, signal_id=target)
+            return self._positions_response(chat_id, ctx, for_close=True)
         if cmd == "/health":
             return CommandResponse(format_operator_health_html(ctx, lang))
         return CommandResponse("ok")
@@ -504,6 +517,7 @@ class TelegramNotifier:
             "report": "/report",
             "digest": "/digest",
             "positions": "/positions",
+            "close": "/close",
             "health": "/health",
             "help": "/help",
             "pause": "/pause",
@@ -518,6 +532,8 @@ class TelegramNotifier:
         return self.handle_command(mapped, chat_id=chat_id)
 
     def _execute_confirmed(self, cmd: str, chat_id: int) -> CommandResponse:
+        if cmd.startswith("close:"):
+            return self._do_close(chat_id, cmd[6:])
         method = _PENDING_COMMAND_MAP.get(cmd)
         if method:
             return getattr(self, method)(chat_id)
@@ -597,3 +613,108 @@ class TelegramNotifier:
         from signalpilot.gui.i18n import t
 
         return t(key, self._lang(chat_id))
+
+    def _positions_response(
+        self, chat_id: int, ctx: dict[str, Any] | None = None, *, for_close: bool = False
+    ) -> CommandResponse:
+        snapshot = ctx if ctx is not None else self._ctx()
+        lang = self._lang(chat_id)
+        text = format_operator_positions_html(snapshot, lang)
+        if for_close:
+            text = text + "\n" + self._tr(chat_id, "telegram_close_pick")
+        return CommandResponse(text, reply_markup=self._positions_close_keyboard(snapshot, chat_id))
+
+    def _positions_close_keyboard(self, ctx: dict[str, Any], chat_id: int) -> dict[str, Any]:
+        from signalpilot.notify.telegram_reports import _h
+
+        rows: list[list[dict[str, str]]] = []
+        label = self._tr(chat_id, "telegram_btn_close")
+        now = time.monotonic()
+        # Drop expired ask tokens.
+        self._close_asks = {
+            tok: meta
+            for tok, meta in self._close_asks.items()
+            if float(meta.get("expires") or 0) > now
+        }
+        positions = list(ctx.get("positions") or [])
+        for pos in positions[:20]:
+            sid = str(pos.get("signal_id") or "").strip()
+            if not sid:
+                continue
+            token = hashlib.sha256(f"{chat_id}:{sid}:{now}".encode()).hexdigest()[:8]
+            self._close_asks[token] = {
+                "signal_id": sid,
+                "expires": now + 300.0,
+            }
+            symbol = str(pos.get("symbol") or sid)
+            side = str(pos.get("side") or "")
+            caption = f"📤 {label} {_h(symbol)}"
+            if side:
+                caption = f"{caption} {side}"
+            # Callback data must stay short; label is display-only.
+            rows.append(
+                [{"text": caption[:64], "callback_data": f"{CALLBACK_CLOSE_ASK_PREFIX}{token}"}]
+            )
+        rows.append(
+            [{"text": f"🏠 {self._tr(chat_id, 'telegram_panel_home')}", "callback_data": f"{CALLBACK_PANEL_PREFIX}home"}]
+        )
+        return {"inline_keyboard": rows}
+
+    def _begin_close_confirm(
+        self, chat_id: int, *, signal_id: str | None = None, ask_token: str | None = None
+    ) -> CommandResponse:
+        from signalpilot.notify.telegram_reports import _h
+
+        sid = (signal_id or "").strip()
+        if ask_token:
+            meta = self._close_asks.get(ask_token)
+            if not meta or time.monotonic() > float(meta.get("expires") or 0):
+                return CommandResponse(self._tr(chat_id, "telegram_confirm_invalid"))
+            sid = str(meta.get("signal_id") or "").strip()
+        if not sid:
+            return CommandResponse(self._tr(chat_id, "telegram_close_missing"))
+        ctx = self._ctx()
+        match = None
+        for pos in ctx.get("positions") or []:
+            if str(pos.get("signal_id") or "") == sid:
+                match = pos
+                break
+        if match is None:
+            return CommandResponse(self._tr(chat_id, "telegram_close_missing"))
+        tok = self.issue_confirm_token(chat_id, f"close:{sid}")
+        symbol = _h(match.get("symbol") or sid)
+        side = _h(match.get("side") or "—")
+        msg = self._tr(chat_id, "telegram_confirm_close").format(
+            symbol=symbol,
+            side=side,
+            signal_id=_h(sid),
+            seconds=int(CONFIRM_TTL_SEC),
+            token=tok,
+        )
+        if not msg.startswith("📤"):
+            msg = f"📤 {msg}"
+        return CommandResponse(msg, reply_markup=self._confirm_keyboard(tok, chat_id))
+
+    def _do_close(self, chat_id: int, signal_id: str) -> CommandResponse:
+        from signalpilot.notify.telegram_reports import _h
+
+        sid = (signal_id or "").strip()
+        if not sid:
+            return CommandResponse(self._tr(chat_id, "telegram_close_missing"))
+        ctl = self.execution_control
+        if ctl is None or not hasattr(ctl, "close_signal"):
+            return CommandResponse(self._tr(chat_id, "telegram_close_unavailable"))
+        result = ctl.close_signal(sid, actor=f"chat:{int(chat_id)}", source="telegram")
+        if result.get("ok"):
+            text = self._tr(chat_id, "telegram_close_ok").format(signal_id=_h(sid))
+            if not text.startswith("📤"):
+                text = f"📤 {text}"
+            return CommandResponse(text, reply_markup=self._admin_panel_keyboard(chat_id))
+        reason = _h(result.get("reason") or "close_failed")
+        if str(result.get("reason") or "") in {"not_found", "already_closed", "missing_signal_id"}:
+            return CommandResponse(self._tr(chat_id, "telegram_close_missing"))
+        text = self._tr(chat_id, "telegram_close_failed").format(
+            signal_id=_h(sid), reason=reason
+        )
+        return CommandResponse(text, reply_markup=self._admin_panel_keyboard(chat_id))
+

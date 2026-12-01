@@ -58,3 +58,16 @@ class ManagerExecutionControl:
                 auto_apply_l3=False,
             )
         return fired
+
+    def close_signal(self, signal_id: str, *, actor: str, source: str) -> dict[str, object]:
+        from signalpilot.execution.operator_close import close_open_signal
+
+        return close_open_signal(
+            cfg=self._manager.config,
+            conn=self._manager.conn,
+            signal_id=signal_id,
+            actor=actor,
+            source=source,
+            manager=self._manager,
+        )
+

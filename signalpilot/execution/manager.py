@@ -12,6 +12,11 @@ from signalpilot.config import AppConfig, ProcessState
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.execution.adapter_lock import adapter_order_lock
 from signalpilot.execution.entry_reasons import is_transient_entry_reason
+from signalpilot.execution.follow_api import (
+    follow_api_enabled,
+    is_binding_emergency_reason,
+    is_operator_kill_reason,
+)
 from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
 from signalpilot.execution.guardian import reconcile_fill_vs_protection
 from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
@@ -187,16 +192,21 @@ class ExecutionManager:
             skip_reason=reason_text,
         )
 
+    def _follow_api(self) -> bool:
+        return follow_api_enabled(self.config)
+
     def _execute_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         if self.state != ProcessState.running:
             return {"ok": False, "reason": f"process_{self.state.value}"}
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
             return {"ok": False, "reason": "not_running"}
-        if not self.reconciled:
+        follow = self._follow_api()
+        if not self.reconciled and not follow:
             return {"ok": False, "reason": "awaiting_reconcile"}
         if not self.emergency.allows_new_entries():
-            return {"ok": False, "reason": "emergency_block"}
-        if not self.regime.allows_new_entries():
+            if not follow or is_binding_emergency_reason(self.emergency.reason):
+                return {"ok": False, "reason": "emergency_block"}
+        if not follow and not self.regime.allows_new_entries():
             return {"ok": False, "reason": "regime_block"}
 
         blocked, unk_reason = blocks_new_entry(self.conn, signal_id=signal.id)
@@ -210,9 +220,24 @@ class ExecutionManager:
             equity=equity_pre,
         )
         if not ok:
-            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
-            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
-            return {"ok": False, "reason": reason}
+            # Follow-API bypasses portfolio caps and automatic kills; operator kill still binds.
+            if not (
+                follow
+                and reason
+                and (
+                    str(reason).startswith("killed:")
+                    and not is_operator_kill_reason(self.risk_guard.state.reason)
+                    or str(reason)
+                    in {
+                        "max_concurrent_positions",
+                        "max_portfolio_risk_pct",
+                        "max_total_notional_usdt",
+                    }
+                )
+            ):
+                logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+                record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
+                return {"ok": False, "reason": reason}
 
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
@@ -229,7 +254,7 @@ class ExecutionManager:
 
         # Symbol concurrency.
         same = sum(1 for s in self._symbol_by_signal.values() if s == symbol)
-        if same >= self.config.risk.max_positions_per_symbol:
+        if same >= self.config.risk.max_positions_per_symbol and not follow:
             return {"ok": False, "reason": "max_positions_per_symbol"}
 
         equity = float(self.adapter.fetch_balance_quote("USDT"))
@@ -265,10 +290,23 @@ class ExecutionManager:
             already_reserved=True,
         )
         if not ok:
-            self.sizer.close(signal.id)
-            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
-            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
-            return {"ok": False, "reason": reason}
+            bypass_cap = follow and reason and (
+                (
+                    str(reason).startswith("killed:")
+                    and not is_operator_kill_reason(self.risk_guard.state.reason)
+                )
+                or str(reason)
+                in {
+                    "max_concurrent_positions",
+                    "max_portfolio_risk_pct",
+                    "max_total_notional_usdt",
+                }
+            )
+            if not bypass_cap:
+                self.sizer.close(signal.id)
+                logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+                record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
+                return {"ok": False, "reason": reason}
 
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
@@ -586,9 +624,9 @@ class ExecutionManager:
         return captured
 
     def handle_site_close(
-        self, signal: NormalizedSignal, *, inferred: bool = False
+        self, signal: NormalizedSignal, *, inferred: bool = False, force: bool = False
     ) -> dict[str, Any]:
-        if not self.config.exits.honor_site_close:
+        if not force and not self.config.exits.honor_site_close and not self._follow_api():
             return {"ok": False, "reason": "honor_site_close_false"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
         if not symbol:

@@ -66,6 +66,13 @@ signals:
   require_at_least_one_tp: true
   require_known_side: true   # never trade unknown/ambiguous side
   drop_paper_or_inactive: true
+  # Opt-in. When true, execute every active/live MyTraderBot signal and
+  # immediately close/cancel on the exchange if the API reports the signal
+  # closed, cancelled, or manually closed. Local extra filters (regime,
+  # reconcile hold, portfolio/symbol caps, age, automatic entry pauses)
+  # are bypassed. Paper/inactive API labels are still respected. Operator
+  # kill and operator emergency still apply. Default is off.
+  follow_api: false
   max_age_seconds: 300
   infer_close_when_missing: true
   poll_interval_seconds: 15   # ≥ 5

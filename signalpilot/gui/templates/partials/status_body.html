@@ -42,6 +42,7 @@
           <th data-sort>{{ t("col_side") }}</th>
           <th data-sort data-type="num">{{ t("col_qty") }}</th>
           <th data-sort data-type="num">{{ t("col_entry") }}</th>
+          <th>{{ t("col_actions") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -52,6 +53,16 @@
           <td class="side-{{ p.side }}"><span class="sp-status-chip">{{ p.side }}</span></td>
           <td class="tabular-nums">{{ p.qty }}</td>
           <td class="tabular-nums">{{ p.entry_price }}</td>
+          <td>
+            <form method="post" action="/system/positions/close" class="stack-sm"
+                  onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
+                  data-confirm="{{ t('btn_close_position_confirm') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+              <input type="hidden" name="signal_id" value="{{ p.signal_id }}" />
+              <input type="hidden" name="next" value="/" />
+              <button class="btn danger" type="submit">{{ t("btn_close_position") }}</button>
+            </form>
+          </td>
         </tr>
       {% endfor %}
       </tbody>

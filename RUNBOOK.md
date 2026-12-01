@@ -138,3 +138,10 @@ Phase 0 readiness: **NOT production ready**. See `AUDIT_REPORT.md` and master pr
 
 - Configure via `logging_setup` / CLI.
 - Do not paste logs containing env vars into tickets.
+
+## Follow-the-API mode (opt-in)
+
+Set `signals.follow_api: true` in YAML, or enable **Follow the API** on the dashboard Filters page. Default is off. When on, active/live MyTraderBot signals are executed without local extra entry filters (regime, reconcile hold, portfolio/symbol caps, age, automatic entry pauses). Paper or inactive API labels are still skipped. The operator kill switch and an emergency you turn on still block new entries. A running trader must be restarted once to pick up a YAML change.
+
+API close, cancel, and manual-close events flatten the matching exchange position and cancel outstanding orders immediately on the poll/webhook path. Operators can also close one open position from the dashboard or Telegram (`/close`) after a confirm.
+

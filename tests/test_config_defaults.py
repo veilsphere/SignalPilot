@@ -34,6 +34,7 @@ def test_defaults_are_paper_safe() -> None:
     assert cfg.entry.type == "limit"
     assert cfg.sl.trailing.enabled is False
     assert cfg.time_stop_hours == 0.0
+    assert cfg.signals.follow_api is False
 
 
 def test_example_yaml_loads(tmp_path: Path) -> None:

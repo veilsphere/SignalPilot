@@ -30,6 +30,10 @@ Target modes not yet implemented: `BACKTEST`, `SHADOW`.
 - `cooldown_seconds_after_sl`
 - Kill switch persisted in `risk_state` (manual, daily_loss, max_drawdown)
 
+### Opt-in `signals.follow_api` (default off)
+
+When an operator enables `signals.follow_api`, local extra entry gates are bypassed so every API-active/live signal can be executed: regime blocks, `block_entries_until_reconciled`, portfolio/symbol caps, signal age, and automatic entry pauses. API paper/inactive labels still must not go to the live exchange. A **manual** kill switch and an emergency the operator turns on still apply. PAPER/SHADOW/BACKTEST still cannot place or cancel real live orders. API or operator close still flatten and cancel on the exchange.
+
 ## Sizing (`SizingConfig`)
 
 - Modes: `fixed_usdt`, `pct_equity`, `risk_pct`, `kelly_capped`

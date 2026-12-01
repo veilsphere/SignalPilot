@@ -20,6 +20,7 @@ def context_from_db(conn: sqlite3.Connection, *, mode: str, state: str) -> dict[
     risk = storage.load_risk_state(conn)
     emerg = storage.load_emergency(conn)
     regime = storage.load_market_regime(conn)
+    positions = storage.list_open_positions(conn)
     return {
         "mode": mode,
         "state": state,
@@ -27,7 +28,8 @@ def context_from_db(conn: sqlite3.Connection, *, mode: str, state: str) -> dict[
         "session_pnl": risk.session_realized_pnl,
         "emergency_level": emerg.level,
         "regime": regime.state,
-        "open_positions": len(storage.list_open_positions(conn)),
+        "open_positions": len(positions),
+        "positions": positions,
         "open_orders": len(storage.list_open_orders(conn)),
         "reconciled": True,
         "balance": "n/a",

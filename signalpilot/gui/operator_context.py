@@ -64,16 +64,26 @@ def entry_gate_status(
     worker reconciles in memory at startup, and a missing log must not flip the
     dashboard to 'disabled' while the process is already accepting entries.
     """
+    from signalpilot.execution.follow_api import (
+        follow_api_enabled,
+        is_binding_emergency_reason,
+        is_operator_kill_reason,
+    )
+
     emerg_engine = EmergencyEngine(conn)
     level = int(emerg_engine.level)
+    follow = follow_api_enabled(cfg)
     if killed:
-        return False, "killed"
+        reason = storage.load_risk_state(conn).reason
+        if not follow or is_operator_kill_reason(reason) or not reason:
+            return False, "killed"
     if not emerg_engine.allows_new_entries():
-        return False, f"emergency_l{level}"
+        if not follow or is_binding_emergency_reason(emerg_engine.reason):
+            return False, f"emergency_l{level}"
     if not bot.running:
         return False, "worker_stopped"
     regime = MarketRegimeConsumer(conn)
-    if not regime.allows_new_entries():
+    if not follow and not regime.allows_new_entries():
         return False, "regime_block"
     return True, "open"
 
@@ -106,7 +116,7 @@ def operator_glance(
     filter_block = _recent_filter_block(conn) if entry_open else None
 
     mode = cfg.mode.value
-    # "Armed" means the first-time LIVE arm file is present, not merely
+    # "Armed" means the first-time LIVE gate file is present, not merely
     # that config.mode is live. A live config without the arm file still
     # cannot start the systemd trader.
     armed = mode == Mode.live.value and not killed and is_live_armed(cfg.data_dir)
