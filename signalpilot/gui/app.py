@@ -14,7 +14,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
 from signalpilot.envfile import load_env_file
-from signalpilot.gui.auth import ensure_session_secret, require_auth_for_bind, session_https_only
+from signalpilot.gui.auth import ensure_session_secret, load_login_failures, require_auth_for_bind
+from signalpilot.gui.http_security import SecureSessionCookieMiddleware, SecurityHeadersMiddleware
 from signalpilot.gui.login_guard import LoginGuardMiddleware
 from signalpilot.gui.configio import default_config_path, load_app_config
 from signalpilot.gui.i18n import (
@@ -53,16 +54,19 @@ def create_app(
 
     auth_required = require_auth_for_bind(host)
     secret = ensure_session_secret(resolved_data)
+    load_login_failures(resolved_data)
 
     app = FastAPI(title="SignalPilot", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(LoginGuardMiddleware)
     app.add_middleware(
         SessionMiddleware,
         secret_key=secret,
         same_site="lax",
-        https_only=session_https_only(),
+        https_only=False,
         max_age=60 * 60 * 12,
     )
+    app.add_middleware(SecureSessionCookieMiddleware)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
     app.include_router(analytics_router)

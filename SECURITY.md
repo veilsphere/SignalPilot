@@ -25,7 +25,10 @@
 | Default paper | `Mode.paper` in config defaults |
 | Dashboard login wall | Always on: `LoginGuardMiddleware` allowlists `/healthz`, `/login`, `/static/*`, `/lang/*`, `/theme/*` only |
 | GUI password storage | scrypt hash in `data/gui_auth.json` (legacy `data/.gui_password` read-only); never in YAML |
-| Login rate limit | 5 failures / IP → ~60s lockout (in-memory) |
+| Login rate limit | 5 failures / IP → ~60s lockout (`data/.gui_login_rate.json`, mode 600) |
+| GUI security headers | CSP (self-hosted assets), `nosniff`, `DENY` framing, referrer / permissions policy |
+| Session cookie `Secure` | On HTTPS or trusted-proxy `X-Forwarded-Proto: https`; never on plain `http://127.0.0.1` |
+| Trusted proxy client IP | `SIGNALPILOT_GUI_TRUSTED_PROXIES` — only then honor `X-Forwarded-For` / `X-Real-IP` |
 
 ## Gaps vs master prompt
 
@@ -33,8 +36,8 @@
 - No RBAC roles (admin/operator/viewer).
 - No webhook rate limiting / IP allowlist in core (may exist at reverse proxy).
 - No credential rotation workflow.
-- TLS termination is operator responsibility (reverse proxy). Set `SIGNALPILOT_GUI_HTTPS=1` behind HTTPS.
-- Dashboard login alone does **not** make a `0.0.0.0` bind safe on the public internet.
+- TLS termination is operator responsibility (reverse proxy). Set `SIGNALPILOT_GUI_HTTPS=1` when the dashboard is only reachable via HTTPS (except direct loopback HTTP). List reverse-proxy IPs in `SIGNALPILOT_GUI_TRUSTED_PROXIES` so rate limits and `Secure` cookies respect `X-Forwarded-*` without trusting spoofed headers from arbitrary clients.
+- Dashboard login alone does **not** make a `0.0.0.0` bind safe on the public internet. Default GUI bind stays **127.0.0.1**; wider exposure requires firewall rules, TLS, and proxy hardening.
 - Telegram sensitive commands: partial implementation.
 - No dependency vulnerability gate in documented CI step (verify `.github/workflows` separately).
 

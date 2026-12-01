@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ dir }}" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{{ t("app_title") }}</title>
+  <link rel="icon" href="/static/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/static/favicon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body class="sp-login-guest">
+  <div class="login-standalone">
+    <header class="login-standalone-top" dir="ltr">
+      <img class="sp-login-top-mark" src="/static/brand/icon-256.png" width="40" height="40" alt="" aria-hidden="true" />
+      <img class="sp-login-top-wordmark" src="/static/brand/logo-wordmark.png" width="160" height="30" alt="SignalPilot" />
+      <div class="login-standalone-tools">
+        <label class="sp-tool-pill sp-lang-pill">
+          <span class="sr-only">{{ t("aria_lang") }}</span>
+          <select aria-label="{{ t('aria_lang') }}" onchange="window.location='/lang/'+this.value">
+            {% for loc in locales %}
+            <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <a class="sp-tool-pill sp-theme-pill" href="/theme/{% if theme == 'dark' %}light{% else %}dark{% endif %}"
+           aria-label="{{ t('aria_theme') }}" title="{{ t('theme_toggle') }}">
+          {% if theme == "dark" %}{{ t("theme_light") }}{% else %}{{ t("theme_dark") }}{% endif %}
+        </a>
+      </div>
+    </header>
+    <main id="main" class="login-standalone-main" tabindex="-1">
+      {% if flash_text %}<div class="toast toast-ok" data-autohide>{{ flash_text }}</div>{% endif %}
+      {% if error_text %}<div class="toast toast-err" data-autohide>{{ error_text }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    <footer class="login-standalone-footer">{{ t("disclaimer") }}</footer>
+  </div>
+</body>
+</html>

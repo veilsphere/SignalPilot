@@ -22,7 +22,9 @@ GUI_USERNAME = "admin"
 
 _MAX_FAILURES = 5
 _LOCKOUT_SECONDS = 60.0
+_RATE_LIMIT_FILE = ".gui_login_rate.json"
 _login_failures: dict[str, tuple[int, float]] = {}
+_login_rate_data_dir: Path | None = None
 
 
 def is_loopback_host(host: str) -> bool:
@@ -141,12 +143,55 @@ def verify_username(username: str) -> bool:
 
 
 def client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "").strip()
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    from signalpilot.gui.http_security import client_ip_from_request
+
+    return client_ip_from_request(request)
+
+
+def _rate_limit_path(data_dir: Path) -> Path:
+    return Path(data_dir) / _RATE_LIMIT_FILE
+
+
+def _persist_login_failures(data_dir: Path) -> None:
+    path = _rate_limit_path(data_dir)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        serializable = {
+            ip: {"failures": f, "locked_until": lu}
+            for ip, (f, lu) in _login_failures.items()
+        }
+        path.write_text(json.dumps(serializable, indent=2) + "\n", encoding="utf-8")
+        try:
+            path.chmod(0o600)
+        except (OSError, NotImplementedError):
+            pass
+    except OSError:
+        pass
+
+
+def load_login_failures(data_dir: Path) -> None:
+    """Load rate-limit state from disk (survives GUI restarts)."""
+    global _login_rate_data_dir
+    _login_rate_data_dir = Path(data_dir)
+    _login_failures.clear()
+    path = _rate_limit_path(data_dir)
+    if not path.is_file():
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return
+    if not isinstance(raw, dict):
+        return
+    now = time.time()
+    for ip, entry in raw.items():
+        if not isinstance(entry, dict):
+            continue
+        failures = int(entry.get("failures", 0))
+        locked_until = float(entry.get("locked_until", 0.0))
+        if locked_until and locked_until <= now:
+            continue
+        _login_failures[str(ip)] = (failures, locked_until)
 
 
 def is_login_locked(ip: str) -> bool:
@@ -156,15 +201,17 @@ def is_login_locked(ip: str) -> bool:
     _, locked_until = entry
     if locked_until <= 0:
         return False
-    now = time.monotonic()
+    now = time.time()
     if locked_until > now:
         return True
     _login_failures.pop(ip, None)
+    if _login_rate_data_dir is not None:
+        _persist_login_failures(_login_rate_data_dir)
     return False
 
 
 def record_login_failure(ip: str) -> None:
-    now = time.monotonic()
+    now = time.time()
     failures, locked_until = _login_failures.get(ip, (0, 0.0))
     if locked_until > now:
         return
@@ -173,10 +220,14 @@ def record_login_failure(ip: str) -> None:
         _login_failures[ip] = (failures, now + _LOCKOUT_SECONDS)
     else:
         _login_failures[ip] = (failures, 0.0)
+    if _login_rate_data_dir is not None:
+        _persist_login_failures(_login_rate_data_dir)
 
 
 def clear_login_failures(ip: str) -> None:
     _login_failures.pop(ip, None)
+    if _login_rate_data_dir is not None:
+        _persist_login_failures(_login_rate_data_dir)
 
 
 def require_auth_for_bind(host: str) -> bool:

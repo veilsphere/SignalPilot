@@ -11,11 +11,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.gui.app import create_app
+from starlette.requests import Request
+
 from signalpilot.gui.auth import (
     _login_failures,
     auth_store_path,
+    is_login_locked,
+    load_login_failures,
     record_login_failure,
     set_password,
+)
+from signalpilot.gui.http_security import (
+    build_security_headers,
+    client_ip_from_request,
+    session_cookie_secure,
 )
 from signalpilot.signals.webhook import verify_mtb_signature
 from tests.gui_login_helpers import (
@@ -158,3 +167,126 @@ def test_record_login_failure_helper() -> None:
     assert not _login_failures[ip][1]
     record_login_failure(ip)
     assert _login_failures[ip][1] > 0
+
+
+def _fake_request(
+    *,
+    client_host: str = "203.0.113.9",
+    scheme: str = "http",
+    headers: dict[str, str] | None = None,
+) -> Request:
+    hdrs = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": scheme,
+        "path": "/login",
+        "raw_path": b"/login",
+        "query_string": b"",
+        "headers": hdrs,
+        "client": (client_host, 50000),
+        "server": ("testserver", 80),
+    }
+    return Request(scope)
+
+
+def test_client_ip_ignores_spoofed_forwarded_by_default() -> None:
+    req = _fake_request(headers={"x-forwarded-for": "8.8.8.8"})
+    assert client_ip_from_request(req) == "203.0.113.9"
+
+
+def test_client_ip_honors_forwarded_from_trusted_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SIGNALPILOT_GUI_TRUSTED_PROXIES", "203.0.113.9")
+    req = _fake_request(headers={"x-forwarded-for": "198.51.100.22, 203.0.113.9"})
+    assert client_ip_from_request(req) == "198.51.100.22"
+
+
+def test_session_cookie_not_secure_on_loopback_http() -> None:
+    req = _fake_request(client_host="127.0.0.1", scheme="http")
+    assert not session_cookie_secure(req)
+
+
+def test_session_cookie_secure_on_https() -> None:
+    req = _fake_request(client_host="203.0.113.9", scheme="https")
+    assert session_cookie_secure(req)
+
+
+def test_session_cookie_secure_behind_trusted_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SIGNALPILOT_GUI_TRUSTED_PROXIES", "127.0.0.1")
+    req = _fake_request(
+        client_host="127.0.0.1",
+        scheme="http",
+        headers={"x-forwarded-proto": "https"},
+    )
+    assert session_cookie_secure(req)
+
+
+def test_login_page_without_sidebar_chrome(fresh_client: TestClient) -> None:
+    html = fresh_client.get("/login").text
+    assert "sp-side-nav" not in html
+    assert "side-nav" not in html
+    assert 'href="/system/health"' not in html
+
+
+def test_security_headers_on_public_route(fresh_client: TestClient) -> None:
+    r = fresh_client.get("/healthz")
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "DENY"
+    assert "default-src 'self'" in (r.headers.get("content-security-policy") or "")
+
+
+def test_build_security_headers_nonempty() -> None:
+    assert "Content-Security-Policy" in build_security_headers()
+
+
+def test_login_rate_limit_persists_across_reload(gui_root: Path) -> None:
+    _login_failures.clear()
+    data = gui_root / "data"
+    set_password(data, "persist-pass123")
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=data)
+    with TestClient(app) as client:
+        for _ in range(5):
+            page = client.get("/login")
+            token = csrf_from_html(page.text)
+            client.post(
+                "/login",
+                data={"csrf_token": token, "username": "admin", "password": "bad"},
+                follow_redirects=False,
+            )
+    assert is_login_locked("testclient")
+    _login_failures.clear()
+    load_login_failures(data)
+    assert is_login_locked("testclient")
+
+
+def test_loopback_login_sets_session_without_secure_flag(fresh_client: TestClient) -> None:
+    login = fresh_client.get("/login")
+    token = csrf_from_html(login.text)
+    r = fresh_client.post(
+        "/login",
+        data={
+            "csrf_token": token,
+            "username": "admin",
+            "new_password": "local-only-99",
+            "confirm_password": "local-only-99",
+        },
+        follow_redirects=False,
+    )
+    cookies = r.headers.get_list("set-cookie")
+    session = next((c for c in cookies if c.lower().startswith("session=")), "")
+    assert session
+    assert "secure" not in session.lower()
+
+
+def test_gui_bind_defaults_to_loopback() -> None:
+    import inspect
+
+    from signalpilot.gui.app import create_app, run_gui
+
+    assert inspect.signature(create_app).parameters["host"].default == "127.0.0.1"
+    assert inspect.signature(run_gui).parameters["host"].default == "127.0.0.1"
