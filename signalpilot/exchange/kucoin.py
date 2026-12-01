@@ -42,6 +42,23 @@ KUCOIN_FUTURES_URL = "https://api-futures.kucoin.com"
 
 UNSUPPORTED = "UNSUPPORTED"
 
+# KuCoin USDT-M BTC perpetual is listed as XBTUSDTM; unify display as BTC/USDT.
+_FUTURES_VENUE_BASE: dict[str, str] = {"BTC": "XBT"}
+_FUTURES_DISPLAY_BASE: dict[str, str] = {"XBT": "BTC"}
+
+_ORDER_FETCH_DELAYS_S = (0.0, 0.05, 0.1, 0.2)
+
+_FUTURES_CREATE_ORDER_PARAM_KEYS = frozenset({"marginMode"})
+
+
+def _margin_mode_api(value: Any) -> Literal["CROSS", "ISOLATED"]:
+    text = str(value).strip().upper()
+    if text == "CROSS":
+        return "CROSS"
+    if text == "ISOLATED":
+        return "ISOLATED"
+    raise ExchangeError(f"unsupported marginMode: {value!r}")
+
 
 def kucoin_symbol(symbol: str, *, futures: bool) -> str:
     text = symbol.strip().upper()
@@ -53,8 +70,39 @@ def kucoin_symbol(symbol: str, *, futures: bool) -> str:
             base_quote = f"{base_quote[:-4]}/USDT"
     if futures:
         base, quote = base_quote.split("/", 1)
-        return f"{base}{quote}M" if quote == "USDT" else f"{base}{quote}"
+        venue_base = _FUTURES_VENUE_BASE.get(base, base)
+        return f"{venue_base}{quote}M" if quote == "USDT" else f"{venue_base}{quote}"
     return base_quote.replace("/", "-")
+
+
+def _unify_kucoin_symbol(venue_symbol: str | None, *, futures: bool) -> str | None:
+    if not venue_symbol:
+        return None
+    text = str(venue_symbol).strip().upper()
+    if text.endswith("USDTM") or (futures and "USDTM" in text):
+        base = text[: -len("USDTM")] if text.endswith("USDTM") else text.replace("USDTM", "")
+        base = _FUTURES_DISPLAY_BASE.get(base, base)
+        return f"{base}/USDT"
+    if futures:
+        if "-" in text:
+            base, quote = text.split("-", 1)
+            return f"{_FUTURES_DISPLAY_BASE.get(base, base)}/{quote}"
+    if "/" in text:
+        return text
+    if "-" in text:
+        return text.replace("-", "/")
+    return text
+
+
+def _price_or_avg_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str) and value.strip() in ("", "0"):
+        return True
+    try:
+        return float(value) == 0.0
+    except (TypeError, ValueError):
+        return False
 
 
 def kucoin_sign(
@@ -109,6 +157,7 @@ class KuCoinAdapter:
         else:
             self.base_url = KUCOIN_SPOT_URL
         self._markets: dict[str, MarketInfo] = {}
+        self._contract_meta: dict[str, dict[str, Any]] = {}
         self._rate = KuCoinRateLimiter()
         self.caps = KuCoinRuntimeCaps(private_ws=False)
         self._client = httpx.Client(
@@ -205,16 +254,49 @@ class KuCoinAdapter:
             data = self._request("GET", "/api/v1/contracts/active", private=False) or []
             for item in data:
                 sym = str(item.get("symbol", ""))
-                base = sym.replace("USDTM", "")
-                ccxt = f"{base}/USDT"
-                self._markets[ccxt] = MarketInfo(
-                    symbol=ccxt,
-                    base=base,
-                    quote="USDT",
-                    min_amount=float(item.get("lotSize") or 1),
-                    active=bool(item.get("status") == "Open"),
-                )
+                if not sym:
+                    continue
+                venue_base = sym.replace("USDTM", "") if sym.endswith("USDTM") else sym
+                display_base = _FUTURES_DISPLAY_BASE.get(venue_base, venue_base)
+                lot = float(item.get("lotSize") or 1)
+                tick = float(item.get("tickSize") or 0) or None
+                meta: dict[str, Any] = {
+                    "venue_symbol": sym,
+                    "lotSize": lot,
+                    "tickSize": tick,
+                }
+                if item.get("multiplier") is not None:
+                    meta["multiplier"] = float(item["multiplier"])
+                for unified in {f"{display_base}/USDT", f"{venue_base}/USDT"}:
+                    self._contract_meta[unified] = meta
+                    self._markets[unified] = MarketInfo(
+                        symbol=unified,
+                        base=display_base,
+                        quote="USDT",
+                        min_amount=lot,
+                        amount_step=lot,
+                        price_step=tick,
+                        active=bool(item.get("status") == "Open"),
+                    )
         return dict(self._markets)
+
+    def min_order_notional(self, symbol: str, *, mark_price: float) -> float:
+        """Minimum notional for one lot: lotSize * |multiplier| * mark."""
+        if self.market_type != "usdt_swap":
+            markets = self.load_markets()
+            info = markets.get(symbol)
+            if info is None:
+                return 0.0
+            return max(info.min_cost, info.min_amount * mark_price)
+        meta = self._contract_meta.get(symbol)
+        if meta is None:
+            self.load_markets()
+            meta = self._contract_meta.get(symbol)
+        if not meta:
+            return 0.0
+        lot = float(meta.get("lotSize") or 1)
+        mult = abs(float(meta.get("multiplier") or 1))
+        return lot * mult * mark_price
 
     def fetch_balance_quote(self, quote: str = "USDT") -> float:
         if self.market_type == "spot":
@@ -258,7 +340,6 @@ class KuCoinAdapter:
         reduce_only: bool = False,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _ = params
         ks = kucoin_symbol(symbol, futures=self.market_type == "usdt_swap")
         cid = client_order_id or uuid.uuid4().hex[:24]
         if self.market_type == "spot":
@@ -273,7 +354,7 @@ class KuCoinAdapter:
                 body["price"] = str(price)
             data = self._request("POST", "/api/v1/orders", body=body)
             oid = (data or {}).get("orderId") if isinstance(data, dict) else data
-            return {"id": oid, "clientOrderId": cid, "symbol": symbol, "status": "open", "filled": 0}
+            return self._create_order_result(oid, symbol=symbol, client_order_id=cid)
         body = {
             "clientOid": cid,
             "side": side,
@@ -285,30 +366,96 @@ class KuCoinAdapter:
         }
         if price is not None and order_type == "limit":
             body["price"] = str(price)
+        if params:
+            for key in _FUTURES_CREATE_ORDER_PARAM_KEYS:
+                if key not in params:
+                    continue
+                if key == "marginMode":
+                    body["marginMode"] = _margin_mode_api(params[key])
         data = self._request("POST", "/api/v1/orders", body=body)
         oid = (data or {}).get("orderId") if isinstance(data, dict) else data
-        return {"id": oid, "clientOrderId": cid, "symbol": symbol, "status": "open", "filled": 0}
+        return self._create_order_result(oid, symbol=symbol, client_order_id=cid)
+
+    def _create_order_result(
+        self, order_id: Any, *, symbol: str, client_order_id: str
+    ) -> dict[str, Any]:
+        oid = str(order_id) if order_id is not None else ""
+        detail = self._fetch_order_by_id_with_retry(oid) if oid else None
+        if detail:
+            detail.setdefault("clientOrderId", client_order_id)
+            detail.setdefault("id", oid)
+            return detail
+        return {
+            "id": oid,
+            "clientOrderId": client_order_id,
+            "symbol": symbol,
+            "status": "open",
+            "filled": 0.0,
+            "average": None,
+        }
+
+    def _fetch_order_by_id_with_retry(self, order_id: str) -> dict[str, Any] | None:
+        for delay in _ORDER_FETCH_DELAYS_S:
+            if delay:
+                time.sleep(delay)
+            try:
+                raw = self._request("GET", f"/api/v1/orders/{order_id}")
+            except ExchangeError:
+                continue
+            if raw:
+                return self._normalize_order(raw)
+        return None
+
+    def _fetch_raw_by_client_oid(
+        self, client_order_id: str, *, symbol: str | None = None
+    ) -> dict[str, Any] | None:
+        try:
+            if self.market_type == "spot":
+                return self._request("GET", f"/api/v1/order/client-order/{client_order_id}")
+        except ExchangeError:
+            if self.market_type == "spot":
+                try:
+                    return self._request(
+                        "GET",
+                        "/api/v1/order/byClientOid",
+                        params={"clientOid": client_order_id},
+                    )
+                except ExchangeError:
+                    return None
+            return None
+        if self.market_type == "usdt_swap":
+            ks = kucoin_symbol(symbol, futures=True) if symbol else None
+            params: dict[str, Any] = {"clientOid": client_order_id}
+            if ks:
+                params["symbol"] = ks
+            try:
+                return self._request("GET", "/api/v1/orders/byClientOid", params=params)
+            except ExchangeError:
+                return None
+        return None
 
     def fetch_order(
         self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
     ) -> dict[str, Any] | None:
-        _ = symbol
+        if not order_id and not client_order_id:
+            return None
         if client_order_id:
-            path = f"/api/v1/orders/byClientOid?clientOid={client_order_id}"
-            if self.market_type == "usdt_swap":
-                path = f"/api/v1/orders/byClientOid?clientOid={client_order_id}"
+            for delay in _ORDER_FETCH_DELAYS_S:
+                if delay:
+                    time.sleep(delay)
+                raw = self._fetch_raw_by_client_oid(client_order_id, symbol=symbol)
+                if raw:
+                    return self._normalize_order(raw)
+        if order_id:
+            detail = self._fetch_order_by_id_with_retry(str(order_id))
+            if detail is not None:
+                return detail
             try:
-                data = self._request("GET", path)
+                raw = self._request("GET", f"/api/v1/orders/{order_id}")
             except ExchangeError:
                 return None
-            return self._normalize_order(data)
-        if not order_id:
-            return None
-        try:
-            data = self._request("GET", f"/api/v1/orders/{order_id}")
-        except ExchangeError:
-            return None
-        return self._normalize_order(data)
+            return self._normalize_order(raw) if raw else None
+        return None
 
     def fetch_open_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"status": "active"}
@@ -323,12 +470,30 @@ class KuCoinAdapter:
     def cancel_order(
         self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
     ) -> dict[str, Any]:
-        _ = symbol
         if client_order_id:
-            self._request("DELETE", f"/api/v1/orders/client-order/{client_order_id}")
+            if self.market_type == "spot":
+                self._request("DELETE", f"/api/v1/order/client-order/{client_order_id}")
+            else:
+                ks = kucoin_symbol(symbol, futures=True) if symbol else None
+                params = {"symbol": ks} if ks else None
+                self._request(
+                    "DELETE",
+                    f"/api/v1/orders/client-order/{client_order_id}",
+                    params=params,
+                )
         elif order_id:
             self._request("DELETE", f"/api/v1/orders/{order_id}")
         return {"id": order_id or client_order_id, "status": "cancelled"}
+
+    def get_margin_mode(self, symbol: str) -> Literal["CROSS", "ISOLATED"]:
+        if self.market_type == "spot":
+            raise CapabilityError("KuCoin spot does not support get_margin_mode")
+        ks = kucoin_symbol(symbol, futures=True)
+        data = self._request("GET", "/api/v2/position/getMarginMode", params={"symbol": ks}) or {}
+        mode = str(data.get("marginMode") or "").upper()
+        if mode not in ("CROSS", "ISOLATED"):
+            raise ExchangeError(f"unexpected marginMode from KuCoin: {data!r}")
+        return "CROSS" if mode == "CROSS" else "ISOLATED"
 
     def set_leverage_and_margin(
         self, symbol: str, leverage: int, margin_mode: Literal["isolated", "cross"]
@@ -336,17 +501,18 @@ class KuCoinAdapter:
         if self.market_type == "spot":
             raise CapabilityError("KuCoin spot does not support set_leverage")
         ks = kucoin_symbol(symbol, futures=True)
+        mode_api = "ISOLATED" if margin_mode == "isolated" else "CROSS"
         self._request(
             "POST",
-            "/api/v1/position/margin/auto-deposit-status",
-            body={"symbol": ks, "status": margin_mode != "isolated"},
+            "/api/v2/position/changeMarginMode",
+            body={"symbol": ks, "marginMode": mode_api},
         )
-        self._request("POST", "/api/v1/position/margin/change-margin-mode", body={"symbol": ks, "marginMode": margin_mode})
-        self._request(
-            "POST",
-            "/api/v1/position/margin/leverage",
-            body={"symbol": ks, "leverage": leverage},
-        )
+        if margin_mode == "cross":
+            self._request(
+                "POST",
+                "/api/v2/changeCrossUserLeverage",
+                body={"symbol": ks, "leverage": leverage},
+            )
 
     def place_protective_stop(
         self,
@@ -454,16 +620,61 @@ class KuCoinAdapter:
     def _normalize_order(self, data: Any) -> dict[str, Any]:
         if not isinstance(data, dict):
             return {}
-        status = str(data.get("status") or data.get("isActive") or "unknown").lower()
+        futures = self.market_type == "usdt_swap"
+        raw_status = data.get("status")
+        if raw_status is not None and str(raw_status).strip() != "":
+            status = str(raw_status).lower()
+        else:
+            is_active = data.get("isActive")
+            if is_active is True or str(is_active).lower() in ("true", "1"):
+                status = "open"
+            elif data.get("cancelExist"):
+                status = "cancelled"
+            else:
+                deal = float(data.get("dealSize") or data.get("filledSize") or 0)
+                size = float(data.get("size") or 0)
+                if is_active is False and deal > 0:
+                    status = "closed"
+                elif is_active is False and size > 0 and deal >= size:
+                    status = "closed"
+                elif is_active is False:
+                    status = "closed"
+                else:
+                    status = "open"
         if status in ("active", "open", "true"):
             status = "open"
+        elif status in ("done", "match", "filled"):
+            status = "closed"
+        elif status in ("cancel", "cancelled", "canceled"):
+            status = "cancelled"
+
+        deal_size = float(data.get("dealSize") or data.get("filledSize") or 0)
+        average: float | None = None
+        if deal_size > 0:
+            deal_funds = data.get("dealFunds")
+            if deal_funds is not None and not _price_or_avg_missing(deal_funds):
+                average = float(deal_funds) / deal_size
+            if average is None:
+                for key in ("dealValue", "filledValue"):
+                    val = data.get(key)
+                    if not _price_or_avg_missing(val):
+                        average = float(val) / deal_size
+                        break
+            if average is None:
+                for key in ("avgDealPrice", "dealPrice"):
+                    val = data.get(key)
+                    if not _price_or_avg_missing(val):
+                        average = float(val)
+                        break
+
+        sym = _unify_kucoin_symbol(data.get("symbol"), futures=futures)
         return {
             "id": data.get("id") or data.get("orderId"),
             "clientOrderId": data.get("clientOid"),
-            "symbol": data.get("symbol"),
+            "symbol": sym,
             "status": status,
-            "filled": float(data.get("dealSize") or data.get("filledSize") or 0),
-            "average": data.get("price") or data.get("dealPrice"),
+            "filled": deal_size,
+            "average": average,
         }
 
     def detect_account_mode(self) -> KuCoinAccountMode:
@@ -520,12 +731,16 @@ class KuCoinAdapter:
         )
 
     def contract_multiplier(self, symbol: str) -> float:
-        markets = self.load_markets()
-        info = markets.get(symbol)
-        if info is None:
-            return 1.0
         if self.market_type == "usdt_swap":
-            data = self._request("GET", "/api/v1/contracts/" + kucoin_symbol(symbol, futures=True), private=False)
+            meta = self._contract_meta.get(symbol)
+            if meta is None:
+                self.load_markets()
+                meta = self._contract_meta.get(symbol)
+            if meta and meta.get("multiplier") is not None:
+                return float(meta["multiplier"])
+            data = self._request(
+                "GET", "/api/v1/contracts/" + kucoin_symbol(symbol, futures=True), private=False
+            )
             if isinstance(data, dict) and data.get("multiplier") is not None:
                 return float(data["multiplier"])
         return 1.0
