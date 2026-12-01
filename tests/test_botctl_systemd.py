@@ -29,3 +29,23 @@ def test_systemd_start_arms_live_only(tmp_path: Path, monkeypatch: pytest.Monkey
             ctl.start(cfg, mode=Mode.live)
             assert is_live_armed(tmp_path)
     assert calls == ["signalpilot-trader.service"]
+
+def test_status_sees_active_unit_without_sudo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
+    with patch("signalpilot.gui.trader_systemd.subprocess.run") as run:
+        run.return_value = type("R", (), {"returncode": 0, "stdout": "active\n", "stderr": ""})()
+        ctl = BotController(tmp_path)
+        status = ctl.status()
+    assert status.running is True
+    argv = run.call_args.args[0]
+    assert argv[:3] == ["systemctl", "is-active", "--"]
+    assert "sudo" not in argv
+
+
+def test_start_failed_when_unit_stays_down(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
+    with patch("signalpilot.gui.botctl.unit_start", return_value=False):
+        with patch("signalpilot.gui.botctl.unit_is_running") as probe:
+            probe.return_value = type("P", (), {"running": False, "active_state": "error"})()
+            status = BotController(tmp_path).start(tmp_path / "c.yaml", mode=Mode.live)
+    assert status.running is False

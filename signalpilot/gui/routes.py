@@ -144,6 +144,7 @@ _ERROR_KEYS = {
     "telegram_chat": "telegram_error_chat_id",
     "telegram_test": "telegram_error_test",
     "telegram_settings": "telegram_error_settings",
+    "start_failed": "error_start_failed",
 }
 
 _FLASH_KEYS = {
@@ -1016,7 +1017,10 @@ def simple_start(
     except OSError:
         logger.exception("Failed to write application config")
         return _config_write_redirect("/")
-    BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    started = BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    if not started.running:
+        _audit_event(request, action="worker_start_failed", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+        return RedirectResponse("/?error=start_failed", status_code=303)
     _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
     flash = "started"
     if mode_choice == "paper" and not trading_keys_ready(env_path, cfg):
@@ -1040,7 +1044,10 @@ def control_start(request: Request, csrf_token: str = Form(...)) -> RedirectResp
         if failed:
             return failed
     cfg = load_app_config(config_path)
-    BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    started = BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    if not started.running:
+        _audit_event(request, action="worker_start_failed", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+        return RedirectResponse("/?error=start_failed", status_code=303)
     _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
     return RedirectResponse("/?flash=started", status_code=303)
 

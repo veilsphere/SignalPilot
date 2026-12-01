@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Dashboard Start could not see or start the trader unit (2026-12-01)
+
+- The operator "New entries" card stayed "worker off" after Start because the GUI service had `NoNewPrivileges=true`, so `sudo -n signalpilot-trader-ctl` failed. Status now uses unprivileged `systemctl is-active`. The GUI unit no longer sets `NoNewPrivileges`. Failed starts redirect with `error=start_failed` instead of a false "started" flash.
+- Tests: `tests/test_botctl_systemd.py`.
+
+
 ### Telegram operator UX (HTML reports, confirms, panel copy) (2026-12-01)
 
 - Telegram messages use HTML parse mode: labeled status/report/digest layouts, Europe/Berlin timestamps, entry-gate honesty (no balance or session PnL), skip summaries by reason (not identical row spam), and localized Confirm/Cancel buttons.

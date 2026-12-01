@@ -16,8 +16,9 @@ Environment=SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service
 ExecStart=/opt/signalpilot/.venv/bin/signalpilot gui --host 127.0.0.1 --port 8765 --no-open-browser
 Restart=on-failure
 RestartSec=5
-# Harden a bit; secrets stay in .env with 0600.
-NoNewPrivileges=true
+# PrivateTmp is fine. NoNewPrivileges must stay off so the GUI can
+# sudo -n /usr/local/bin/signalpilot-trader-ctl to start/stop the trader unit.
+# Status itself uses unprivileged `systemctl is-active`.
 PrivateTmp=true
 
 [Install]

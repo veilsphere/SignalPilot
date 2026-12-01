@@ -32,7 +32,32 @@ def _ctl_argv(*args: str) -> list[str]:
     return ["sudo", "-n", str(ctl), *args]
 
 
+_ACTIVE_STATES = frozenset({"active", "activating", "reloading"})
+
+
+def _probe_from_proc(proc: subprocess.CompletedProcess[str]) -> UnitProbe | None:
+    state = (proc.stdout or "").strip()
+    if state:
+        return UnitProbe(running=state in _ACTIVE_STATES, active_state=state)
+    return None
+
+
 def unit_is_running(unit: str) -> UnitProbe:
+    """Prefer unprivileged systemctl so NoNewPrivileges cannot hide a running unit."""
+    try:
+        proc = subprocess.run(
+            ["systemctl", "is-active", "--", unit],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            check=False,
+        )
+        probe = _probe_from_proc(proc)
+        if probe is not None:
+            return probe
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("systemctl is-active failed: %s", exc)
+
     try:
         proc = subprocess.run(
             _ctl_argv("is-active", unit),
@@ -44,8 +69,13 @@ def unit_is_running(unit: str) -> UnitProbe:
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warning("trader unit is-active failed: %s", exc)
         return UnitProbe(running=False, active_state="error")
-    state = (proc.stdout or "").strip() or (proc.stderr or "").strip()
-    return UnitProbe(running=state == "active", active_state=state or "unknown")
+    probe = _probe_from_proc(proc)
+    if probe is not None:
+        return probe
+    err = (proc.stderr or "").strip()
+    if err:
+        logger.warning("trader unit is-active exit=%s stderr=%s", proc.returncode, err[:200])
+    return UnitProbe(running=False, active_state="error")
 
 
 def unit_start(unit: str) -> bool:
