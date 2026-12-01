@@ -47,7 +47,8 @@ def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     r = gui_client.get("/")
     assert r.status_code == 200
     html = r.text
-    assert "operator-bar" in html
+    assert 'class="operator"' in html
+    assert "shell" in html
     assert "nav_overview" not in html
     assert t("nav_overview", "en") in html
     assert "pulse-live" not in html
@@ -69,7 +70,7 @@ def test_system_pages_extend_base(gui_client: TestClient, path: str) -> None:
     r = gui_client.get(path)
     assert r.status_code == 200
     assert t("app_title", "en") in r.text
-    assert "operator-bar" in r.text
+    assert 'class="operator"' in r.text
 
 
 def test_ui_i18n_keys_in_catalog() -> None:

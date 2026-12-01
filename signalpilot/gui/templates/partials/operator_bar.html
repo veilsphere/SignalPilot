@@ -1,56 +1,55 @@
 {% if glance is defined and cfg is defined %}
-<aside class="operator-bar" role="region" aria-label="{{ t('operator_bar_aria') }}">
-  <div class="op-mode mode-chip mode-{{ cfg.mode.value }}" title="{{ t('mode_subtitle_' ~ cfg.mode.value) if cfg.mode.value in ['paper','shadow','live','testnet'] else '' }}">
-    <span class="op-mode-label">
-      {% if cfg.mode.value == 'shadow' %}{{ t("mode_banner_shadow") }}
-      {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-      {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
-      {% else %}{{ t("mode_banner_paper") }}{% endif %}
-    </span>
-    <span class="op-mode-sub muted">
-      {% if cfg.mode.value == "paper" %}{{ t("mode_subtitle_paper") }}
-      {% elif cfg.mode.value == "shadow" %}{{ t("mode_subtitle_shadow") }}
-      {% elif cfg.mode.value == "live" %}{{ t("mode_subtitle_live") }}
-      {% else %}{{ t("mode_subtitle_paper") }}{% endif %}
-    </span>
-  </div>
-  <div class="op-cell">
-    <span class="op-k">{{ t("operator_armed_state") }}</span>
-    <span class="op-v">{% if glance.armed_label == 'armed' %}{{ t("operator_armed") }}{% else %}{{ t("operator_disarmed") }}{% endif %}</span>
-  </div>
-  <div class="op-cell">
-    <span class="op-k">{{ t("operator_entry_gate") }}</span>
-    <span class="op-v {% if not glance.entry_gate_open %}status-warn{% else %}status-ok{% endif %}">
-      {% if glance.entry_gate_open %}{{ t("operator_entry_open") }}{% else %}{{ t("operator_entry_blocked") }}{% endif %}
-    </span>
-  </div>
-  <div class="op-cell">
-    <span class="op-k">{{ t("emergency_level") }}</span>
-    <span class="op-v {% if glance.emerg_level >= 2 %}status-crit{% elif glance.emerg_level == 1 %}status-warn{% endif %}">
-      {% if glance.emerg_level == 0 %}L0{% else %}L{{ glance.emerg_level }}{% endif %}
-    </span>
-  </div>
-  <div class="op-cell">
-    <span class="op-k">{{ t("operator_critical") }}</span>
-    <span class="op-v {% if glance.critical_count %}status-crit{% endif %}">
-      {% if glance.critical_count == 0 %}{{ t("state_empty") }}{% else %}{{ glance.critical_count }}{% endif %}
-    </span>
-  </div>
-  <div class="op-cell">
-    <span class="op-k">{{ t("operator_reconcile") }}</span>
-    <span class="op-v">
-      {% if glance.reconcile_state == "unavailable" %}{{ t("state_unavailable") }}
-      {% elif glance.reconcile_state == "pending" %}{{ t("state_stale") }}
-      {% else %}{{ t("health_configured") }}{% endif %}
-    </span>
-  </div>
-  <div class="op-cell op-protect">
-    <span class="op-k">{{ t("operator_protected") }}</span>
-    <span class="op-v tabular-nums">{{ glance.protected_count }}/{{ glance.open_positions_count }}</span>
-  </div>
-  <form method="post" action="/control/pause-l1" class="op-pause">
+<header class="operator" id="operator" role="region" aria-label="{{ t('operator_bar_aria') }}">
+  <dl class="operator-metrics">
+    <div>
+      <dt>{{ t("label_mode") }}</dt>
+      <dd><span class="pill mode-{{ cfg.mode.value }}">
+        {% if cfg.mode.value == 'shadow' %}{{ t("mode_banner_shadow") }}
+        {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+        {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
+        {% else %}{{ t("mode_banner_paper") }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("operator_armed_state") }}</dt>
+      <dd><span class="pill {% if glance.armed_label == 'armed' %}warning{% else %}connected{% endif %}">
+        {% if glance.armed_label == 'armed' %}{{ t("operator_armed") }}{% else %}{{ t("operator_disarmed") }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("operator_entry_gate") }}</dt>
+      <dd><span class="pill {% if glance.entry_gate_open %}connected{% else %}warning{% endif %}">
+        {% if glance.entry_gate_open %}{{ t("operator_entry_open") }}{% else %}{{ t("operator_entry_blocked") }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("emergency_level") }}</dt>
+      <dd><span class="pill {% if glance.emerg_level >= 2 %}danger{% elif glance.emerg_level == 1 %}warning{% else %}connected{% endif %}">
+        {% if glance.emerg_level == 0 %}L0{% else %}L{{ glance.emerg_level }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("operator_critical") }}</dt>
+      <dd><span class="pill {% if glance.critical_count %}danger{% else %}connected{% endif %}">
+        {% if glance.critical_count %}{{ glance.critical_count }}{% else %}{{ t("state_empty") }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("operator_reconcile") }}</dt>
+      <dd><span class="pill {% if glance.reconcile_state == 'ok' %}connected{% elif glance.reconcile_state == 'pending' %}warning{% else %}missing{% endif %}">
+        {% if glance.reconcile_state == "unavailable" %}{{ t("state_unavailable") }}
+        {% elif glance.reconcile_state == "pending" %}{{ t("state_stale") }}
+        {% else %}{{ t("health_configured") }}{% endif %}
+      </span></dd>
+    </div>
+    <div>
+      <dt>{{ t("operator_protected") }}</dt>
+      <dd><span class="pill connected tabular-nums">{{ glance.protected_count }}/{{ glance.open_positions_count }}</span></dd>
+    </div>
+  </dl>
+  <form method="post" action="/control/pause-l1" class="op-pause-form">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-    <button type="submit" class="btn compact">{{ t("operator_pause_l1") }}</button>
+    <button type="submit" class="btn pause-btn">{{ t("operator_pause_l1") }}</button>
   </form>
-</aside>
+</header>
 {% endif %}

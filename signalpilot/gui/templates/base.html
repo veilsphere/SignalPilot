@@ -10,58 +10,63 @@
   <script src="/static/app.js" defer></script>
 </head>
 <body class="lang-{{ lang }}">
-  <header class="topbar">
-    <a class="brand" href="/">{{ t("app_title") }}</a>
-    <nav class="nav" aria-label="{{ t('nav_main') }}">
-      <a class="nav-panel" href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>{{ t("nav_overview") }}</a>
-      <a class="nav-panel" href="/system/positions" {% if request.url.path == "/system/positions" %}aria-current="page"{% endif %}>{{ t("nav_positions") }}</a>
-      <a class="nav-panel" href="/system/signals" {% if request.url.path.startswith("/system/signal") or request.url.path == "/system/queue" %}aria-current="page"{% endif %}>{{ t("nav_signals") }}</a>
-      <a class="nav-panel" href="/system/performance" {% if request.url.path == "/system/performance" %}aria-current="page"{% endif %}>{{ t("nav_performance") }}</a>
-      <a class="nav-panel" href="/system/health" {% if request.url.path == "/system/health" %}aria-current="page"{% endif %}>{{ t("nav_health") }}</a>
-      <a class="nav-panel" href="/system/emergency" {% if request.url.path == "/system/emergency" %}aria-current="page"{% endif %}>{{ t("nav_emergency") }}</a>
-      <span class="nav-sep" aria-hidden="true"></span>
-      <a class="nav-secondary" href="/system/orders" {% if request.url.path == "/system/orders" %}aria-current="page"{% endif %}>{{ t("nav_orders") }}</a>
-      <a class="nav-secondary" href="/system/unknown" {% if request.url.path == "/system/unknown" %}aria-current="page"{% endif %}>{{ t("nav_unknown") }}</a>
-      <a class="nav-secondary" href="/system/guardian" {% if request.url.path == "/system/guardian" %}aria-current="page"{% endif %}>{{ t("nav_guardian") }}</a>
-      <a class="nav-secondary" href="/system/regime" {% if request.url.path == "/system/regime" %}aria-current="page"{% endif %}>{{ t("nav_regime") }}</a>
-      <a class="nav-secondary" href="/system/audit" {% if request.url.path == "/system/audit" %}aria-current="page"{% endif %}>{{ t("nav_audit") }}</a>
-      <span class="nav-sep" aria-hidden="true"></span>
-      <a class="nav-secondary" href="/setup" {% if request.url.path == "/setup" %}aria-current="page"{% endif %}>{{ t("nav_setup") }}</a>
-      <a class="nav-secondary" href="/mode" {% if request.url.path == "/mode" %}aria-current="page"{% endif %}>{{ t("nav_mode") }}</a>
-      <a class="nav-secondary" href="/risk" {% if request.url.path == "/risk" %}aria-current="page"{% endif %}>{{ t("nav_risk") }}</a>
-      <a class="nav-secondary" href="/filters" {% if request.url.path == "/filters" %}aria-current="page"{% endif %}>{{ t("nav_filters") }}</a>
-      <a class="nav-secondary" href="/logs" {% if request.url.path == "/logs" %}aria-current="page"{% endif %}>{{ t("nav_logs") }}</a>
-    </nav>
-    <div class="top-actions">
-      <label class="lang-switch">
-        <span class="sr-only">{{ t("aria_lang") }}</span>
-        <select aria-label="{{ t('aria_lang') }}" onchange="window.location='/lang/'+this.value">
-          {% for loc in locales %}
-          <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <a class="icon-btn" href="/theme/{% if theme == 'dark' %}light{% else %}dark{% endif %}"
-         aria-label="{{ t('aria_theme') }}" title="{{ t('theme_toggle') }}">
-        {% if theme == "dark" %}{{ t("theme_light") }}{% else %}{{ t("theme_dark") }}{% endif %}
-      </a>
-      {% if auth_required and authenticated %}
-      <form method="post" action="/logout" class="inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-        <button type="submit">{{ t("nav_logout") }}</button>
-      </form>
-      {% endif %}
+  <a class="skip-link" href="#main">{{ t("skip_to_content") }}</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="/">{{ t("app_title") }}</a>
+      <nav class="side-nav" aria-label="{{ t('nav_main') }}">
+        <h2 class="side-heading">{{ t("nav_operations") }}</h2>
+        <a class="side-link" href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>{{ t("nav_overview") }}</a>
+        <a class="side-link" href="/system/positions" {% if request.url.path == "/system/positions" %}aria-current="page"{% endif %}>{{ t("nav_positions") }}</a>
+        <a class="side-link" href="/system/orders" {% if request.url.path == "/system/orders" %}aria-current="page"{% endif %}>{{ t("nav_orders") }}</a>
+        <a class="side-link side-sub" href="/system/unknown" {% if request.url.path == "/system/unknown" %}aria-current="page"{% endif %}>{{ t("nav_unknown") }}</a>
+        <a class="side-link" href="/system/guardian" {% if request.url.path == "/system/guardian" %}aria-current="page"{% endif %}>{{ t("nav_guardian") }}</a>
+        <a class="side-link" href="/system/emergency" {% if request.url.path == "/system/emergency" %}aria-current="page"{% endif %}>{{ t("nav_emergency") }}</a>
+        <a class="side-link" href="/system/signals" {% if request.url.path.startswith("/system/signal") or request.url.path == "/system/queue" %}aria-current="page"{% endif %}>{{ t("nav_signals") }}</a>
+        <a class="side-link side-sub" href="/system/queue" {% if request.url.path == "/system/queue" %}aria-current="page"{% endif %}>{{ t("panel_heading_queue") }}</a>
+        <a class="side-link" href="/system/regime" {% if request.url.path == "/system/regime" %}aria-current="page"{% endif %}>{{ t("nav_regime") }}</a>
+        <a class="side-link" href="/system/performance" {% if request.url.path == "/system/performance" %}aria-current="page"{% endif %}>{{ t("nav_performance") }}</a>
+        <a class="side-link" href="/system/health" {% if request.url.path == "/system/health" %}aria-current="page"{% endif %}>{{ t("nav_health") }}</a>
+        <h2 class="side-heading">{{ t("nav_settings") }}</h2>
+        <a class="side-link" href="/setup" {% if request.url.path == "/setup" %}aria-current="page"{% endif %}>{{ t("nav_setup") }}</a>
+        <a class="side-link" href="/mode" {% if request.url.path == "/mode" %}aria-current="page"{% endif %}>{{ t("nav_mode") }}</a>
+        <a class="side-link" href="/risk" {% if request.url.path == "/risk" %}aria-current="page"{% endif %}>{{ t("nav_risk") }}</a>
+        <a class="side-link" href="/filters" {% if request.url.path == "/filters" %}aria-current="page"{% endif %}>{{ t("nav_filters") }}</a>
+        <a class="side-link" href="/logs" {% if request.url.path == "/logs" %}aria-current="page"{% endif %}>{{ t("nav_logs") }}</a>
+        <a class="side-link" href="/system/audit" {% if request.url.path == "/system/audit" %}aria-current="page"{% endif %}>{{ t("nav_audit") }}</a>
+        <a class="side-link" href="/system/transitions" {% if request.url.path == "/system/transitions" %}aria-current="page"{% endif %}>{{ t("panel_heading_transitions") }}</a>
+      </nav>
+      <div class="side-footer">
+        <label class="lang-switch">
+          <span class="sr-only">{{ t("aria_lang") }}</span>
+          <select aria-label="{{ t('aria_lang') }}" onchange="window.location='/lang/'+this.value">
+            {% for loc in locales %}
+            <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <a class="icon-btn" href="/theme/{% if theme == 'dark' %}light{% else %}dark{% endif %}"
+           aria-label="{{ t('aria_theme') }}" title="{{ t('theme_toggle') }}">
+          {% if theme == "dark" %}{{ t("theme_light") }}{% else %}{{ t("theme_dark") }}{% endif %}
+        </a>
+        {% if auth_required and authenticated %}
+        <form method="post" action="/logout" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+          <button type="submit" class="btn side-logout">{{ t("nav_logout") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </aside>
+    <div class="workspace">
+      {% include "partials/operator_bar.html" %}
+      <main id="main" class="main" tabindex="-1">
+        <div id="toast-root" class="toast-root" aria-live="polite"></div>
+        {% if flash_text %}<div class="toast toast-ok" data-autohide>{{ flash_text }}</div>{% endif %}
+        {% if error_text %}<div class="toast toast-err" data-autohide>{{ error_text }}</div>{% endif %}
+        {% block content %}{% endblock %}
+        <footer class="footer">{{ t("disclaimer") }} · {{ t("hint_bind") }}</footer>
+      </main>
     </div>
-  </header>
-
-  {% include "partials/operator_bar.html" %}
-
-  <main class="main">
-    <div id="toast-root" class="toast-root" aria-live="polite"></div>
-    {% if flash_text %}<div class="toast toast-ok" data-autohide>{{ flash_text }}</div>{% endif %}
-    {% if error_text %}<div class="toast toast-err" data-autohide>{{ error_text }}</div>{% endif %}
-    {% block content %}{% endblock %}
-    <footer class="footer">{{ t("disclaimer") }} · {{ t("hint_bind") }}</footer>
-  </main>
+  </div>
 </body>
 </html>

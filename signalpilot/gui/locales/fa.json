@@ -305,5 +305,8 @@
   "intro_queue": "Signals waiting to be processed. Empty is fine when the bot is caught up.",
   "intro_mode": "Run mode controls whether orders are real. Paper is the safe default.",
   "intro_risk": "Limits that can stop trading if losses grow too fast.",
-  "intro_filters": "Optional rules to ignore certain symbols or strategies."
+  "intro_filters": "Optional rules to ignore certain symbols or strategies.",
+  "skip_to_content": "رفتن به محتوا",
+  "nav_operations": "عملیات",
+  "nav_settings": "تنظیمات"
 }

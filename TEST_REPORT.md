@@ -1,5 +1,17 @@
 # Test Report
 
+## Latest gate — 2026-12-01 (ChatGPT visual pass)
+
+```
+Command: .venv/bin/pytest -q --tb=no
+Passed: 371 | Failed: 0 | Skipped: 0
+Gate: PASS
+```
+
+**Visual:** adapted `chatgpt-dashboard-redesign/signalpilot-ui/static/app.css` patterns into `style.css` + shell sidebar; existing routes/i18n retained.
+
+**Deferred:** separate operator HTMX poll fragment (mockup README); full 18-page pixel parity.
+
 ## Latest gate — 2026-12-01 (amateur dashboard UX)
 
 ```

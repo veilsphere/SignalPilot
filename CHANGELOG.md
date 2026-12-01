@@ -2,6 +2,10 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### ChatGPT visual pass (2026-12-01)
+
+- Sidebar shell layout, operator pill strip, mockup tokens/cards/tables/alerts; fa uses local Vazirmatn only. No LIVE CTA. pytest **371**.
+
 ### Amateur dashboard UX (2026-12-01)
 
 - Fix `/system/positions` 500 (duplicate template kwarg); overview balance/connections/results; KuCoin setup tips; page intros (en/fa); logs layout.

@@ -1,46 +1,65 @@
-<div class="card overview-beginner">
+<div class="card stack">
   <h2>{{ t("overview_connections_title") }}</h2>
-  <p class="muted page-intro">{{ t("intro_overview_connections") }}</p>
-  <div class="conn-grid">
-    <div class="conn-tile status-{{ connections.mtb.state }}">
-      <span class="conn-name">{{ t("conn_label_mtb") }}</span>
-      <span class="conn-state">{% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
-        {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
-        {% else %}{{ t("conn_not_connected") }}{% endif %}</span>
-      <p class="muted conn-help">{{ t(connections.mtb.detail_key) }}</p>
-    </div>
-    <div class="conn-tile status-{{ connections.exchange.state }}">
-      <span class="conn-name">{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</span>
-      <span class="conn-state">{% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
-        {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
-        {% else %}{{ t("conn_not_connected") }}{% endif %}</span>
-      <p class="muted conn-help">{{ t(connections.exchange.detail_key) }}</p>
-    </div>
+  <p class="help">{{ t("intro_overview_connections") }}</p>
+  <div class="connection status-{{ connections.mtb.state }}">
+    <span class="conn-title">{{ t("conn_label_mtb") }}</span>
+    <span class="pill {% if connections.mtb.state == 'ok' %}connected{% elif connections.mtb.state == 'checking' %}missing{% else %}danger{% endif %}">
+      {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
+      {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
+      {% else %}{{ t("conn_not_connected") }}{% endif %}
+    </span>
+    <p class="help">{{ t(connections.mtb.detail_key) }}</p>
+  </div>
+  <div class="connection status-{{ connections.exchange.state }}">
+    <span class="conn-title">{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</span>
+    <span class="pill {% if connections.exchange.state == 'ok' %}connected{% elif connections.exchange.state == 'checking' %}missing{% else %}danger{% endif %}">
+      {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
+      {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
+      {% else %}{{ t("conn_not_connected") }}{% endif %}
+    </span>
+    <p class="help">{{ t(connections.exchange.detail_key) }}</p>
   </div>
 </div>
 
-<div class="card overview-beginner">
+<div class="card stack">
   <h2>{{ t("overview_balance_title") }}</h2>
-  <p class="muted page-intro">{{ t(balance.label_key) }}</p>
+  <p class="help">{{ t(balance.label_key) }}</p>
   {% if balance.unavailable %}
-  <p class="empty-state">{{ t("balance_unavailable_detail") }}</p>
+  <p class="metric-missing">{{ t("balance_unavailable_detail") }}</p>
   {% else %}
-  <p class="kpi-balance tabular-nums"><strong>{{ "%.2f"|format(balance.amount) }}</strong> USDT</p>
+  <div class="metric">
+    <strong class="tabular-nums">{{ "%.2f"|format(balance.amount) }} <small>USDT</small></strong>
+  </div>
   {% endif %}
 </div>
 
-<div class="card overview-beginner">
+<div class="card stack">
   <h2>{{ t("overview_results_title") }}</h2>
-  <p class="muted page-intro">{{ t("intro_overview_results") }}</p>
+  <p class="help">{{ t("intro_overview_results") }}</p>
   {% if not stats.has_history %}
-  <p class="empty-state">{{ t("results_no_history") }}</p>
+  <p class="empty">{{ t("results_no_history") }}</p>
   {% else %}
-  <div class="results-grid">
-    <div class="result-tile"><span>{{ t("results_signals_taken") }}</span><strong class="tabular-nums">{{ stats.signals_taken }}</strong></div>
-    <div class="result-tile"><span>{{ t("results_tp_hits") }}</span><strong class="tabular-nums">{{ stats.tp_hits }}</strong></div>
-    <div class="result-tile"><span>{{ t("results_signals_skipped") }}</span><strong class="tabular-nums">{{ stats.signals_skipped }}</strong></div>
-    <div class="result-tile"><span>{{ t("results_total_profit") }}</span><strong class="tabular-nums pnl-pos">{{ "%.4f"|format(stats.total_profit) }}</strong></div>
-    <div class="result-tile"><span>{{ t("results_total_loss") }}</span><strong class="tabular-nums pnl-neg">{{ "%.4f"|format(stats.total_loss) }}</strong></div>
+  <div class="metrics">
+    <div class="metric">
+      <h3>{{ t("results_signals_taken") }}</h3>
+      <strong class="tabular-nums">{{ stats.signals_taken }}</strong>
+    </div>
+    <div class="metric">
+      <h3>{{ t("results_tp_hits") }}</h3>
+      <strong class="tabular-nums">{{ stats.tp_hits }}</strong>
+    </div>
+    <div class="metric">
+      <h3>{{ t("results_signals_skipped") }}</h3>
+      <strong class="tabular-nums">{{ stats.signals_skipped }}</strong>
+    </div>
+    <div class="metric">
+      <h3>{{ t("results_total_profit") }}</h3>
+      <strong class="tabular-nums pnl-pos">{{ "%.4f"|format(stats.total_profit) }}</strong>
+    </div>
+    <div class="metric">
+      <h3>{{ t("results_total_loss") }}</h3>
+      <strong class="tabular-nums pnl-neg">{{ "%.4f"|format(stats.total_loss) }}</strong>
+    </div>
   </div>
   {% endif %}
 </div>
