@@ -10,6 +10,14 @@ from typing import Any, Callable
 
 import httpx
 
+from signalpilot.notify.telegram_reports import (
+    cap_telegram_message,
+    format_operator_health_html,
+    format_operator_positions_html,
+    format_operator_status_html,
+    format_welcome_html,
+)
+
 logger = logging.getLogger(__name__)
 
 CONFIRM_TTL_SEC = 30.0
@@ -186,12 +194,14 @@ class TelegramNotifier:
         self._pending_confirm.pop(chat_id, None)
         return str(pending.get("cmd") or "")
 
-    def _confirm_keyboard(self, token: str) -> dict[str, Any]:
+    def _confirm_keyboard(self, token: str, chat_id: int) -> dict[str, Any]:
+        confirm = self._tr(chat_id, "telegram_btn_confirm")
+        cancel = self._tr(chat_id, "telegram_btn_cancel")
         return {
             "inline_keyboard": [
                 [
-                    {"text": "✓", "callback_data": f"{CALLBACK_CONFIRM_PREFIX}{token}"},
-                    {"text": "✗", "callback_data": CALLBACK_CANCEL},
+                    {"text": f"✓ {confirm}", "callback_data": f"{CALLBACK_CONFIRM_PREFIX}{token}"},
+                    {"text": f"✗ {cancel}", "callback_data": CALLBACK_CANCEL},
                 ]
             ]
         }
@@ -224,7 +234,12 @@ class TelegramNotifier:
             if now - last < 60.0 and not reply_markup:
                 return False
             self._dedup[key] = now
-        body: dict[str, Any] = {"chat_id": chat_id, "text": message[:4000]}
+        lang = self._lang(chat_id)
+        body: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": cap_telegram_message(message, lang),
+            "parse_mode": "HTML",
+        }
         if reply_markup:
             body["reply_markup"] = reply_markup
         try:
@@ -277,7 +292,10 @@ class TelegramNotifier:
             self._audit_operator(verb=verb, chat_id=chat_id, kind="callback")
         if data == CALLBACK_CANCEL:
             self._pending_confirm.pop(chat_id, None)
-            return CommandResponse(self._tr(chat_id, "telegram_confirm_cancelled"))
+            return CommandResponse(
+                self._tr(chat_id, "telegram_confirm_cancelled"),
+                reply_markup=self._admin_panel_keyboard(chat_id),
+            )
         if data.startswith(CALLBACK_LANG_PREFIX):
             code = data[len(CALLBACK_LANG_PREFIX) :].lower().split("-", 1)[0]
             from signalpilot.gui.i18n import SUPPORTED_LOCALES
@@ -332,7 +350,7 @@ class TelegramNotifier:
             msg = self._tr(chat_id, key)
             if "{token}" in msg or "{seconds}" in msg:
                 msg = msg.format(token=tok, seconds=int(CONFIRM_TTL_SEC))
-            return CommandResponse(msg, reply_markup=self._confirm_keyboard(tok))
+            return CommandResponse(msg, reply_markup=self._confirm_keyboard(tok, chat_id))
         if cmd == "/confirm":
             if len(parts) < 2:
                 return CommandResponse(self._tr(chat_id, "telegram_confirm_usage"))
@@ -364,30 +382,13 @@ class TelegramNotifier:
             return CommandResponse(self.build_digest_text(chat_id))
 
         ctx = self._ctx()
+        lang = self._lang(chat_id)
         if cmd == "/status":
-            extra = self._status_extra() if self._status_extra else {}
-            return CommandResponse(
-                self._tr(chat_id, "telegram_status_line").format(
-                    mode=ctx.get("mode", "paper"),
-                    state=ctx.get("state", "unknown"),
-                    emergency=ctx.get("emergency_level", 0),
-                    bot="on" if ctx.get("bot_running") else "off",
-                    positions=ctx.get("open_positions", 0),
-                    reporting="on" if extra.get("reporting_enabled") else "off",
-                )
-            )
+            return CommandResponse(format_operator_status_html(ctx, lang))
         if cmd == "/positions":
-            return CommandResponse(
-                self._tr(chat_id, "telegram_positions_line").format(n=ctx.get("open_positions", 0))
-            )
+            return CommandResponse(format_operator_positions_html(ctx, lang))
         if cmd == "/health":
-            return CommandResponse(
-                self._tr(chat_id, "telegram_health_line").format(
-                    regime=ctx.get("regime", "NORMAL"),
-                    reconciled=ctx.get("reconciled", True),
-                    killed=ctx.get("killed", False),
-                )
-            )
+            return CommandResponse(format_operator_health_html(ctx, lang))
         return CommandResponse("ok")
 
     def _mode_is_live(self) -> bool:
@@ -397,11 +398,8 @@ class TelegramNotifier:
     def _welcome_panel(self, chat_id: int) -> CommandResponse:
         ctx = self._ctx()
         extra = self._status_extra() if self._status_extra else {}
-        short = self._tr(chat_id, "telegram_welcome_short").format(
-            mode=ctx.get("mode", "paper"),
-            worker="on" if ctx.get("bot_running") else "off",
-            reporting="on" if extra.get("reporting_enabled") else "off",
-        )
+        reporting_on = bool(extra.get("reporting_enabled"))
+        short = format_welcome_html(ctx, self._lang(chat_id), reporting_enabled=reporting_on)
         markup = self._admin_panel_keyboard(chat_id)
         menu_row = [
             {"text": self._tr(chat_id, "telegram_reply_menu"), "callback_data": "sp:panel:home"},
@@ -498,7 +496,10 @@ class TelegramNotifier:
             self.execution_control.pause()
         else:
             return CommandResponse(self._tr(chat_id, "telegram_pause_unavailable"))
-        return CommandResponse(self._tr(chat_id, "telegram_paused"))
+        return CommandResponse(
+            self._tr(chat_id, "telegram_paused"),
+            reply_markup=self._admin_panel_keyboard(chat_id),
+        )
 
     def _do_resume(self, chat_id: int) -> CommandResponse:
         if self.execution_control is None:
@@ -509,7 +510,10 @@ class TelegramNotifier:
         elif hasattr(self.execution_control, "resume"):
             ok = bool(self.execution_control.resume())
         if ok:
-            return CommandResponse(self._tr(chat_id, "telegram_resumed"))
+            return CommandResponse(
+                self._tr(chat_id, "telegram_resumed"),
+                reply_markup=self._admin_panel_keyboard(chat_id),
+            )
         return CommandResponse(self._tr(chat_id, "telegram_resume_blocked"))
 
     def _do_start(self, chat_id: int) -> CommandResponse:
@@ -520,7 +524,10 @@ class TelegramNotifier:
             if reason == "live_refused":
                 return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
             if ok:
-                return CommandResponse(self._tr(chat_id, "telegram_started"))
+                return CommandResponse(
+                    self._tr(chat_id, "telegram_started"),
+                    reply_markup=self._admin_panel_keyboard(chat_id),
+                )
             return CommandResponse(self._tr(chat_id, "telegram_start_failed"))
         return CommandResponse(self._tr(chat_id, "telegram_start_unavailable"))
 
@@ -529,7 +536,10 @@ class TelegramNotifier:
             return CommandResponse(self._tr(chat_id, "telegram_stop_unavailable"))
         if hasattr(self.execution_control, "stop_worker"):
             if self.execution_control.stop_worker():
-                return CommandResponse(self._tr(chat_id, "telegram_stopped"))
+                return CommandResponse(
+                    self._tr(chat_id, "telegram_stopped"),
+                    reply_markup=self._admin_panel_keyboard(chat_id),
+                )
             return CommandResponse(self._tr(chat_id, "telegram_stop_failed"))
         return CommandResponse(self._tr(chat_id, "telegram_stop_unavailable"))
 
@@ -537,7 +547,10 @@ class TelegramNotifier:
         if self.execution_control is None:
             return CommandResponse(self._tr(chat_id, "telegram_emergency_noop"))
         if self.execution_control.apply_emergency_l2():
-            return CommandResponse(self._tr(chat_id, "telegram_emergency_applied"))
+            return CommandResponse(
+                self._tr(chat_id, "telegram_emergency_applied"),
+                reply_markup=self._admin_panel_keyboard(chat_id),
+            )
         return CommandResponse(self._tr(chat_id, "telegram_emergency_noop"))
 
     def _tr(self, chat_id: int, key: str) -> str:

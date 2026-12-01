@@ -2,6 +2,18 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Telegram operator UX (HTML reports, confirms, panel copy) (2026-12-01)
+
+- Telegram messages use HTML parse mode: labeled status/report/digest layouts, Europe/Berlin timestamps, entry-gate honesty (no balance or session PnL), skip summaries by reason (not identical row spam), and localized Confirm/Cancel buttons.
+- `/start` welcome, `/help`, `/status`, `/health`, and `/positions` read as a compact control panel; confirm prompts explain what will happen. LIVE worker start stays refused from Telegram without a pending confirm.
+- Locale keys added/updated across all 12 languages; Persian copy refreshed for reports and confirms. Tests: `tests/test_telegram_ux.py` and updates to operator/UI pass tests; pytest **573** passed.
+
+### Dashboard Start could not see or start the trader unit (2026-12-01)
+
+- The operator "New entries" card stayed "worker off" after Start because the GUI service had `NoNewPrivileges=true`, so `sudo -n signalpilot-trader-ctl` failed. Status now uses unprivileged `systemctl is-active`. The GUI unit no longer sets `NoNewPrivileges`. Failed starts redirect with `error=start_failed` instead of a false "started" flash.
+- Tests: `tests/test_botctl_systemd.py`.
+
+
 ### Operator audit log and honest entry gate (2026-12-01)
 
 - `/system/audit` is a readable operator log (Europe/Berlin times, filters, pagination): setting changes, logins and failed logins (no passwords), worker start/stop, emergency L1 pause/resume, entry-gate flips with reason, Telegram commands (no tokens), entered/skipped signals, HTTP 4xx/5xx and application errors, dashboard start, and regime changes only when the state actually changes.

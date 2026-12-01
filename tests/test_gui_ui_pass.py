@@ -197,11 +197,11 @@ def test_telegram_emergency_double_confirm_idempotent(tmp_path: Path) -> None:
 
     first = bot.handle_command("/emergency", chat_id=1)
     assert "/confirm" in first.text
-    token = re.search(r"/confirm (\w+)", first.text).group(1)  # type: ignore[union-attr]
+    token = re.search(r"<code>([a-zA-Z0-9]+)</code>", first.text).group(1)  # type: ignore[union-attr]
     msg1 = bot.handle_command(f"/confirm {token}", chat_id=1)
     assert "emergency" in msg1.text.lower()
     second = bot.handle_command("/emergency", chat_id=1)
-    token2 = re.search(r"/confirm (\w+)", second.text).group(1)  # type: ignore[union-attr]
+    token2 = re.search(r"<code>([a-zA-Z0-9]+)</code>", second.text).group(1)  # type: ignore[union-attr]
     msg2 = bot.handle_command(f"/confirm {token2}", chat_id=1)
     assert "noop" in msg2.text.lower() or "not upgraded" in msg2.text.lower()
     conn.close()
