@@ -1,10 +1,10 @@
 # Test Report
 
-## Latest gate — 2026-12-01 (UI/UX pass)
+## Latest gate — 2026-12-01 (amateur dashboard UX)
 
 ```
 Command: .venv/bin/pytest -q --tb=no
-Passed: 367 | Failed: 0 | Skipped: 0
+Passed: 371 | Failed: 0 | Skipped: 0
 Gate: PASS
 ```
 
@@ -29,6 +29,17 @@ Branch: `upgrade/mtb-execution-engine`
 | SHADOW `adapter.exchange.create_order` bypass | `_ShadowCcxtGuard` |
 | Invalid `CLOSED→OPEN` position transition silent | Empty terminal set for `closed` state |
 | (Prior 924155f) UNKNOWN/crash/telegram | See prior bug-hunt table |
+
+## Amateur dashboard UX (2026-12-01)
+
+| P0 | Done |
+|----|------|
+| `/system/positions` 500 | `_system_template` regression test |
+| Overview balance/conn/results | `overview_data.py`, cached probe 60s |
+| KuCoin setup warning | Quiet `tip-banner`, no `caps.notes` banner |
+| Page intros + logs | `intro_*` keys, `.log-view` styling |
+
+**Deferred:** ChatGPT visual mockups in `SignalPilot-backups/chatgpt-dashboard-redesign/` when available.
 
 ## UI/UX pass (2026-12-01)
 

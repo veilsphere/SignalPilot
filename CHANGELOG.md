@@ -2,6 +2,11 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Amateur dashboard UX (2026-12-01)
+
+- Fix `/system/positions` 500 (duplicate template kwarg); overview balance/connections/results; KuCoin setup tips; page intros (en/fa); logs layout.
+- pytest **371** passed.
+
 ### Dashboard + Telegram UX (2026-12-01)
 
 - Ops-console visual system (light default), sticky operator bar, reorganized nav, wired `/system/*` templates.

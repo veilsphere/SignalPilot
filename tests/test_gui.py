@@ -114,8 +114,6 @@ def test_setup_saves_secrets_masked(client_loopback: TestClient, gui_root: Path)
     assert secret not in page2.text
     assert "exsecret999" not in page2.text
     assert "mtb_" in page2.text  # masked prefix ok
-    # LBank warning visible
-    assert "institutional" in page2.text.lower() or "Retail" in page2.text or "retail" in page2.text
 
 
 def test_csrf_rejected(client_loopback: TestClient) -> None:
