@@ -10,14 +10,16 @@ from fastapi.testclient import TestClient
 
 from signalpilot import __version__
 from signalpilot.gui.app import create_app
-from tests.gui_login_helpers import ensure_gui_password_and_login
-from signalpilot.gui.i18n import t
 from signalpilot.gui.updates import (
+    DEPLOY_COMMIT_FILE,
     UPDATE_APPLY_PHRASE,
     UpdateStatus,
     check_for_updates,
+    resolve_git_root,
     working_tree_dirty,
 )
+from signalpilot.gui.i18n import t
+from tests.gui_login_helpers import csrf_from_html, ensure_gui_password_and_login
 
 
 def _git(root: Path, *args: str) -> None:
@@ -69,6 +71,61 @@ def test_check_up_to_date(git_roots: tuple[Path, Path]) -> None:
     assert snap.behind == 0
 
 
+def test_git_work_tree_reports_branch_and_commit(git_roots: tuple[Path, Path]) -> None:
+    work, _remote = git_roots
+    assert resolve_git_root(work) is not None
+    snap = check_for_updates(work, app_version=__version__, do_fetch=False)
+    assert snap.status != UpdateStatus.not_a_git_checkout
+    assert snap.branch == "main"
+    assert snap.local_commit not in ("unknown", "—", "")
+    assert snap.local_commit != "HEAD"
+
+
+def test_non_git_root_honest_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_root = tmp_path / "install"
+    app_root.mkdir()
+    monkeypatch.setattr(
+        "signalpilot.gui.updates._editable_install_repo_root",
+        lambda: None,
+    )
+    snap = check_for_updates(app_root, app_version=__version__, do_fetch=False)
+    assert snap.status == UpdateStatus.not_a_git_checkout
+    assert snap.branch == "—"
+    assert snap.local_commit == "—"
+    assert snap.message_key == "updates_status_not_a_git_checkout"
+
+
+def test_deploy_commit_shown_without_git(tmp_path: Path) -> None:
+    app_root = tmp_path / "install"
+    app_root.mkdir()
+    (app_root / DEPLOY_COMMIT_FILE).write_text("deadbeefcafebabe\n", encoding="utf-8")
+    snap = check_for_updates(app_root, app_version=__version__, do_fetch=False)
+    assert snap.status == UpdateStatus.deployed_install
+    assert snap.local_commit == "deadbeefcafe"
+    assert snap.message_key == "updates_status_deployed_install"
+
+
+def test_dev_checkout_resolves_real_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """App root may be a data dir while the package lives in a real git checkout."""
+    repo_root = Path(__file__).resolve().parents[1]
+    if resolve_git_root(repo_root) is None:
+        pytest.skip("SignalPilot checkout is not available as a git work tree")
+    app_root = tmp_path / "runtime"
+    app_root.mkdir()
+    snap = check_for_updates(app_root, app_version=__version__, do_fetch=False)
+    assert snap.status not in (
+        UpdateStatus.not_a_git_checkout,
+        UpdateStatus.deployed_install,
+        UpdateStatus.no_upstream,
+    )
+    assert snap.branch not in ("HEAD", "—", "")
+    assert snap.local_commit not in ("unknown", "—", "")
+
+
 @pytest.fixture
 def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.chdir(tmp_path)
@@ -88,6 +145,30 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return client
 
 
+def test_system_updates_page_200(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.get("/system/updates")
+    assert r.status_code == 200
+    assert "pro-updates" in r.text
+    assert t("panel_heading_updates", "en") in r.text
+    assert 'id="sp-updates"' in r.text
+
+
+def test_pro_nav_links_to_updates(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.get("/system/updates")
+    assert 'href="/system/updates"' in r.text
+    assert t("nav_updates", "en") in r.text
+
+
+def test_overview_no_updates_embed(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.get("/")
+    assert r.status_code == 200
+    assert "sp-updates-root" not in r.text
+    assert 'id="sp-updates"' not in r.text
+
+
 def test_updates_partial_route_200(gui_client: TestClient) -> None:
     gui_client.get("/view/pro", follow_redirects=True)
     r = gui_client.get("/partials/updates")
@@ -96,18 +177,38 @@ def test_updates_partial_route_200(gui_client: TestClient) -> None:
     assert t("updates_section_title", "en") in r.text
 
 
+def test_updates_post_csrf_get_redirects(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    for path in ("/system/updates/check", "/system/updates/apply"):
+        r = gui_client.get(path, follow_redirects=False)
+        assert r.status_code == 303, path
+        assert r.headers["location"] == "/system/updates"
+        assert "application/json" not in (r.headers.get("content-type") or "")
+        r = gui_client.get(f"{path}?error=csrf", follow_redirects=False)
+        assert r.status_code == 303, path
+        assert r.headers["location"] == "/system/updates?error=csrf"
+
+
 def test_apply_rejects_wrong_phrase(gui_client: TestClient) -> None:
     gui_client.get("/view/pro", follow_redirects=True)
-    home = gui_client.get("/")
-    csrf = ""
-    for line in home.text.split('name="csrf_token" value="'):
-        if len(line) > 10:
-            csrf = line.split('"', 1)[0]
-            break
+    page = gui_client.get("/system/updates")
+    csrf = csrf_from_html(page.text)
     r = gui_client.post(
         "/system/updates/apply",
         data={"csrf_token": csrf, "confirm": "NOPE"},
         follow_redirects=False,
     )
     assert r.status_code == 303
+    assert r.headers["location"] == "/system/updates?error=updates_confirm"
     assert UPDATE_APPLY_PHRASE == "APPLY UPDATE"
+
+
+def test_apply_csrf_failure_redirects_to_updates_page(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.post(
+        "/system/updates/apply",
+        data={"csrf_token": "bogus", "confirm": UPDATE_APPLY_PHRASE},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"] == "/system/updates?error=csrf"

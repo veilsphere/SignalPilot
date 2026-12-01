@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "Updates",
+  "panel_heading_updates": "Updates",
+  "intro_updates": "Git auf Fast-Forward-Updates von origin prüfen. Wird nur nach Ihrer Bestätigung angewendet — nie automatisch und schaltet nicht auf Live.",
+  "pro_help_updates": "„Prüfen“ holt von origin. „Anwenden“ erscheint nur bei möglichem Fast-Forward und sauberem Arbeitsbaum.",
+  "updates_status_not_a_git_checkout": "Diese Installation ist kein Git-Checkout — Fast-Forward-Updates von origin sind hier nicht verfügbar.",
+  "updates_status_deployed_install": "Bereitgestellte Installation (kein Git-Checkout). Angezeigter Commit stammt aus dem Deploy-Stempel — Fast-Forward von origin ist hier nicht möglich."
 }

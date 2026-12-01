@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "업데이트",
+  "panel_heading_updates": "업데이트",
+  "intro_updates": "origin에서 fast-forward 업데이트를 확인합니다. 확인 후에만 적용 — 자동 적용이나 라이브 전환 없음.",
+  "pro_help_updates": "「확인」은 origin을 가져옵니다. 「적용」은 fast-forward 가능하고 작업 트리가 깨끗할 때만 표시됩니다.",
+  "updates_status_not_a_git_checkout": "이 설치는 git 체크아웃이 아닙니다 — origin fast-forward 업데이트를 여기서 사용할 수 없습니다.",
+  "updates_status_deployed_install": "배포 설치(git 체크아웃 아님). 표시된 커밋은 배포 스탬프에서 — origin fast-forward는 여기서 불가."
 }

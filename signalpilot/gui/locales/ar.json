@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "التحديثات",
+  "panel_heading_updates": "التحديثات",
+  "intro_updates": "التحقق من تحديثات fast-forward من origin. يُطبَّق فقط بتأكيدك — لا يطبَّق تلقائياً ولا يفعّل التداول الحي.",
+  "pro_help_updates": "«تحقق» يجلب من origin. «تطبيق» يظهر فقط عند إمكانية fast-forward وشجرة عمل نظيفة.",
+  "updates_status_not_a_git_checkout": "هذا التثبيت ليس checkout لـ git — تحديثات fast-forward من origin غير متاحة هنا.",
+  "updates_status_deployed_install": "تثبيت منشور (ليس checkout لـ git). الالتزام المعروض من ختم النشر — fast-forward من origin غير متاح هنا."
 }

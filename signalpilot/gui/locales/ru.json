@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "Обновления",
+  "panel_heading_updates": "Обновления",
+  "intro_updates": "Проверка fast-forward обновлений с origin. Применяется только с вашим подтверждением — не автоматически и не включает live.",
+  "pro_help_updates": "«Проверить» загружает с origin. «Применить» появляется только при возможном fast-forward и чистом дереве.",
+  "updates_status_not_a_git_checkout": "Эта установка не является git checkout — fast-forward с origin здесь недоступен.",
+  "updates_status_deployed_install": "Развёрнутая установка (не git checkout). Показанный коммит из метки деплоя — fast-forward с origin здесь недоступен."
 }

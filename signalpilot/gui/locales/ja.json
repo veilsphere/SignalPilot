@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "更新",
+  "panel_heading_updates": "更新",
+  "intro_updates": "origin からの fast-forward 更新を確認します。確認後のみ適用 — 自動適用やライブ有効化はしません。",
+  "pro_help_updates": "「確認」で origin を取得。「適用」は fast-forward 可能で作業ツリーがクリーンなときのみ表示されます。",
+  "updates_status_not_a_git_checkout": "このインストールは git チェックアウトではありません — origin からの fast-forward 更新はここでは利用できません。",
+  "updates_status_deployed_install": "デプロイ済みインストール（git チェックアウトではありません）。表示コミットはデプロイ印から — origin からの fast-forward はここでは不可。"
 }

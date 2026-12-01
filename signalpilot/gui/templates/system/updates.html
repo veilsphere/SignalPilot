@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_settings") %}
+  {% set pro_title = t("panel_heading_updates") %}
+  {% set pro_intro = t("intro_updates") %}
+  {% set pro_help_key = "pro_help_updates" %}
+  {% include "partials/pro_page_header.html" %}
+
+  {% include "partials/overview_updates.html" %}
+</section>
+{% endblock %}

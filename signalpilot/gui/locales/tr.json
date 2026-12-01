@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "Güncellemeler",
+  "panel_heading_updates": "Güncellemeler",
+  "intro_updates": "Origin'den fast-forward güncellemeleri denetleyin. Yalnızca onayınızla uygulanır — otomatik değildir ve canlı modu açmaz.",
+  "pro_help_updates": "«Denetle» origin'den çeker. «Uygula» yalnızca fast-forward mümkün ve çalışma ağacı temizken görünür.",
+  "updates_status_not_a_git_checkout": "Bu kurulum bir git checkout değil — origin'den fast-forward güncellemeler burada kullanılamaz.",
+  "updates_status_deployed_install": "Dağıtılmış kurulum (git checkout değil). Gösterilen commit dağıtım damgasından — origin'den fast-forward burada yok."
 }

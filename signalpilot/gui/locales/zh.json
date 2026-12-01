@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "更新",
+  "panel_heading_updates": "更新",
+  "intro_updates": "检查来自 origin 的 fast-forward 更新。仅在你确认后应用 — 从不自动应用，也不会启用实盘。",
+  "pro_help_updates": "「检查」从 origin 拉取。「应用」仅在可 fast-forward 且工作区干净时显示。",
+  "updates_status_not_a_git_checkout": "此安装不是 git 检出 — 无法在此从 origin 进行 fast-forward 更新。",
+  "updates_status_deployed_install": "已部署安装（非 git 检出）。显示的提交来自部署标记 — 无法在此从 origin fast-forward。"
 }

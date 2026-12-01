@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "Updates",
+  "panel_heading_updates": "Updates",
+  "intro_updates": "Check git for fast-forward updates from origin. Applies only with your confirmation — never auto-applies or enables live trading.",
+  "pro_help_updates": "Use Check to fetch from origin. Apply appears only when a fast-forward is available and the tree is clean.",
+  "updates_status_not_a_git_checkout": "This install is not a git checkout — fast-forward updates from origin are not available here.",
+  "updates_status_deployed_install": "Deployed install (not a git checkout). Shown commit is from the deploy stamp — fast-forward from origin is not available here."
 }

@@ -22,7 +22,7 @@
       <dd><time datetime="{{ update.checked_at }}" class="tabular-nums">{{ update.checked_at_berlin() }}</time></dd>
     </div>
   </dl>
-  <p class="pro-updates-status pill {% if update.status == 'update_available' %}connected{% elif update.status in ('fetch_failed', 'dirty_tree', 'diverged', 'non_fast_forward', 'apply_failed') %}danger{% else %}missing{% endif %}" role="status">
+  <p class="pro-updates-status pill {% if update.status == 'update_available' %}connected{% elif update.status in ('fetch_failed', 'dirty_tree', 'diverged', 'non_fast_forward', 'apply_failed', 'not_a_git_checkout') %}danger{% else %}missing{% endif %}" role="status">
     {{ t(update.message_key) }}
     {% if update.behind > 0 %} · {{ t("updates_behind") }}: {{ update.behind }}{% endif %}
     {% if update.ahead > 0 %} · {{ t("updates_ahead") }}: {{ update.ahead }}{% endif %}

@@ -586,5 +586,11 @@
   "regime_state_caution": "Caution",
   "regime_state_high_risk": "High risk",
   "regime_state_crisis": "Crisis",
-  "regime_state_unknown": "Unknown"
+  "regime_state_unknown": "Unknown",
+  "nav_updates": "Mises à jour",
+  "panel_heading_updates": "Mises à jour",
+  "intro_updates": "Vérifier les mises à jour fast-forward depuis origin. S'applique uniquement avec votre confirmation — jamais automatique ni passage en live.",
+  "pro_help_updates": "« Vérifier » interroge origin. « Appliquer » n'apparaît que si un fast-forward est possible et l'arbre est propre.",
+  "updates_status_not_a_git_checkout": "Cette installation n'est pas un checkout git — les mises à jour fast-forward depuis origin ne sont pas disponibles ici.",
+  "updates_status_deployed_install": "Installation déployée (pas un checkout git). Le commit affiché provient du tampon de déploiement — fast-forward depuis origin indisponible ici."
 }

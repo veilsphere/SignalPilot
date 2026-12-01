@@ -228,8 +228,8 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/control/pause-l1": "/system/emergency",
     "/control/emergency/l2": "/system/emergency",
     "/control/emergency/l3": "/system/emergency",
-    "/system/updates/check": "/",
-    "/system/updates/apply": "/",
+    "/system/updates/check": "/system/updates",
+    "/system/updates/apply": "/system/updates",
 }
 
 
@@ -1292,6 +1292,10 @@ def system_audit(request: Request) -> Any:
     return _system_template(request, "system/audit.html", rows=rows)
 
 
+def _updates_htmx(request: Request) -> bool:
+    return (request.headers.get("HX-Request") or "").lower() == "true"
+
+
 def _update_response(request: Request, *, do_fetch: bool) -> Any:
     denied = _need_auth(request)
     if denied:
@@ -1303,6 +1307,15 @@ def _update_response(request: Request, *, do_fetch: bool) -> Any:
         "partials/overview_updates.html",
         _ctx(request, update=snap),
     )
+
+
+def _updates_post_response(request: Request, *, do_fetch: bool) -> Any:
+    body = _update_response(request, do_fetch=do_fetch)
+    if isinstance(body, RedirectResponse):
+        return body
+    if _updates_htmx(request):
+        return body
+    return RedirectResponse("/system/updates", status_code=303)
 
 
 
@@ -1317,6 +1330,13 @@ def tickers_partial(request: Request) -> Any:
         _ctx(request, header_tickers=fetch_header_tickers()),
     )
 
+@router.get("/system/updates", response_class=HTMLResponse, response_model=None)
+def system_updates(request: Request) -> Any:
+    root: Path = request.app.state.root
+    snap = check_for_updates(root, app_version=__version__, do_fetch=False)
+    return _system_template(request, "system/updates.html", update=snap)
+
+
 @router.get("/partials/updates", response_class=HTMLResponse, response_model=None)
 def updates_partial(request: Request) -> Any:
     return _update_response(request, do_fetch=True)
@@ -1330,7 +1350,7 @@ def updates_check(request: Request, csrf_token: str | None = Form(None)) -> Any:
     bad = _check_csrf(request, csrf_token)
     if bad:
         return bad
-    return _update_response(request, do_fetch=True)
+    return _updates_post_response(request, do_fetch=True)
 
 
 @router.post("/system/updates/apply", response_class=HTMLResponse, response_model=None)
@@ -1346,9 +1366,11 @@ def updates_apply(
     if bad:
         return bad
     if confirm.strip() != UPDATE_APPLY_PHRASE:
-        return RedirectResponse("/?error=updates_confirm", status_code=303)
+        return RedirectResponse("/system/updates?error=updates_confirm", status_code=303)
     root: Path = request.app.state.root
     snap = apply_fast_forward(root, app_version=__version__)
+    if not _updates_htmx(request):
+        return RedirectResponse("/system/updates", status_code=303)
     return templates.TemplateResponse(
         request,
         "partials/overview_updates.html",

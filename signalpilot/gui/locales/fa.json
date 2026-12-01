@@ -586,5 +586,11 @@
   "regime_state_caution": "احتیاط",
   "regime_state_high_risk": "پرریسک",
   "regime_state_crisis": "بحران",
-  "regime_state_unknown": "نامشخص"
+  "regime_state_unknown": "نامشخص",
+  "nav_updates": "به‌روزرسانی",
+  "panel_heading_updates": "به‌روزرسانی",
+  "intro_updates": "بررسی به‌روزرسانی fast-forward از origin. فقط با تأیید شما اعمال می‌شود — هرگز خودکار نیست و حالت زنده را فعال نمی‌کند.",
+  "pro_help_updates": "«بررسی» از origin واکشی می‌کند. «اعمال» فقط وقتی fast-forward ممکن است و درخت تمیز است نمایش داده می‌شود.",
+  "updates_status_not_a_git_checkout": "این نصب یک checkout گیت نیست — به‌روزرسانی fast-forward از origin اینجا در دسترس نیست.",
+  "updates_status_deployed_install": "نصب deploy شده (checkout گیت نیست). کامیت نمایش‌داده‌شده از مهر deploy است — fast-forward از origin اینجا ممکن نیست."
 }
