@@ -102,6 +102,8 @@
   "nav_logout": "로그아웃",
   "nav_logs": "로그",
   "nav_main": "주 탐색",
+  "nav_open_menu": "메뉴 열기",
+  "nav_close_menu": "메뉴 닫기",
   "nav_mode": "모드",
   "nav_risk": "리스크",
   "nav_setup": "설정",

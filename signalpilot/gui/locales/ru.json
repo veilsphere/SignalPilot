@@ -102,6 +102,8 @@
   "nav_logout": "Выход",
   "nav_logs": "Журналы",
   "nav_main": "Основная навигация",
+  "nav_open_menu": "Открыть меню",
+  "nav_close_menu": "Закрыть меню",
   "nav_mode": "Режим",
   "nav_risk": "Риск",
   "nav_setup": "Настройка",

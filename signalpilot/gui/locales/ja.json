@@ -102,6 +102,8 @@
   "nav_logout": "ログアウト",
   "nav_logs": "ログ",
   "nav_main": "メインナビゲーション",
+  "nav_open_menu": "メニューを開く",
+  "nav_close_menu": "メニューを閉じる",
   "nav_mode": "モード",
   "nav_risk": "リスク",
   "nav_setup": "セットアップ",

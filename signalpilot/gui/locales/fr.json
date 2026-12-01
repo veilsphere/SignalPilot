@@ -102,6 +102,8 @@
   "nav_logout": "Déconnexion",
   "nav_logs": "Journaux",
   "nav_main": "Navigation principale",
+  "nav_open_menu": "Ouvrir le menu",
+  "nav_close_menu": "Fermer le menu",
   "nav_mode": "Mode",
   "nav_risk": "Risque",
   "nav_setup": "Configuration",

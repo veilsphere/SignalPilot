@@ -102,6 +102,8 @@
   "nav_logout": "退出",
   "nav_logs": "日志",
   "nav_main": "主导航",
+  "nav_open_menu": "打开菜单",
+  "nav_close_menu": "关闭菜单",
   "nav_mode": "模式",
   "nav_risk": "风险",
   "nav_setup": "设置",

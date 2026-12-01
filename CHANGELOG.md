@@ -2,6 +2,11 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Web GUI mobile header and navigation drawer (2026-12-01)
+
+- Operator dashboard at phone widths (~390px) gets a hamburger that opens an off-canvas sidebar drawer (RTL-safe), backdrop dismiss, and a compact header row so tickers scroll inside the bar instead of widening the page. Language, theme, and logout stay in the header.
+- Locale keys `nav_open_menu` / `nav_close_menu` in all 12 languages. Tests: `tests/test_gui_mobile_header.py`.
+
 ### Telegram worker status and start/stop of the trader unit (2026-12-01)
 
 - `/start` and `/status` could show the worker as off (and close the entry gate) while `signalpilot-trader.service` was running, because `signalpilot-telegram.service` did not set `SIGNALPILOT_TRADER_UNIT`. The telegram unit now sets that env var so status uses unprivileged `systemctl is-active`, same as the dashboard.

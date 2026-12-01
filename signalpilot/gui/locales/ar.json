@@ -102,6 +102,8 @@
   "nav_logout": "خروج",
   "nav_logs": "السجلات",
   "nav_main": "التنقل الرئيسي",
+  "nav_open_menu": "فتح القائمة",
+  "nav_close_menu": "إغلاق القائمة",
   "nav_mode": "الوضع",
   "nav_risk": "المخاطر",
   "nav_setup": "الإعداد",

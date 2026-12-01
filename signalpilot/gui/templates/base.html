@@ -15,8 +15,10 @@
 {% from "partials/sp_icons.html" import nav_ico %}
 <body class="lang-{{ lang }}{% if ui_view == 'simple' %} sp-simple-shell{% else %} sp-pro-shell{% endif %}">
   <a class="skip-link" href="#main">{{ t("skip_to_content") }}</a>
+  <div id="sp-nav-backdrop" class="sp-nav-backdrop" hidden aria-hidden="true"></div>
   <div class="shell">
-    <aside class="sidebar sp-sidebar" aria-label="{{ t('nav_main') }}">
+    <aside id="sp-sidebar" class="sidebar sp-sidebar" aria-label="{{ t('nav_main') }}">
+      <button type="button" class="sp-nav-drawer-close" aria-label="{{ t('nav_close_menu') }}">{{ nav_ico('close') }}</button>
       <a class="brand sp-brand" href="/" dir="ltr">
         <img class="sp-brand-wordmark sp-wordmark-on-dark" src="/static/brand/logo-wordmark.png" width="228" height="60" alt="SignalPilot" />
         <img class="sp-brand-wordmark sp-wordmark-on-light" src="/static/brand/logo-wordmark-light.png" width="228" height="60" alt="" aria-hidden="true" />
@@ -126,6 +128,7 @@
     <div class="workspace">
       <div class="sp-chrome{% if ui_view == 'simple' %} sp-chrome-simple{% endif %}">
         <header class="sp-topbar">
+          <button type="button" class="sp-nav-toggle" id="sp-nav-toggle" aria-controls="sp-sidebar" aria-expanded="false" aria-label="{{ t('nav_open_menu') }}">{{ nav_ico('menu') }}</button>
           <div
             id="sp-header-tickers"
             class="tickers sp-tickers{% if ui_view != 'simple' %} sp-pro-tickers{% endif %}"

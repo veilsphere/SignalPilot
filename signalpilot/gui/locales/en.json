@@ -102,6 +102,8 @@
   "nav_logout": "Logout",
   "nav_logs": "Logs",
   "nav_main": "Main navigation",
+  "nav_open_menu": "Open menu",
+  "nav_close_menu": "Close menu",
   "nav_mode": "Mode",
   "nav_risk": "Risk",
   "nav_setup": "Setup",
