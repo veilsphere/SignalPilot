@@ -130,7 +130,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS market_regime (
             id INTEGER PRIMARY KEY CHECK (id = 1),
-            state TEXT NOT NULL DEFAULT 'NORMAL',
+            state TEXT NOT NULL DEFAULT 'UNKNOWN',
             source TEXT,
             revision INTEGER,
             confidence REAL,
@@ -188,7 +188,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         if cur.fetchone() is None:
             if table == "market_regime":
                 conn.execute(
-                    "INSERT INTO market_regime (id, state, received_at) VALUES (1, 'NORMAL', ?)",
+                    "INSERT INTO market_regime (id, state, received_at) VALUES (1, 'UNKNOWN', ?)",
                     (_utc_now_iso(),),
                 )
             else:
@@ -197,6 +197,30 @@ def init_schema(conn: sqlite3.Connection) -> None:
                     (*default, _utc_now_iso()),
                 )
             conn.commit()
+    _migrate_seeded_normal_regime(conn)
+
+
+def _migrate_seeded_normal_regime(conn: sqlite3.Connection) -> None:
+    """Replace a leftover schema seed of NORMAL (no ingest) with UNKNOWN.
+
+    A real MyTraderBot ingest always stores source='mtb_api' (or another source)
+    and writes a regime state_transition. Do not rewrite those rows.
+    """
+    cur = conn.execute("SELECT state, source FROM market_regime WHERE id = 1")
+    row = cur.fetchone()
+    if row is None:
+        return
+    if str(row["state"]).upper() != "NORMAL":
+        return
+    if row["source"]:
+        return
+    n = conn.execute(
+        "SELECT COUNT(*) FROM state_transitions WHERE entity_type = 'regime'"
+    ).fetchone()[0]
+    if int(n) != 0:
+        return
+    conn.execute("UPDATE market_regime SET state = 'UNKNOWN' WHERE id = 1")
+    conn.commit()
 
 
 def _migrate_schema(conn: sqlite3.Connection) -> None:

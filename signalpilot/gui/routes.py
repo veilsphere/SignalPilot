@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +122,7 @@ _ERROR_KEYS = {
     "preset": "error_preset_missing",
     "keys_live": "error_keys_live",
     "updates_confirm": "updates_error_confirm",
+    "config_write": "error_config_write",
 }
 
 _FLASH_KEYS = {
@@ -130,6 +132,24 @@ _FLASH_KEYS = {
     "stopped": "stopped",
     "killed": "killed",
 }
+
+logger = logging.getLogger(__name__)
+
+
+def _config_write_redirect(target: str) -> RedirectResponse:
+    return RedirectResponse(f"{target}?error=config_write", status_code=303)
+
+
+def _save_config_or_redirect(
+    cfg: AppConfig, path: Path, *, error_target: str
+) -> RedirectResponse | None:
+    """Return a friendly redirect instead of HTTP 500 when the config file is unwritable."""
+    try:
+        save_app_config(cfg, path)
+    except OSError:
+        logger.exception("Failed to write application config")
+        return _config_write_redirect(error_target)
+    return None
 
 
 def _lang(request: Request) -> str:
@@ -395,18 +415,30 @@ def healthz() -> dict[str, str]:
 
 
 def _safe_return_path(request: Request) -> str:
+    """Stay on this app. Protocol-relative referers must not redirect away."""
     referer = request.headers.get("referer") or "/"
-    if referer.startswith("/"):
-        return referer
-    if referer.startswith("http://") or referer.startswith("https://"):
+    dest = "/"
+    if referer.startswith("/") and not referer.startswith("//"):
+        dest = referer
+    elif referer.startswith("http://") or referer.startswith("https://"):
         from urllib.parse import urlparse
 
         parsed = urlparse(referer)
         dest = parsed.path or "/"
         if parsed.query:
             dest = f"{dest}?{parsed.query}"
-        return dest
-    return "/"
+    path_part = dest.split("?", 1)[0]
+    if (
+        not dest.startswith("/")
+        or dest.startswith("//")
+        or "\\" in dest
+        or ":" in path_part
+        or "\n" in dest
+        or "\r" in dest
+        or "\0" in dest
+    ):
+        return "/"
+    return dest
 
 
 @router.get("/lang/{code}")
@@ -664,15 +696,21 @@ async def setup_save(
     if market_type == "usdt_swap" and not caps.usdt_swap:
         return RedirectResponse("/setup?error=swap", status_code=303)
     cfg = merge_setup_into_config(cfg, exchange=exchange, market_type=market_type)
-    save_app_config(cfg, config_path)
-    save_secrets_from_form(
-        mtb_key=mtb_key or None,
-        exchange_key=exchange_key or None,
-        exchange_secret=exchange_secret or None,
-        passphrase=passphrase or None,
-        uid=uid or None,
-        env_path=request.app.state.env_path,
-    )
+    failed = _save_config_or_redirect(cfg, config_path, error_target="/setup")
+    if failed:
+        return failed
+    try:
+        save_secrets_from_form(
+            mtb_key=mtb_key or None,
+            exchange_key=exchange_key or None,
+            exchange_secret=exchange_secret or None,
+            passphrase=passphrase or None,
+            uid=uid or None,
+            env_path=request.app.state.env_path,
+        )
+    except OSError:
+        logger.exception("Failed to write env settings")
+        return _config_write_redirect("/setup")
     return RedirectResponse("/setup?flash=saved", status_code=303)
 
 
@@ -719,7 +757,9 @@ def mode_save(
             return RedirectResponse("/mode?error=withdraw", status_code=303)
     no_wd = bool(no_withdrawal) if mode in ("testnet", "live") else False
     cfg = merge_mode_into_config(cfg, mode=mode, no_withdrawal=no_wd)
-    save_app_config(cfg, config_path)
+    failed = _save_config_or_redirect(cfg, config_path, error_target="/mode")
+    if failed:
+        return failed
     return RedirectResponse("/mode?flash=saved", status_code=303)
 
 
@@ -759,7 +799,9 @@ def risk_save(
         leverage=max(1, leverage),
         flatten_on_kill=bool(flatten_on_kill),
     )
-    save_app_config(cfg, config_path)
+    failed = _save_config_or_redirect(cfg, config_path, error_target="/risk")
+    if failed:
+        return failed
     return RedirectResponse("/risk?flash=saved", status_code=303)
 
 
@@ -815,7 +857,9 @@ def filters_save(
         symbol_deny=parse_csv_list(symbol_deny),
         side_allow=sides,
     )
-    save_app_config(cfg, config_path)
+    failed = _save_config_or_redirect(cfg, config_path, error_target="/filters")
+    if failed:
+        return failed
     return RedirectResponse("/filters?flash=saved", status_code=303)
 
 
@@ -853,14 +897,18 @@ def simple_start(
         cfg = merge_setup_into_config(
             cfg, exchange=exchange.strip(), market_type=cfg.exchange.market_type
         )
-    save_secrets_from_form(
-        mtb_key=mtb_key or None,
-        exchange_key=exchange_key or None,
-        exchange_secret=exchange_secret or None,
-        passphrase=passphrase or None,
-        uid=uid or None,
-        env_path=env_path,
-    )
+    try:
+        save_secrets_from_form(
+            mtb_key=mtb_key or None,
+            exchange_key=exchange_key or None,
+            exchange_secret=exchange_secret or None,
+            passphrase=passphrase or None,
+            uid=uid or None,
+            env_path=env_path,
+        )
+    except OSError:
+        logger.exception("Failed to write env settings")
+        return _config_write_redirect("/")
     if mode_choice == "live":
         if live_confirm.strip() != LIVE_CONFIRM_PHRASE:
             return RedirectResponse("/?error=live", status_code=303)
@@ -877,9 +925,13 @@ def simple_start(
         data["exchange"]["i_confirm_no_withdrawal_permission"] = True
         cfg = AppConfig.model_validate(data)
     cfg = mark_setup_complete(cfg)
-    if not config_path.is_file():
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-    save_app_config(cfg, config_path)
+    try:
+        if not config_path.is_file():
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+        save_app_config(cfg, config_path)
+    except OSError:
+        logger.exception("Failed to write application config")
+        return _config_write_redirect("/")
     BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
     flash = "started"
     if mode_choice == "paper" and not trading_keys_ready(env_path, cfg):
@@ -897,7 +949,11 @@ def control_start(request: Request, csrf_token: str = Form(...)) -> RedirectResp
         return bad
     root, config_path, data_dir = _paths(request)
     if not config_path.is_file():
-        save_app_config(load_app_config(None), config_path)
+        failed = _save_config_or_redirect(
+            load_app_config(None), config_path, error_target="/"
+        )
+        if failed:
+            return failed
     cfg = load_app_config(config_path)
     BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
     return RedirectResponse("/?flash=started", status_code=303)

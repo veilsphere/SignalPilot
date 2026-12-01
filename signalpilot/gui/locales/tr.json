@@ -344,6 +344,7 @@
   "btn_start_live": "Canlı modda başlat",
   "error_preset_missing": "Başlamadan önce bir ön ayar seçin.",
   "error_keys_live": "Canlı başlatma için kayıtlı MTB ve borsa API anahtarları gerekir (KuCoin parolası gerekiyorsa).",
+  "error_config_write": "Ayarlar kaydedilemedi. Pano sürecinin configs klasörüne (ve .env dosyasına) yazma izni gerekir. Root ile bir dağıtımdan sonra uygulama dizinini servis kullanıcısına chown edin ve yeniden deneyin.",
   "flash_started_keys_warn": "Kağıt modda başlatıldı. Sinyaller ve canlı için API anahtarlarını ekleyin.",
   "simple_selected_preset": "Etkin ön ayar",
   "preset_paper_practice_title": "Practice",

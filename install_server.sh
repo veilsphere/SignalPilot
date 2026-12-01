@@ -30,7 +30,17 @@ else
   # Copy from the directory containing this script when installing from a checkout.
   SRC="$(cd "$(dirname "$0")" && pwd)"
   if [[ "$SRC" != "$APP_DIR" ]]; then
-    rsync -a --exclude .venv --exclude data --exclude .git "$SRC"/ "$APP_DIR"/
+    # rsync -a preserves the source owner (often uid 1000). The GUI runs as
+    # $APP_USER, so never leave the tree owned by the deploying user. Do not
+    # overwrite an existing .env, data/, or configs/local.yaml.
+    rsync -a \
+      --exclude .venv \
+      --exclude data \
+      --exclude .git \
+      --exclude .env \
+      --exclude .env.* \
+      --exclude configs/local.yaml \
+      "$SRC"/ "$APP_DIR"/
   fi
 fi
 
@@ -45,8 +55,10 @@ mkdir -p "$APP_DIR/data" "$APP_DIR/configs"
 if [[ ! -f "$APP_DIR/.env" ]]; then
   cp "$APP_DIR/.env.example" "$APP_DIR/.env"
 fi
-chmod 600 "$APP_DIR/.env" || true
+# Required after every rsync/copy: otherwise Setup POST cannot write
+# configs/local.yaml and the dashboard returns HTTP 500.
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
+chmod 600 "$APP_DIR/.env" || true
 
 install -m 644 "$APP_DIR/packaging/signalpilot.service" /etc/systemd/system/signalpilot.service
 systemctl daemon-reload

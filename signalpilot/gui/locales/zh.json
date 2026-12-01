@@ -344,6 +344,7 @@
   "btn_start_live": "以实盘模式启动",
   "error_preset_missing": "启动前请先选择预设。",
   "error_keys_live": "实盘启动需要已保存的 MTB 和交易所 API 密钥（如适用需 KuCoin 口令）。",
+  "error_config_write": "无法保存设置。控制面板进程需要有权写入 configs 目录（以及 .env）。以 root 部署后，请将应用目录的所有者改为服务用户，然后重试。",
   "flash_started_keys_warn": "已在纸上模式启动。请添加 API 密钥以接收信号或实盘交易。",
   "simple_selected_preset": "当前预设",
   "preset_paper_practice_title": "Practice",

@@ -350,6 +350,7 @@
   "btn_start_live": "Start in live mode",
   "error_preset_missing": "Select a preset before starting.",
   "error_keys_live": "Live start requires saved MTB and exchange API keys (and KuCoin passphrase when applicable).",
+  "error_config_write": "Could not save settings. The dashboard process needs write permission for the configs directory (and .env). After a root deploy, chown the app directory to the service user and try again.",
   "flash_started_keys_warn": "Started in paper mode. Add API keys for signals and live trading.",
   "simple_selected_preset": "Active preset",
   "preset_paper_practice_title": "Practice",

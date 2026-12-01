@@ -11,6 +11,27 @@ python3 -m venv .venv
 
 Copy `.env.example` → `.env` (never commit). Set permissions `chmod 600 .env`.
 
+## Updating a server install
+
+The systemd unit runs as `signalpilot`. A root `rsync -a` keeps the source file
+owner (often uid 1000), so Setup cannot create `configs/local.yaml` and the
+dashboard returns HTTP 500 until ownership is fixed.
+
+After every copy to `/opt/signalpilot`:
+
+```bash
+# Do not overwrite .env, data/, or configs/local.yaml.
+rsync -a --exclude .venv --exclude data --exclude .git \
+  --exclude .env --exclude .env.* --exclude configs/local.yaml \
+  /path/to/checkout/ /opt/signalpilot/
+chown -R signalpilot:signalpilot /opt/signalpilot
+chmod 600 /opt/signalpilot/.env
+systemctl restart signalpilot.service   # GUI only; leave paper/live mode unchanged
+```
+
+`install_server.sh` already performs this chown/chmod after its rsync. Default
+mode stays paper; do not start live from a deploy.
+
 ## Run (paper — default)
 
 ```bash

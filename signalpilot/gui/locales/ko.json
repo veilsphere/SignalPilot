@@ -344,6 +344,7 @@
   "btn_start_live": "라이브 모드로 시작",
   "error_preset_missing": "시작 전 프리셋을 선택하세요.",
   "error_keys_live": "라이브 시작에는 저장된 MTB 및 거래소 API 키(해당 시 KuCoin passphrase)가 필요합니다.",
+  "error_config_write": "설정을 저장할 수 없습니다. 대시보드 프로세스에 configs 디렉터리(및 .env)에 대한 쓰기 권한이 필요합니다. root로 배포한 뒤에는 앱 디렉터리 소유자를 서비스 사용자로 바꾼 다음 다시 시도하세요.",
   "flash_started_keys_warn": "페이퍼 모드로 시작했습니다. 신호 및 라이브용 API 키를 추가하세요.",
   "simple_selected_preset": "활성 프리셋",
   "preset_paper_practice_title": "Practice",

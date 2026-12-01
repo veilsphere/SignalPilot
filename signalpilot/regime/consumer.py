@@ -81,10 +81,15 @@ class MarketRegimeConsumer:
             return RegimeState.unknown
 
     def allows_new_entries(self) -> bool:
-        state = self.effective_state()
         if self._cached.source == "stablecoin_depeg":
             return False
-        return state in (RegimeState.normal, RegimeState.caution)
+        state = self.effective_state()
+        if state in (RegimeState.normal, RegimeState.caution):
+            return True
+        current = storage.load_market_regime(self.conn)
+        # Optional feed: a seed/missing UNKNOWN must not block entries.
+        # Expired or ingested crisis/high-risk labels still block.
+        return current.state == RegimeState.unknown and not current.source
 
     def ingest_depeg_alert(self, payload: dict[str, Any]) -> bool:
         """Record depeg alert without auto-liquidating (master prompt: unverified alert)."""

@@ -344,6 +344,7 @@
   "btn_start_live": "Запуск в live",
   "error_preset_missing": "Выберите пресет перед запуском.",
   "error_keys_live": "Для live нужны сохранённые ключи MTB и биржи (и passphrase KuCoin при необходимости).",
+  "error_config_write": "Не удалось сохранить настройки. Процессу панели нужна запись в каталог configs (и файл .env). После развёртывания от root смените владельца каталога приложения на пользователя службы и повторите попытку.",
   "flash_started_keys_warn": "Запущено в бумажном режиме. Добавьте API-ключи для сигналов и live.",
   "simple_selected_preset": "Активный пресет",
   "preset_paper_practice_title": "Practice",

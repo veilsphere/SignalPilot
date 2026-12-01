@@ -344,6 +344,7 @@
   "btn_start_live": "ライブモードで開始",
   "error_preset_missing": "開始前にプリセットを選択してください。",
   "error_keys_live": "ライブ開始には保存済みのMTB・取引所APIキー（必要ならKuCoinパスフレーズ）が必要です。",
+  "error_config_write": "設定を保存できませんでした。ダッシュボードのプロセスには configs ディレクトリ（および .env）への書き込み権限が必要です。root でデプロイしたあとは、アプリディレクトリの所有者をサービスユーザーに変更してから再試行してください。",
   "flash_started_keys_warn": "ペーパーモードで開始しました。シグナルとライブ用にAPIキーを追加してください。",
   "simple_selected_preset": "使用中のプリセット",
   "preset_paper_practice_title": "Practice",

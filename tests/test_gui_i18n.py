@@ -221,3 +221,20 @@ def test_nav_unknown_is_localized_not_status_token() -> None:
     assert t("nav_unknown", "fa") == "نیاز به بررسی"
     assert t("panel_heading_unknown", "en") == "Unconfirmed orders"
     assert t("panel_heading_unknown", "fa") == "سفارش‌های تأییدنشده"
+
+
+def test_fa_dashboard_copy_is_translated() -> None:
+    """Persian leftovers on general dashboard copy; regime keys are owned elsewhere."""
+    samples = (
+        "intro_overview_connections",
+        "overview_results_title",
+        "results_no_history",
+        "logs_empty_help",
+        "intro_signals",
+    )
+    for key in samples:
+        fa = t(key, "fa")
+        en = t(key, "en")
+        assert fa != en, key
+        assert fa
+

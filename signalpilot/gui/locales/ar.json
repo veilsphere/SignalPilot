@@ -344,6 +344,7 @@
   "btn_start_live": "البدء بوضع حي",
   "error_preset_missing": "اختر إعدادًا قبل البدء.",
   "error_keys_live": "يتطلب البدء الحي مفاتيح MTB والبورصة المحفوظة (ومعبّر KuCoin عند الحاجة).",
+  "error_config_write": "تعذر حفظ الإعدادات. تحتاج عملية لوحة التحكم إلى صلاحية الكتابة على مجلد configs (وملف .env). بعد النشر بحساب root، انقل ملكية مجلد التطبيق إلى مستخدم الخدمة ثم أعد المحاولة.",
   "flash_started_keys_warn": "بدأ بوضع الورق. أضف مفاتيح API للإشارات والتداول الحي.",
   "simple_selected_preset": "الإعداد النشط",
   "preset_paper_practice_title": "Practice",

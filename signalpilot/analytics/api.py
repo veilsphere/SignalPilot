@@ -3,11 +3,30 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Request
+
+from signalpilot.gui.configio import load_app_config
+from signalpilot.storage import db as storage
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
+
+
+def _app_db_path(request: Request) -> Path:
+    """Use the dashboard's configured database only — never a client-supplied path."""
+    data_dir = Path(request.app.state.data_dir)
+    cfg_path = Path(request.app.state.config_path)
+    cfg = load_app_config(cfg_path if cfg_path.is_file() else None)
+    return Path(cfg.db_path or (data_dir / "signalpilot.db"))
+
+
+def _connect_app_db(request: Request) -> sqlite3.Connection:
+    path = _app_db_path(request)
+    conn = storage.connect(path)
+    storage.init_schema(conn)
+    return conn
 
 
 def _metrics(conn: sqlite3.Connection) -> dict[str, Any]:
@@ -31,17 +50,10 @@ def _metrics(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 @router.get("/exposure")
-def analytics_exposure(db_path: str, venue: str = "paper") -> dict[str, Any]:
-    from pathlib import Path
-
+def analytics_exposure(request: Request, venue: str = "paper") -> dict[str, Any]:
     from signalpilot.risk.portfolio import aggregate_exposure
-    from signalpilot.storage import db as storage
 
-    path = Path(db_path)
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="db_not_found")
-    conn = storage.connect(path)
-    storage.init_schema(conn)
+    conn = _connect_app_db(request)
     try:
         exp = aggregate_exposure(conn, venue=venue)
         return {
@@ -55,18 +67,11 @@ def analytics_exposure(db_path: str, venue: str = "paper") -> dict[str, Any]:
 
 
 @router.get("/portfolio")
-def analytics_portfolio(db_path: str, venues: str = "binance,kucoin") -> dict[str, Any]:
-    from pathlib import Path
-
+def analytics_portfolio(request: Request, venues: str = "binance,kucoin") -> dict[str, Any]:
     from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
-    from signalpilot.storage import db as storage
 
-    path = Path(db_path)
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="db_not_found")
     labels = [v.strip() for v in venues.split(",") if v.strip()]
-    conn = storage.connect(path)
-    storage.init_schema(conn)
+    conn = _connect_app_db(request)
     try:
         reg = PortfolioRiskRegistry()
         reg.refresh_labels(conn, labels)
@@ -80,16 +85,8 @@ def analytics_portfolio(db_path: str, venues: str = "binance,kucoin") -> dict[st
 
 
 @router.get("/summary")
-def analytics_summary(db_path: str) -> dict[str, Any]:
-    from pathlib import Path
-
-    from signalpilot.storage import db as storage
-
-    path = Path(db_path)
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="db_not_found")
-    conn = storage.connect(path)
-    storage.init_schema(conn)
+def analytics_summary(request: Request) -> dict[str, Any]:
+    conn = _connect_app_db(request)
     try:
         return _metrics(conn)
     finally:

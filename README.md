@@ -55,6 +55,12 @@ sudo bash install_server.sh
 docker compose up -d --build
 ```
 
+When updating an existing `/opt/signalpilot` tree, always
+`chown -R signalpilot:signalpilot /opt/signalpilot` after rsync (then
+`chmod 600 .env`). `rsync -a` preserves the desktop uid, and the GUI service
+runs as `signalpilot`; without the chown, saving Setup returns HTTP 500.
+Do not overwrite `.env`, `data/`, or `configs/local.yaml`. See `RUNBOOK.md`.
+
 From a laptop via SSH tunnel:
 
 ```bash
@@ -126,6 +132,13 @@ sudo bash install_server.sh
 # یا Docker — پورت فقط روی لوکال‌هاست میزبان
 docker compose up -d --build
 ```
+
+برای به‌روزرسانی درخت موجود در `/opt/signalpilot`، بعد از rsync حتماً
+`chown -R signalpilot:signalpilot /opt/signalpilot` و سپس `chmod 600 .env`
+را اجرا کنید. `rsync -a` مالکیت کاربر دسکتاپ را نگه می‌دارد و سرویس GUI با
+کاربر `signalpilot` اجرا می‌شود؛ بدون این chown، ذخیرهٔ صفحهٔ راه‌اندازی
+خطای HTTP 500 می‌دهد. `.env`، `data/` و `configs/local.yaml` را بازنویسی
+نکنید. جزئیات در `RUNBOOK.md`.
 
 از لپ‌تاپ با تونل SSH:
 

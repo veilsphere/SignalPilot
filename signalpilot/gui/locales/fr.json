@@ -344,6 +344,7 @@
   "btn_start_live": "Démarrer en live",
   "error_preset_missing": "Choisissez un préréglage avant de démarrer.",
   "error_keys_live": "Le live exige des clés MTB et exchange enregistrées (et passphrase KuCoin si besoin).",
+  "error_config_write": "Impossible d'enregistrer les réglages. Le processus du tableau de bord doit pouvoir écrire dans le dossier configs (et le fichier .env). Après un déploiement en root, attribuez le répertoire de l'application à l'utilisateur du service, puis réessayez.",
   "flash_started_keys_warn": "Démarré en papier. Ajoutez des clés API pour signaux et live.",
   "simple_selected_preset": "Préréglage actif",
   "preset_paper_practice_title": "Practice",

@@ -344,6 +344,7 @@
   "btn_start_live": "Im Live-Modus starten",
   "error_preset_missing": "Vor dem Start ein Preset wählen.",
   "error_keys_live": "Live-Start erfordert gespeicherte MTB- und Börsen-API-Keys (ggf. KuCoin-Passphrase).",
+  "error_config_write": "Einstellungen konnten nicht gespeichert werden. Der Dashboard-Prozess braucht Schreibrechte für das Verzeichnis configs (und .env). Nach einem Root-Deploy den App-Ordner dem Dienstbenutzer chownen und erneut versuchen.",
   "flash_started_keys_warn": "Paper-Modus gestartet. API-Keys für Signale und Live hinzufügen.",
   "simple_selected_preset": "Aktives Preset",
   "preset_paper_practice_title": "Practice",

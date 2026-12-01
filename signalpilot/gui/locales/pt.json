@@ -344,6 +344,7 @@
   "btn_start_live": "Iniciar em modo live",
   "error_preset_missing": "Selecione um preset antes de iniciar.",
   "error_keys_live": "Live exige chaves MTB e de exchange salvas (e passphrase KuCoin se aplicável).",
+  "error_config_write": "Não foi possível guardar as definições. O processo do painel precisa de permissão de escrita na pasta configs (e no .env). Depois de um deploy como root, atribua o diretório da aplicação ao utilizador do serviço e tente novamente.",
   "flash_started_keys_warn": "Iniciado em papel. Adicione chaves API para sinais e live.",
   "simple_selected_preset": "Preset ativo",
   "preset_paper_practice_title": "Practice",
