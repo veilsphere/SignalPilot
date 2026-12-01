@@ -1,5 +1,21 @@
 # Test Report
 
+## Latest gate — 2026-12-02 (order audit logs + lighter KuCoin usage)
+
+```
+Command: .venv/bin/pytest -q --tb=short
+Passed: 706 | Failed: 0 | Skipped: 0
+Gate: PASS (independently re-run after review)
+```
+
+**Scope:** Durable `exchange_order_events` plus operator-audit mirrors for place/cancel/close
+/reject/skip; structured KuCoin code, message, and request id from the response already
+received (no extra REST probes). HTTP 429 honors Retry-After (cap 30s) and re-signs each
+retry; definite rejects skip clientOrderId reconcile; account-overview is coalesced for
+~3s; leverage/margin POSTs are cached per symbol; order GET retries are `(0.0, 0.5s)`.
+Rate limiter stays 10/s spot and 5/s futures, with a 0.1s private min interval and 429
+pause. Not claimed production-ready.
+
 ## Latest gate — 2026-12-02 (MyTraderBot API v2.2.0 capital / sizing fields)
 
 ```

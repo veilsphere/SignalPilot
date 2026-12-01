@@ -25,6 +25,8 @@ _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
+_KC_API_HEADER_VALUE = re.compile(r"KC-API-(?:SIGN|KEY|PASSPHRASE)=[^\s]+", re.IGNORECASE)
+
 REDACTED = "***REDACTED***"
 
 
@@ -36,6 +38,10 @@ def redact_text(text: str) -> str:
     out = _REDACT_PATTERNS[0].sub(REDACTED, out)
     for pattern in _REDACT_PATTERNS[1:]:
         out = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", out)
+    out = _KC_API_HEADER_VALUE.sub(
+        lambda m: m.group(0).rsplit("=", 1)[0] + "=" + REDACTED,
+        out,
+    )
     return out
 
 

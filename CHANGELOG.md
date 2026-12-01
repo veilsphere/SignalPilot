@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Order audit logs + lighter KuCoin private API usage (2026-12-02)
+
+- New `exchange_order_events` table and `signalpilot/execution/order_audit.py`: durable
+  place/cancel/close/reject/skip events mirrored to operator audit (`order_place`,
+  `order_place_failed`, `exchange_error`, …) with redacted KuCoin code, message, and
+  request id when present.
+- `signalpilot/exchange/venue_error.py` parses KuCoin HTTP/API errors; adapter hooks
+  persist failures without logging secrets; HTTP 429 honors `Retry-After` (capped) with
+  limited retries and a fresh signature on each attempt.
+- Execution manager skips post-create `fetch_order` reconcile on definite venue rejects;
+  reuses a single equity fetch per entry; KuCoin coalesces account-overview calls (~3s);
+  existing per-symbol leverage/margin cache is kept; order GET retries relaxed to two
+  steps `(0.0, 0.5s)`. Rate limiter stays 10/s spot and 5/s futures, with a 0.1s private
+  min interval and a 429 pause.
+- Orders dashboard explanations prefer stored KuCoin codes (`order_explain_kucoin_code`).
+
 ### Dashboard list pagination (signals, orders, transitions)
 
 - `/system/signals`, `/system/orders`, and `/system/transitions` use SQL `LIMIT`/`OFFSET` with

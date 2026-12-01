@@ -37,6 +37,12 @@ from signalpilot.exchange.kucoin_capabilities import (
     KuCoinRuntimeCaps,
 )
 from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
+from signalpilot.exchange.venue_error import (
+    build_exchange_error,
+    parse_api_error,
+    parse_http_error,
+    should_retry_order_lookup,
+)
 from signalpilot.exchange.precision import (
     format_increment,
     increment_decimals,
@@ -59,7 +65,8 @@ UNSUPPORTED = "UNSUPPORTED"
 _FUTURES_VENUE_BASE: dict[str, str] = {"BTC": "XBT"}
 _FUTURES_DISPLAY_BASE: dict[str, str] = {"XBT": "BTC"}
 
-_ORDER_FETCH_DELAYS_S = (0.0, 0.05, 0.1, 0.2)
+_ORDER_FETCH_DELAYS_S = (0.0, 0.5)
+_ACCOUNT_CACHE_TTL_S = 3.0
 
 _FUTURES_CREATE_ORDER_PARAM_KEYS = frozenset({"marginMode"})
 
@@ -186,6 +193,9 @@ class KuCoinAdapter:
         self._default_margin_mode: Literal["isolated", "cross"] = default_margin_mode
         # Per-symbol leverage/margin after a lazy set_leverage_and_margin call.
         self._symbol_leverage: dict[str, tuple[int, Literal["isolated", "cross"]]] = {}
+        self.order_fetch_delays_s = _ORDER_FETCH_DELAYS_S
+        self._event_hook: Any | None = None
+        self._account_cache: dict[str, tuple[float, Any]] = {}
 
     def connect(self) -> None:
         if not self.api_key or not self.api_secret:
@@ -212,6 +222,128 @@ class KuCoinAdapter:
         except Exception:
             logger.debug("kucoin timestamp sync skipped")
 
+    def set_event_hook(self, hook: Any | None) -> None:
+        """Optional callback for REST errors (installed by ExecutionManager)."""
+        self._event_hook = hook
+
+    def _emit_error_event(
+        self,
+        method: str,
+        path: str,
+        info: Any,
+        *,
+        operator_visible: bool | None = None,
+    ) -> None:
+        hook = self._event_hook
+        if not callable(hook):
+            return
+        if operator_visible is None:
+            operator_visible = not (
+                info.http_status == 404 and method.upper() == "GET" and "orders" in path
+            )
+        try:
+            hook(
+                method=method,
+                path=path,
+                venue_code=info.official_code,
+                venue_message=info.message,
+                request_id=info.request_id,
+                http_status=info.http_status,
+                detail=info.safe_text,
+                is_rate_limited=info.is_rate_limited,
+                operator_visible=operator_visible,
+            )
+        except Exception:
+            logger.debug("kucoin event hook failed", exc_info=True)
+
+    def _auth_headers(self, method: str, endpoint: str, body_s: str) -> dict[str, str]:
+        """Build KuCoin v2 signed headers for one attempt (fresh timestamp)."""
+        if not self.api_key or not self.api_secret:
+            raise ExchangeError("KuCoin credentials missing")
+        ts = str(int(time.time() * 1000))
+        sign = kucoin_sign(
+            self.api_secret,
+            timestamp=ts,
+            method=method,
+            endpoint=endpoint,
+            body=body_s,
+        )
+        headers = {
+            "Content-Type": "application/json",
+            "KC-API-KEY": self.api_key,
+            "KC-API-SIGN": sign,
+            "KC-API-TIMESTAMP": ts,
+            "KC-API-KEY-VERSION": "2",
+        }
+        if self.passphrase:
+            headers["KC-API-PASSPHRASE"] = kucoin_passphrase(self.api_secret, self.passphrase)
+        return headers
+
+    def _request_id_from_response(self, resp: httpx.Response, payload: Any | None = None) -> str | None:
+        from signalpilot.exchange.venue_error import request_id_from_body, request_id_from_headers
+
+        rid = request_id_from_headers(resp.headers)
+        if rid:
+            return rid
+        if isinstance(payload, dict):
+            return request_id_from_body(payload) or (
+                request_id_from_body(payload.get("data")) if isinstance(payload.get("data"), dict) else None
+            )
+        return None
+
+    def _request_with_retries(
+        self,
+        method: str,
+        path: str,
+        *,
+        private: bool,
+        pool: str,
+        send: Any,
+        rate_limit_retries: int = 0,
+    ) -> Any:
+        resp = send()
+        if resp.status_code >= 400:
+            info = parse_http_error(resp.status_code, resp.text or "", headers=resp.headers)
+            if private:
+                self._emit_error_event(method, path, info)
+            if info.is_rate_limited and private and rate_limit_retries < 2:
+                wait = info.retry_after if info.retry_after is not None else 2.0
+                wait = min(max(float(wait), 0.5), 30.0)
+                self._rate.pause(pool, wait)
+                time.sleep(wait)
+                return self._request_with_retries(
+                    method,
+                    path,
+                    private=private,
+                    pool=pool,
+                    send=send,
+                    rate_limit_retries=rate_limit_retries + 1,
+                )
+            raise build_exchange_error(info)
+        try:
+            payload = resp.json()
+        except json.JSONDecodeError:
+            payload = None
+        if isinstance(payload, dict) and payload.get("code") not in ("200000", 200000, None):
+            req_id = self._request_id_from_response(resp, payload)
+            info = parse_api_error(payload.get("code"), payload.get("msg"), request_id=req_id)
+            if private:
+                self._emit_error_event(method, path, info)
+            if info.is_rate_limited and private and rate_limit_retries < 2:
+                wait = 2.0
+                self._rate.pause(pool, wait)
+                time.sleep(wait)
+                return self._request_with_retries(
+                    method,
+                    path,
+                    private=private,
+                    pool=pool,
+                    send=send,
+                    rate_limit_retries=rate_limit_retries + 1,
+                )
+            raise build_exchange_error(info)
+        return payload.get("data") if isinstance(payload, dict) else payload
+
     def _request(
         self,
         method: str,
@@ -220,6 +352,7 @@ class KuCoinAdapter:
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
         private: bool = True,
+        _rate_limit_retries: int = 0,
     ) -> Any:
         query = ""
         if params:
@@ -227,37 +360,26 @@ class KuCoinAdapter:
             query = "?" + "&".join(parts) if parts else ""
         endpoint = path + query
         body_s = json.dumps(body) if body is not None else ""
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if private:
-            pool = "futures" if self.market_type == "usdt_swap" else "spot"
-            self._rate.acquire(pool)
-            if not self.api_key or not self.api_secret:
-                raise ExchangeError("KuCoin credentials missing")
-            ts = str(int(time.time() * 1000))
-            sign = kucoin_sign(
-                self.api_secret,
-                timestamp=ts,
-                method=method,
-                endpoint=endpoint,
-                body=body_s,
+        pool = "futures" if self.market_type == "usdt_swap" else "spot"
+
+        def _send() -> httpx.Response:
+            if private:
+                self._rate.acquire(pool)
+                headers = self._auth_headers(method, endpoint, body_s)
+            else:
+                headers = {"Content-Type": "application/json"}
+            return self._client.request(
+                method, endpoint, content=body_s or None, headers=headers
             )
-            headers.update(
-                {
-                    "KC-API-KEY": self.api_key,
-                    "KC-API-SIGN": sign,
-                    "KC-API-TIMESTAMP": ts,
-                    "KC-API-KEY-VERSION": "2",
-                }
-            )
-            if self.passphrase:
-                headers["KC-API-PASSPHRASE"] = kucoin_passphrase(self.api_secret, self.passphrase)
-        resp = self._client.request(method, endpoint, content=body_s or None, headers=headers)
-        if resp.status_code >= 400:
-            raise ExchangeError(f"KuCoin HTTP {resp.status_code}: {resp.text[:200]}")
-        payload = resp.json()
-        if isinstance(payload, dict) and payload.get("code") not in ("200000", 200000, None):
-            raise ExchangeError(f"KuCoin API {payload.get('code')}: {payload.get('msg')}")
-        return payload.get("data") if isinstance(payload, dict) else payload
+
+        return self._request_with_retries(
+            method,
+            path,
+            private=private,
+            pool=pool,
+            send=_send,
+            rate_limit_retries=_rate_limit_retries,
+        )
 
     def _spot_private_request(
         self,
@@ -269,37 +391,22 @@ class KuCoinAdapter:
         """Authenticated request against the spot API host (e.g. Flex Transfer)."""
         body_s = json.dumps(body) if body is not None else ""
         endpoint = path
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if not self.api_key or not self.api_secret:
-            raise ExchangeError("KuCoin credentials missing")
-        self._rate.acquire("spot")
-        ts = str(int(time.time() * 1000))
-        sign = kucoin_sign(
-            self.api_secret,
-            timestamp=ts,
-            method=method,
-            endpoint=endpoint,
-            body=body_s,
-        )
-        headers.update(
-            {
-                "KC-API-KEY": self.api_key,
-                "KC-API-SIGN": sign,
-                "KC-API-TIMESTAMP": ts,
-                "KC-API-KEY-VERSION": "2",
-            }
-        )
-        if self.passphrase:
-            headers["KC-API-PASSPHRASE"] = kucoin_passphrase(self.api_secret, self.passphrase)
         spot_base = KUCOIN_SANDBOX_URL if self.mode == "testnet" else KUCOIN_SPOT_URL
-        with httpx.Client(base_url=spot_base, timeout=30.0) as client:
-            resp = client.request(method, endpoint, content=body_s or None, headers=headers)
-        if resp.status_code >= 400:
-            raise ExchangeError(f"KuCoin HTTP {resp.status_code}: {resp.text[:200]}")
-        payload = resp.json()
-        if isinstance(payload, dict) and payload.get("code") not in ("200000", 200000, None):
-            raise ExchangeError(f"KuCoin API {payload.get('code')}: {payload.get('msg')}")
-        return payload.get("data") if isinstance(payload, dict) else payload
+
+        def _send() -> httpx.Response:
+            self._rate.acquire("spot")
+            headers = self._auth_headers(method, endpoint, body_s)
+            with httpx.Client(base_url=spot_base, timeout=30.0) as client:
+                return client.request(method, endpoint, content=body_s or None, headers=headers)
+
+        return self._request_with_retries(
+            method,
+            path,
+            private=True,
+            pool="spot",
+            send=_send,
+            rate_limit_retries=0,
+        )
 
     def _futures_multiplier(self, symbol: str) -> float:
         meta = self._contract_meta.get(symbol)
@@ -482,14 +589,41 @@ class KuCoinAdapter:
             return 0.0
         return lot * mult * mark_price
 
+    def _cached_private(self, cache_key: str, fetch: Any) -> Any:
+        now = time.monotonic()
+        hit = self._account_cache.get(cache_key)
+        if hit is not None and now - hit[0] < _ACCOUNT_CACHE_TTL_S:
+            return hit[1]
+        data = fetch()
+        self._account_cache[cache_key] = (now, data)
+        return data
+
+    def _spot_trade_accounts(self) -> list[dict[str, Any]]:
+        cache_key = "spot:trade_accounts"
+        data = self._cached_private(
+            cache_key,
+            lambda: self._request("GET", "/api/v1/accounts", params={"type": "trade"}) or [],
+        )
+        return data if isinstance(data, list) else []
+
+    def _futures_account_overview(self, quote: str) -> dict[str, Any]:
+        cache_key = f"futures:overview:{quote.upper()}"
+        data = self._cached_private(
+            cache_key,
+            lambda: self._request(
+                "GET", "/api/v1/account-overview", params={"currency": quote}
+            )
+            or {},
+        )
+        return data if isinstance(data, dict) else {}
+
     def fetch_balance_quote(self, quote: str = "USDT") -> float:
         if self.market_type == "spot":
-            accounts = self._request("GET", "/api/v1/accounts", params={"type": "trade"}) or []
-            for acc in accounts:
+            for acc in self._spot_trade_accounts():
                 if str(acc.get("currency")).upper() == quote.upper():
                     return float(acc.get("available") or 0)
             return 0.0
-        data = self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
+        data = self._futures_account_overview(quote)
         # Risk/drawdown equity is accountEquity (includes isolated margin and UPNL).
         # availableBalance shrinks as margin is locked and must not be treated as equity.
         if data.get("accountEquity") is None:
@@ -500,7 +634,7 @@ class KuCoinAdapter:
         """Isolated/transferable available funds (not total equity)."""
         if self.market_type == "spot":
             return self.fetch_balance_quote(quote)
-        data = self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
+        data = self._futures_account_overview(quote)
         if data.get("availableBalance") is None:
             raise ExchangeError("futures availableBalance missing")
         return float(data["availableBalance"])
@@ -640,13 +774,15 @@ class KuCoinAdapter:
         }
 
     def _fetch_order_by_id_with_retry(self, order_id: str) -> dict[str, Any] | None:
-        for delay in _ORDER_FETCH_DELAYS_S:
+        for delay in self.order_fetch_delays_s:
             if delay:
                 time.sleep(delay)
             try:
                 raw = self._request("GET", f"/api/v1/orders/{order_id}")
-            except ExchangeError:
-                continue
+            except ExchangeError as exc:
+                if should_retry_order_lookup(exc):
+                    continue
+                return None
             if raw:
                 return self._normalize_order(raw)
         return None
@@ -685,7 +821,7 @@ class KuCoinAdapter:
         if not order_id and not client_order_id:
             return None
         if client_order_id:
-            for delay in _ORDER_FETCH_DELAYS_S:
+            for delay in self.order_fetch_delays_s:
                 if delay:
                     time.sleep(delay)
                 raw = self._fetch_raw_by_client_oid(client_order_id, symbol=symbol)

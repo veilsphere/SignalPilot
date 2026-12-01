@@ -107,6 +107,7 @@ def reason_keys(
     *,
     detail: str | None,
     is_leftover: bool,
+    exchange_event: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, str]]:
     """Return i18n key and replacement tokens for the main explanation line."""
     signal_id = str(row.get("signal_id") or "")
@@ -117,6 +118,17 @@ def reason_keys(
 
     if is_leftover:
         return "order_explain_leftover", {}
+
+    if exchange_event:
+        code = str(exchange_event.get("venue_code") or "").strip()
+        msg = str(exchange_event.get("venue_message") or "").strip()
+        if code in ("429", "429000", "1015") or str(exchange_event.get("http_status")) == "429":
+            return "order_explain_rate_limited", {}
+        if code and code != "200000":
+            return "order_explain_kucoin_code", {
+                "code": code,
+                "message": msg or detail or "—",
+            }
 
     detail_l = (detail or "").lower()
     if detail and not _detail_is_noise(detail, signal_id or None):
@@ -326,9 +338,17 @@ def enrich_order_row(
     if _detail_is_noise(detail, str(row.get("signal_id") or "") or None):
         detail = None
 
+    exchange_event = None
+    if cid:
+        from signalpilot.execution.order_audit import latest_order_event_for_client
+
+        exchange_event = latest_order_event_for_client(conn, cid)
+
     is_leftover = is_leftover_row(row, position)
     bucket = order_bucket(row, is_leftover=is_leftover)
-    explain_key, explain_vars = reason_keys(row, detail=detail, is_leftover=is_leftover)
+    explain_key, explain_vars = reason_keys(
+        row, detail=detail, is_leftover=is_leftover, exchange_event=exchange_event
+    )
 
     symbol = str(row.get("symbol") or "")
     out.update(

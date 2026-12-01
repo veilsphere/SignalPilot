@@ -883,5 +883,16 @@
   "pager_prev": "قبلی",
   "pager_next": "بعدی",
   "pager_status": "صفحه {page} از {pages}",
-  "pager_range": "{start}–{end} از {total}"
+  "pager_range": "{start}–{end} از {total}",
+  "audit_action_order_place": "سفارش ثبت شد",
+  "audit_action_order_place_failed": "ثبت سفارش ناموفق بود",
+  "audit_action_order_cancel": "سفارش لغو شد",
+  "audit_action_order_cancel_failed": "لغو سفارش ناموفق بود",
+  "audit_action_order_close": "بستن پوزیشن ارسال شد",
+  "audit_action_order_close_failed": "بستن پوزیشن ناموفق بود",
+  "audit_action_order_rejected": "رد توسط صرافی",
+  "audit_action_order_skipped": "رد در زمان اجرا",
+  "audit_action_exchange_error": "خطای API صرافی",
+  "order_explain_kucoin_code": "کوکوین این سفارش را رد یا با خطا مواجه کرد (کد {code}): {message}",
+  "order_explain_rate_limited": "کوکوین محدودیت نرخ اعمال کرد؛ ربات منتظر ماند و درخواست پشت‌سرهم نزد."
 }

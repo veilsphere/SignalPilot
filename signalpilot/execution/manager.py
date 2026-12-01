@@ -100,6 +100,34 @@ class ExecutionManager:
         self.markets_cache = MarketsCache.for_data_dir(data_dir) if data_dir is not None else MarketsCache(
             Path("data") / "markets-cache.json"
         )
+        self._install_exchange_event_hook()
+
+    def _install_exchange_event_hook(self) -> None:
+        install = getattr(self.adapter, "set_event_hook", None)
+        if not callable(install):
+            return
+        from signalpilot.execution.order_audit import record_adapter_exchange_event
+
+        venue = str(getattr(self.adapter, "venue", self.config.exchange.name))
+        mt = self.config.exchange.market_type
+
+        def _hook(**kwargs: Any) -> None:
+            record_adapter_exchange_event(self.conn, venue=venue, market_type=mt, **kwargs)
+
+        install(_hook)
+
+    def _record_order_event(self, **kwargs: Any) -> None:
+        from signalpilot.execution.order_audit import record_order_event
+
+        try:
+            record_order_event(
+                self.conn,
+                venue=str(getattr(self.adapter, "venue", self.config.exchange.name)),
+                market_type=self.config.exchange.market_type,
+                **kwargs,
+            )
+        except Exception:
+            logger.exception("order audit write failed")
 
     def mark_reconciled(self) -> None:
         self.reconciled = True
@@ -190,6 +218,18 @@ class ExecutionManager:
             return
         reason = result.get("reason")
         reason_text = str(reason) if reason else ""
+        # Place/cancel/close failures are recorded at the adapter call site.
+        # Other blocks (near-entry, risk, sizing, process state) are skips here.
+        if reason_text and not reason_text.startswith("create_order:"):
+            self._record_order_event(
+                intent="skip",
+                outcome="skipped",
+                signal_id=signal.id,
+                symbol=signal_to_ccxt_symbol(signal.symbol) or signal.symbol,
+                side="buy" if signal.side == "long" else "sell",
+                leg="entry",
+                detail=reason_text,
+            )
         if is_transient_entry_reason(reason_text or None):
             if reason_text:
                 existing = storage.get_processed(self.conn, signal.id)
@@ -278,7 +318,7 @@ class ExecutionManager:
         if same >= self.config.risk.max_positions_per_symbol:
             return {"ok": False, "reason": "max_positions_per_symbol"}
 
-        equity = float(self.adapter.fetch_balance_quote("USDT"))
+        equity = equity_pre
         self.risk_guard.observe_equity(equity)
 
         limits = self._limits_for(symbol)
@@ -400,12 +440,12 @@ class ExecutionManager:
                     params=params,
                 )
         except Exception as exc:
-            # Reconcile path for uncertain create.
+            # Reconcile path for uncertain create (skip GET when venue clearly rejected).
             found = None
-            if self.adapter.supports_client_order_id():
+            definite = is_definite_venue_reject(exc)
+            if self.adapter.supports_client_order_id() and not definite:
                 found = self.adapter.fetch_order("", symbol, client_order_id=client_id)
             if found is None:
-                definite = is_definite_venue_reject(exc)
                 final_state = OrderState.rejected if definite else OrderState.unknown
                 transition_order(
                     self.conn,
@@ -430,6 +470,25 @@ class ExecutionManager:
                     price_decimal=str(Decimal(str(entry_ref))) if entry_ref else None,
                 )
                 self.sizer.close(signal.id)
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="place",
+                    outcome="rejected" if definite else "failure",
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=side,
+                    leg="entry",
+                    client_order_id=client_id,
+                    qty=sizing.quantity,
+                    price=entry_ref,
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
                 return {"ok": False, "reason": f"create_order:{exc}"}
             order = found
 
@@ -449,6 +508,18 @@ class ExecutionManager:
             price_decimal=str(Decimal(str(entry_ref))) if entry_ref is not None else None,
         )
         record_event(self.conn, "ORDER_SUBMITTED", {"signal_id": signal.id, "client_order_id": client_id})
+        self._record_order_event(
+            intent="place",
+            outcome="success",
+            signal_id=signal.id,
+            symbol=symbol,
+            side=side,
+            leg="entry",
+            client_order_id=client_id,
+            exchange_order_id=str(order.get("id")) if order.get("id") else None,
+            qty=sizing.quantity,
+            price=entry_ref,
+        )
 
         filled = float(order.get("filled") or 0.0)
         status = str(order.get("status") or "")
@@ -544,7 +615,35 @@ class ExecutionManager:
                     reduce_only=self.config.exchange.market_type == "usdt_swap",
                 )
             except Exception as exc:
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="close",
+                    outcome="failure",
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=close_side,
+                    leg="reduce",
+                    client_order_id=cid,
+                    qty=reduce_qty,
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
                 return {"ok": False, "reason": str(exc)}
+            self._record_order_event(
+                intent="close",
+                outcome="success",
+                signal_id=signal.id,
+                symbol=symbol,
+                side=close_side,
+                leg="reduce",
+                client_order_id=cid,
+                qty=reduce_qty,
+            )
         new_qty = max(0.0, qty - reduce_qty)
         self.sizer.partial_close(signal.id, reduce_pct / 100.0)
         storage.upsert_position(
@@ -639,8 +738,36 @@ class ExecutionManager:
                         client_order_id=cid,
                         stop=is_stop_or_tp_leg(leg),
                     )
+                self._record_order_event(
+                    intent="cancel",
+                    outcome="success",
+                    signal_id=order.get("signal_id"),
+                    symbol=sym,
+                    side=order.get("side"),
+                    leg=leg,
+                    client_order_id=cid,
+                    exchange_order_id=order.get("exchange_order_id"),
+                )
             except Exception as exc:
                 logger.warning("cancel failed %s: %s", cid, exc)
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="cancel",
+                    outcome="failure",
+                    signal_id=order.get("signal_id"),
+                    symbol=sym,
+                    side=order.get("side"),
+                    leg=leg,
+                    client_order_id=cid,
+                    exchange_order_id=order.get("exchange_order_id"),
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
             after_filled = before_filled
             after_status = "canceled"
             if self.adapter.supports_client_order_id():
@@ -714,7 +841,35 @@ class ExecutionManager:
                 )
             except Exception as exc:
                 logger.error("site close flatten failed signal=%s: %s", signal.id, exc)
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="close",
+                    outcome="failure",
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=close_side,
+                    leg="close",
+                    client_order_id=cid,
+                    qty=qty,
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
                 return {"ok": False, "reason": str(exc), "inferred": inferred}
+            self._record_order_event(
+                intent="close",
+                outcome="success",
+                signal_id=signal.id,
+                symbol=symbol,
+                side=close_side,
+                leg="close",
+                client_order_id=cid,
+                qty=qty,
+            )
 
         storage.upsert_position(
             self.conn,
@@ -784,6 +939,25 @@ class ExecutionManager:
             except Exception as exc:
                 logger.error("SL placement failed signal=%s: %s", signal.id, exc)
                 out["stop_error"] = str(exc)
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="place",
+                    outcome="failure",
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=close_side,
+                    leg="sl",
+                    client_order_id=cid,
+                    qty=stop_qty,
+                    price=stop_px,
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
 
         portions = _tp_portions(
             len(signal.tps), self.config.tp.split, self.config.tp.custom_portions
@@ -828,6 +1002,25 @@ class ExecutionManager:
             except Exception as exc:
                 logger.error("TP%d placement failed signal=%s: %s", i + 1, signal.id, exc)
                 out.setdefault("tp_errors", []).append(str(exc))
+                from signalpilot.exchange.venue_error import parse_from_exception
+
+                info = parse_from_exception(exc)
+                self._record_order_event(
+                    intent="place",
+                    outcome="failure",
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=close_side,
+                    leg=f"tp{i+1}",
+                    client_order_id=cid,
+                    qty=tp_qty,
+                    price=tp_price,
+                    venue_code=info.official_code,
+                    venue_message=info.message,
+                    request_id=info.request_id,
+                    http_status=info.http_status,
+                    detail=info.safe_text,
+                )
         _ = entry_avg
         return out
 

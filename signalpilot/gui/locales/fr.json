@@ -883,5 +883,16 @@
   "pager_prev": "Précédent",
   "pager_next": "Suivant",
   "pager_status": "Page {page} sur {pages}",
-  "pager_range": "{start}–{end} sur {total}"
+  "pager_range": "{start}–{end} sur {total}",
+  "audit_action_order_place": "Order placed",
+  "audit_action_order_place_failed": "Order placement failed",
+  "audit_action_order_cancel": "Order cancelled",
+  "audit_action_order_cancel_failed": "Order cancel failed",
+  "audit_action_order_close": "Position close sent",
+  "audit_action_order_close_failed": "Position close failed",
+  "audit_action_order_rejected": "Order rejected by exchange",
+  "audit_action_order_skipped": "Order skipped at execution",
+  "audit_action_exchange_error": "Exchange API error",
+  "order_explain_kucoin_code": "KuCoin rejected or failed this order (code {code}): {message}",
+  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop."
 }

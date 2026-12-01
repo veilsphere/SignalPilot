@@ -170,6 +170,33 @@ def init_schema(conn: sqlite3.Connection) -> None:
             reason TEXT NOT NULL,
             fired_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS exchange_order_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            venue TEXT NOT NULL,
+            market_type TEXT,
+            symbol TEXT,
+            side TEXT,
+            leg TEXT,
+            intent TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            client_order_id TEXT,
+            exchange_order_id TEXT,
+            qty TEXT,
+            price TEXT,
+            signal_id TEXT,
+            venue_code TEXT,
+            venue_message TEXT,
+            request_id TEXT,
+            http_status TEXT,
+            detail TEXT
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_exchange_order_events_client
+            ON exchange_order_events(client_order_id);
+        CREATE INDEX IF NOT EXISTS idx_exchange_order_events_created
+            ON exchange_order_events(created_at DESC);
         """
     )
     conn.commit()
