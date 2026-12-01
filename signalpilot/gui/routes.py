@@ -26,7 +26,11 @@ from signalpilot.gui.auth import (
     verify_password,
 )
 from signalpilot.gui.botctl import BotController
-from signalpilot.gui.account_feed import build_signal_cards, skip_reason_i18n_key
+from signalpilot.gui.account_feed import (
+    build_signal_cards,
+    format_feed_timestamp,
+    skip_reason_i18n_key,
+)
 from signalpilot.gui.configio import (
     apply_filters_form,
     apply_risk_form,
@@ -77,6 +81,7 @@ from signalpilot.storage import db as storage
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.filters["format_feed_timestamp"] = format_feed_timestamp
 
 router = APIRouter()
 

@@ -1,55 +1,98 @@
 {% if glance is defined and cfg is defined %}
-<header class="operator" id="operator" role="region" aria-label="{{ t('operator_bar_aria') }}">
-  <dl class="operator-metrics">
-    <div>
-      <dt>{{ t("label_mode") }}</dt>
-      <dd><span class="pill mode-{{ cfg.mode.value }}">
-        {% if cfg.mode.value == 'shadow' %}{{ t("mode_banner_shadow") }}
-        {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-        {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
-        {% else %}{{ t("mode_banner_paper") }}{% endif %}
-      </span></dd>
+{% set path = request.url.path %}
+{% set simple_op = ui_view == 'simple' %}
+{% set emerg = glance.emerg_level | int %}
+{% set open_n = glance.open_positions_count | int %}
+{% set prot_n = glance.protected_count | int %}
+<header class="operator sp-safety-bar{% if simple_op %} operator-simple{% endif %}" id="operator" role="region" aria-label="{{ t('operator_bar_aria') }}">
+  <div class="sp-safety-cluster">
+    <div class="sp-safety-card">
+      <p class="sp-safety-label">{{ t("operator_safety_title") }}</p>
+      <p class="sp-safety-value">
+        <span class="pill {% if emerg >= 2 %}danger{% elif emerg == 1 %}warning{% else %}connected{% endif %}"
+              data-emerg-level="{{ emerg }}"
+              title="{% if emerg == 0 %}{{ t('operator_safety_l0_hint') }}{% elif emerg == 1 %}{{ t('operator_safety_l1_hint') }}{% elif emerg == 2 %}{{ t('operator_safety_l2_hint') }}{% else %}{{ t('operator_safety_l3_hint') }}{% endif %}">
+          {% if emerg == 0 %}{{ t("operator_safety_l0") }}
+          {% elif emerg == 1 %}{{ t("operator_safety_l1") }}
+          {% elif emerg == 2 %}{{ t("operator_safety_l2") }}
+          {% else %}{{ t("operator_safety_l3") }}{% endif %}
+        </span>
+      </p>
+      <p class="sp-safety-caption muted small">
+        {% if emerg == 0 %}{{ t("operator_safety_l0_hint") }}
+        {% elif emerg == 1 %}{{ t("operator_safety_l1_hint") }}
+        {% elif emerg == 2 %}{{ t("operator_safety_l2_hint") }}
+        {% else %}{{ t("operator_safety_l3_hint") }}{% endif %}
+      </p>
     </div>
-    <div>
-      <dt>{{ t("operator_armed_state") }}</dt>
-      <dd><span class="pill {% if glance.armed_label == 'armed' %}warning{% else %}connected{% endif %}">
-        {% if glance.armed_label == 'armed' %}{{ t("operator_armed") }}{% else %}{{ t("operator_disarmed") }}{% endif %}
-      </span></dd>
+    <div class="sp-safety-card">
+      <p class="sp-safety-label">{{ t("operator_stops_title") }}</p>
+      <p class="sp-safety-value">
+        {% if open_n == 0 %}
+        <span class="pill neutral tabular-nums" data-protected-ratio="0/0">{{ t("operator_stops_none_open") }}</span>
+        {% else %}
+        <span class="pill tabular-nums {% if prot_n < open_n %}danger{% else %}connected{% endif %}"
+              data-protected-ratio="{{ prot_n }}/{{ open_n }}">{{ prot_n }}/{{ open_n }}</span>
+        {% endif %}
+      </p>
+      <p class="sp-safety-caption muted small">{{ t("operator_stops_caption") }}</p>
     </div>
-    <div>
-      <dt>{{ t("operator_entry_gate") }}</dt>
-      <dd><span class="pill {% if glance.entry_gate_open %}connected{% elif glance.armed_label == 'armed' %}warning{% else %}neutral{% endif %}">
-        {% if glance.entry_gate_open %}{{ t("operator_entry_open") }}{% else %}{{ t("operator_entry_blocked") }}{% endif %}
-      </span></dd>
+    <div class="sp-safety-card">
+      <p class="sp-safety-label">{{ t("operator_entries_title") }}</p>
+      <p class="sp-safety-value">
+        {% if glance.entry_gate_open %}
+        <span class="pill connected" data-entry-gate="open">{{ t("operator_entries_open") }}</span>
+        {% elif emerg >= 1 or glance.armed_label == 'armed' %}
+        <span class="pill warning" data-entry-gate="blocked">{{ t("operator_entries_blocked") }}</span>
+        {% else %}
+        <span class="pill neutral" data-entry-gate="blocked">{{ t("operator_entries_blocked_neutral") }}</span>
+        {% endif %}
+      </p>
+      <p class="sp-safety-caption muted small">
+        {% if glance.entry_gate_open %}{{ t("operator_entries_open") }}
+        {% elif emerg >= 1 %}{{ t("operator_safety_l1_hint") }}
+        {% elif glance.armed_label == 'armed' %}{{ t("operator_entries_blocked") }}
+        {% else %}{{ t("operator_entries_hint_idle") }}{% endif %}
+      </p>
     </div>
-    <div>
-      <dt>{{ t("emergency_level") }}</dt>
-      <dd><span class="pill {% if glance.emerg_level >= 2 %}danger{% elif glance.emerg_level == 1 %}warning{% else %}connected{% endif %}">
-        {% if glance.emerg_level == 0 %}L0{% else %}L{{ glance.emerg_level }}{% endif %}
-      </span></dd>
-    </div>
-    <div>
-      <dt>{{ t("operator_critical") }}</dt>
-      <dd><span class="pill {% if glance.critical_count %}danger{% else %}connected{% endif %}">
-        {% if glance.critical_count %}{{ glance.critical_count }}{% else %}{{ t("state_empty") }}{% endif %}
-      </span></dd>
-    </div>
-    <div>
-      <dt>{{ t("operator_reconcile") }}</dt>
-      <dd><span class="pill {% if glance.reconcile_state == 'ok' %}connected{% elif glance.reconcile_state == 'pending' %}warning{% else %}missing{% endif %}">
-        {% if glance.reconcile_state == "unavailable" %}{{ t("state_unavailable") }}
-        {% elif glance.reconcile_state == "pending" %}{{ t("state_stale") }}
-        {% else %}{{ t("health_configured") }}{% endif %}
-      </span></dd>
-    </div>
-    <div>
-      <dt>{{ t("operator_protected") }}</dt>
-      <dd><span class="pill tabular-nums {% if glance.open_positions_count and glance.protected_count < glance.open_positions_count %}danger{% elif glance.open_positions_count %}connected{% else %}neutral{% endif %}">{{ glance.protected_count }}/{{ glance.open_positions_count }}</span></dd>
-    </div>
-  </dl>
+    {% if not simple_op %}
+    <dl class="operator-metrics operator-metrics-extra">
+      <div>
+        <dt>{{ t("label_mode") }}</dt>
+        <dd><span class="pill mode-{{ cfg.mode.value }}">
+          {% if cfg.mode.value == 'shadow' %}{{ t("mode_banner_shadow") }}
+          {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+          {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
+          {% else %}{{ t("mode_banner_paper") }}{% endif %}
+        </span></dd>
+      </div>
+      <div>
+        <dt>{{ t("operator_armed_title") }}</dt>
+        <dd><span class="pill {% if glance.armed_label == 'armed' %}warning{% else %}connected{% endif %}">
+          {% if glance.armed_label == 'armed' %}{{ t("operator_armed") }}{% else %}{{ t("operator_disarmed") }}{% endif %}
+        </span></dd>
+      </div>
+      <div>
+        <dt>{{ t("operator_critical_title") }}</dt>
+        <dd><span class="pill {% if glance.critical_count %}danger{% else %}connected{% endif %}">
+          {% if glance.critical_count %}{{ glance.critical_count }}{% else %}{{ t("state_empty") }}{% endif %}
+        </span></dd>
+      </div>
+      <div>
+        <dt>{{ t("operator_reconcile") }}</dt>
+        <dd><span class="pill {% if glance.reconcile_state == 'ok' %}connected{% elif glance.reconcile_state == 'pending' %}warning{% else %}missing{% endif %}">
+          {% if glance.reconcile_state == "unavailable" %}{{ t("operator_reconcile_unavailable") }}
+          {% elif glance.reconcile_state == "pending" %}{{ t("operator_reconcile_pending") }}
+          {% else %}{{ t("operator_reconcile_ok") }}{% endif %}
+        </span></dd>
+      </div>
+    </dl>
+    {% endif %}
+  </div>
   <form method="post" action="/control/pause-l1" class="op-pause-form">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-    <button type="submit" class="btn pause-btn">{{ t("operator_pause_l1") }}</button>
+    <button type="submit" class="btn pause-btn" title="{{ t('operator_pause_l1_hint') }}">{{ t("operator_pause_l1") }}</button>
+    <p class="muted small op-pause-hint">{{ t("operator_pause_l1_hint") }}</p>
   </form>
 </header>
 {% endif %}

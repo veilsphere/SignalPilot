@@ -92,6 +92,8 @@ class SignalPoller:
                 status=signal.status,
                 raw_hash=raw_hash,
                 skip_reason=prior_skip,
+                symbol=signal.symbol,
+                side=signal.side,
             )
             return events
 
@@ -104,6 +106,8 @@ class SignalPoller:
                 status=signal.status,
                 raw_hash=raw_hash,
                 skip_reason=None,
+                symbol=signal.symbol,
+                side=signal.side,
             )
             kind: SignalEventKind
             if signal.status == "closed":
@@ -127,6 +131,8 @@ class SignalPoller:
                 status=signal.status,
                 raw_hash=raw_hash,
                 skip_reason=result.reason,
+                symbol=signal.symbol,
+                side=signal.side,
             )
             if is_new or changed:
                 event = SignalEvent(
@@ -145,6 +151,8 @@ class SignalPoller:
             status=signal.status,
             raw_hash=raw_hash,
             skip_reason=None,
+            symbol=signal.symbol,
+            side=signal.side,
         )
 
         if is_new or (existing and existing.skip_reason):

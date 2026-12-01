@@ -44,41 +44,54 @@ def test_system_positions_returns_200(gui_client: TestClient) -> None:
 
 
 def test_operator_bar_idle_paper_colors_are_not_alarms(gui_client: TestClient) -> None:
-    """L0, blocked entry, and missing reconcile must not look like emergencies."""
+    """Idle paper: safety level 0 and idle entry gate must not look like emergencies."""
     import re
 
     r = gui_client.get("/")
     assert r.status_code == 200
     html = r.text
-    m = re.search(r'<span class="pill ([^"]+)">\s*L0', html)
-    assert m, "L0 pill not found"
-    classes = m.group(1).split()
+    m = re.search(
+        r'data-emerg-level="0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-emerg-level="0"',
+        html,
+    )
+    assert m, "safety level 0 pill not found"
+    classes = (m.group(1) or m.group(2)).split()
     assert "danger" not in classes
     assert "connected" in classes
-    blocked = re.search(r'<span class="pill ([^"]+)">\s*(?:Blocked|مسدود)', html)
-    opened = re.search(r'<span class="pill ([^"]+)">\s*(?:Open|باز)', html)
+    blocked = re.search(
+        r'data-entry-gate="blocked"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="blocked"',
+        html,
+    )
+    opened = re.search(
+        r'data-entry-gate="open"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="open"',
+        html,
+    )
     if blocked:
-        bclasses = blocked.group(1).split()
+        bclasses = (blocked.group(1) or blocked.group(2)).split()
         assert "warning" not in bclasses
         assert "danger" not in bclasses
         assert "neutral" in bclasses
     else:
         assert opened, "entry gate pill not found"
-    missing = re.search(r'<span class="pill ([^"]+)">\s*(?:Unavailable|ناموجود)', html)
-    if missing:
-        mclasses = missing.group(1).split()
-        assert "danger" not in mclasses
-        assert "missing" in mclasses
+    neutral_stops = re.search(
+        r'data-protected-ratio="0/0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-protected-ratio="0/0"',
+        html,
+    )
+    assert neutral_stops, "protected ratio pill not found"
+    sclasses = (neutral_stops.group(1) or neutral_stops.group(2)).split()
+    assert "danger" not in sclasses
+    assert "neutral" in sclasses
 
 
 def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     r = gui_client.get("/")
     assert r.status_code == 200
     html = r.text
-    assert 'class="operator"' in html
+    assert "sp-safety-bar" in html
     assert "shell" in html
     assert "nav_overview" not in html
-    assert t("nav_quick_start", "en") in html
+    assert "sp-nav-accordion" in html
+    assert t("nav_dashboard", "en") in html
     assert "pulse-live" not in html
     assert t("emergency_confirm_l2_phrase", "en") not in html
 
@@ -148,7 +161,7 @@ def test_system_pages_extend_base(gui_client: TestClient, path: str) -> None:
     r = gui_client.get(path)
     assert r.status_code == 200
     assert t("app_title", "en") in r.text
-    assert 'class="operator"' in r.text
+    assert "sp-safety-bar" in r.text
 
 
 def test_ui_i18n_keys_in_catalog() -> None:

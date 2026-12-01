@@ -215,6 +215,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN revision INTEGER")
     if "protected_qty" not in pcols:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN protected_qty REAL")
+    if "symbol" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN symbol TEXT")
+    if "side" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN side TEXT")
     conn.commit()
 
 
@@ -299,6 +303,8 @@ def upsert_processed(
     status: str | None,
     raw_hash: str,
     skip_reason: str | None = None,
+    symbol: str | None = None,
+    side: str | None = None,
     now_iso: str | None = None,
 ) -> tuple[bool, bool]:
     """Insert or update a processed signal.
@@ -313,8 +319,8 @@ def upsert_processed(
             """
             INSERT INTO processed_signals
                 (id, first_seen_at, last_seen_at, last_status, raw_hash,
-                 skip_reason, skipped_raw_hash)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                 skip_reason, skipped_raw_hash, symbol, side)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 signal_id,
@@ -324,6 +330,8 @@ def upsert_processed(
                 raw_hash,
                 skip_reason,
                 raw_hash if skip_reason else None,
+                symbol,
+                side,
             ),
         )
         conn.commit()
@@ -341,14 +349,24 @@ def upsert_processed(
     else:
         new_skip = existing.skip_reason
 
+    sets = [
+        "last_seen_at = ?",
+        "last_status = ?",
+        "raw_hash = ?",
+        "skip_reason = ?",
+        "skipped_raw_hash = ?",
+    ]
+    params: list[Any] = [now, status, raw_hash, new_skip, new_skipped_hash]
+    if symbol is not None:
+        sets.append("symbol = ?")
+        params.append(symbol)
+    if side is not None:
+        sets.append("side = ?")
+        params.append(side)
+    params.append(signal_id)
     conn.execute(
-        """
-        UPDATE processed_signals
-        SET last_seen_at = ?, last_status = ?, raw_hash = ?,
-            skip_reason = ?, skipped_raw_hash = ?
-        WHERE id = ?
-        """,
-        (now, status, raw_hash, new_skip, new_skipped_hash, signal_id),
+        f"UPDATE processed_signals SET {', '.join(sets)} WHERE id = ?",
+        tuple(params),
     )
     conn.commit()
     return False, content_changed
@@ -406,6 +424,8 @@ def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list
             ps.id AS signal_id,
             ps.last_status,
             ps.skip_reason,
+            ps.symbol,
+            ps.side,
             ps.first_seen_at,
             ps.last_seen_at,
             (
@@ -423,6 +443,10 @@ def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list
                 SELECT error_reason FROM signal_dlq d
                 WHERE d.signal_id = ps.id ORDER BY d.id DESC LIMIT 1
             ) AS dlq_reason,
+            (
+                SELECT payload_json FROM signal_dlq d
+                WHERE d.signal_id = ps.id ORDER BY d.id DESC LIMIT 1
+            ) AS dlq_payload_json,
             (
                 SELECT status FROM orders ord
                 WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1

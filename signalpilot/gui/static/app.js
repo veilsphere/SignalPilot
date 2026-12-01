@@ -279,12 +279,72 @@
     });
   }
 
+  function applyHashNavCurrent() {
+    var hash = (window.location.hash || "").replace(/^#/, "");
+    qsa(".sp-nav-link[data-nav-hash]").forEach(function (link) {
+      var on = hash && link.getAttribute("data-nav-hash") === hash;
+      link.classList.toggle("active", on);
+      if (on) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+  }
+
+  function initNavGroups(root) {
+    var nav = qs(".sp-nav-accordion", root);
+    if (!nav) return;
+    var mode = nav.getAttribute("data-nav-mode") || "simple";
+    var storageKey = "sp-nav-groups:" + mode;
+    var saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    } catch (e) {
+      saved = {};
+    }
+
+    function setExpanded(group, open) {
+      var btn = qs(".sp-nav-group-btn", group);
+      var panel = qs(".sp-nav-panel", group);
+      if (!btn || !panel) return;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      panel.hidden = !open;
+      group.classList.toggle("is-collapsed", !open);
+    }
+
+    applyHashNavCurrent();
+    if (!nav.dataset.hashBound) {
+      nav.dataset.hashBound = "1";
+      window.addEventListener("hashchange", function () {
+        applyHashNavCurrent();
+      });
+    }
+
+    qsa(".sp-nav-group", nav).forEach(function (group) {
+      var gid = group.getAttribute("data-nav-group");
+      var hasActive = !!qs('.sp-nav-link[aria-current="page"]', group);
+      var open = hasActive || saved[gid] !== false;
+      setExpanded(group, open);
+      var btn = qs(".sp-nav-group-btn", group);
+      if (!btn || btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", function () {
+        var expanded = btn.getAttribute("aria-expanded") === "true";
+        var next = !expanded;
+        setExpanded(group, next);
+        saved[gid] = next;
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(saved));
+        } catch (err) { /* ignore */ }
+      });
+    });
+  }
+
   function enhance() {
     var root = document;
     initKillConfirm(root);
     initTableFilters(root);
     initSortable(root);
     initChart(document.getElementById("status-root") || root);
+    initNavGroups(root);
   }
 
   document.addEventListener("DOMContentLoaded", function () {

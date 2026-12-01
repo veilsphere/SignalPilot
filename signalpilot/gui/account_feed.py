@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+_FEED_TZ = ZoneInfo("Europe/Berlin")
 
 from signalpilot.storage import db as storage
 
@@ -35,6 +39,26 @@ def _normalize_reason_code(raw: str | None) -> str | None:
     if not code:
         return None
     return re.sub(r"[^a-z0-9_]", "_", code.lower())
+
+
+def format_feed_timestamp(iso_str: str | None) -> str:
+    """Human-friendly display time in Europe/Berlin; keeps parsing tolerant of ISO variants."""
+    if not iso_str:
+        return ""
+    raw = iso_str.strip()
+    try:
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+        local = dt.astimezone(_FEED_TZ)
+        today = datetime.now(_FEED_TZ).date()
+        if local.date() == today:
+            return local.strftime("%H:%M")
+        return local.strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError):
+        return raw.split("+")[0].split(".")[0].replace("T", " ")
 
 
 def classify_outcome(row: dict[str, Any]) -> tuple[OutcomeKind, str | None]:
@@ -79,8 +103,15 @@ def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     for row in storage.fetch_signal_feed_rows(conn, limit=limit):
         payload_symbol, payload_side, payload_status = _payload_fields(row.get("payload_json"))
-        symbol = row.get("pos_symbol") or row.get("order_symbol") or payload_symbol
-        side = row.get("pos_side") or row.get("order_side") or payload_side
+        dlq_symbol, dlq_side, _ = _payload_fields(row.get("dlq_payload_json"))
+        symbol = (
+            row.get("pos_symbol")
+            or row.get("order_symbol")
+            or row.get("symbol")
+            or payload_symbol
+            or dlq_symbol
+        )
+        side = row.get("pos_side") or row.get("order_side") or row.get("side") or payload_side or dlq_side
         status = row.get("last_status") or payload_status or "unknown"
         outcome, reason_code = classify_outcome(row)
         cards.append(

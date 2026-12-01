@@ -91,7 +91,7 @@
           {% endif %}
         </div>
         {% if card.last_seen_at %}
-        <time class="muted small tabular-nums" datetime="{{ card.last_seen_at }}">{{ card.last_seen_at }}</time>
+        <time class="muted small tabular-nums" datetime="{{ card.last_seen_at }}">{{ card.last_seen_at | format_feed_timestamp }}</time>
         {% endif %}
       </article>
       {% endfor %}

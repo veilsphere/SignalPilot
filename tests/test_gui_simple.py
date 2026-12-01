@@ -332,6 +332,30 @@ def test_setup_complete_home_hides_preset_form(client: TestClient, gui_root: Pat
     assert t("btn_change_config", "en") in page.text
 
 
+def test_setup_complete_skipped_symbol_without_queue(
+    client: TestClient, gui_root: Path
+) -> None:
+    cfg_path = gui_root / "configs" / "local.yaml"
+    cfg = mark_setup_complete(default_config())
+    save_app_config(cfg, cfg_path)
+    db_path = gui_root / "data" / "signalpilot.db"
+    conn = storage.connect(db_path)
+    storage.init_schema(conn)
+    storage.upsert_processed(
+        conn,
+        signal_id="sig-solo",
+        status="open",
+        raw_hash="solo",
+        skip_reason="paper_or_inactive",
+        symbol="DOGE/USDT",
+        side="long",
+    )
+    conn.close()
+    page = client.get("/")
+    assert "DOGE/USDT" in page.text
+    assert t("skip_reason_paper_or_inactive", "en") in page.text
+
+
 def test_setup_complete_shows_skip_reason_in_feed(client: TestClient, gui_root: Path) -> None:
     cfg_path = gui_root / "configs" / "local.yaml"
     cfg = mark_setup_complete(default_config())
@@ -360,6 +384,63 @@ def test_setup_complete_shows_skip_reason_in_feed(client: TestClient, gui_root: 
     page = client.get("/")
     assert "PEPE/USDT" in page.text
     assert t("skip_reason_paper_or_inactive", "en") in page.text
+
+
+def test_signal_card_human_timestamp(client: TestClient, gui_root: Path) -> None:
+    cfg_path = gui_root / "configs" / "local.yaml"
+    cfg = mark_setup_complete(default_config())
+    save_app_config(cfg, cfg_path)
+    db_path = gui_root / "data" / "signalpilot.db"
+    conn = storage.connect(db_path)
+    storage.init_schema(conn)
+    iso = "2026-12-01T09:58:22.352130+00:00"
+    storage.upsert_processed(
+        conn,
+        signal_id="sig-time",
+        status="open",
+        raw_hash="t1",
+        skip_reason="too_old",
+        symbol="BTC/USDT",
+        side="long",
+        now_iso=iso,
+    )
+    conn.close()
+    page = client.get("/")
+    assert page.status_code == 200
+    import re
+
+    visible = re.sub(r'datetime="[^"]*"', "", page.text)
+    assert re.search(r">\s*\d{4}-\d{2}-\d{2}T\d", visible) is None
+    assert 'datetime="2026-12-01T09:58:22.352130+00:00"' in page.text
+    assert "10:58" in page.text or "2026-12-01 10:58" in page.text
+
+
+def test_skip_reason_too_old_mentions_five_minutes() -> None:
+    en = t("skip_reason_too_old", "en")
+    fa = t("skip_reason_too_old", "fa")
+    assert "5" in en and "minute" in en.lower()
+    assert "۵" in fa or "5" in fa
+    assert "دقیقه" in fa
+
+
+def test_simple_header_pro_support_not_sidebar_cards(client: TestClient) -> None:
+    page = client.get("/")
+    html = page.text
+    assert "sp-header-pro" in html
+    assert 'href="/view/pro"' in html
+    assert 'href="/logs"' in html and t("help_support_btn", "en") in html
+    assert "sp-side-pro" not in html
+    assert "sp-side-help" not in html
+
+
+def test_collapsible_nav_on_simple_and_pro(client: TestClient) -> None:
+    r = client.get("/")
+    assert "sp-nav-group-btn" in r.text
+    assert 'data-nav-mode="simple"' in r.text
+    client.get("/view/pro", follow_redirects=True)
+    r2 = client.get("/")
+    assert 'data-nav-mode="pro"' in r2.text
+    assert "sp-nav-group-btn" in r2.text
 
 
 def test_simple_start_sets_setup_complete_flag(
