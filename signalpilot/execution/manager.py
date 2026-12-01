@@ -315,6 +315,7 @@ class ExecutionManager:
                         self.adapter,
                         l3_reduce_pct=self.config.emergency.l3_reduce_pct,
                         market_type=self.config.exchange.market_type,
+                        auto_apply_l3=self.config.emergency.auto_apply_l3,
                     )
             audit_protection(self.conn, emergency=self.emergency, adapter=self.adapter)
             transition_order(

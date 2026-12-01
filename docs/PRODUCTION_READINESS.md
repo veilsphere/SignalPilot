@@ -1,6 +1,6 @@
 # Production Readiness Checklist (Phase 6)
 
-**Status as of 2026-11-30 (post dda8243 continuation):** **NOT** ready for live production.
+**Status as of 2026-12-01 (Phase A+B):** **NOT** ready for live production.
 
 | Criterion (master prompt §22) | Status |
 |------------------------------|--------|
@@ -20,6 +20,6 @@
 | Telegram control in production loop | Partial (optional poll in `start`; needs token) |
 | Regime from MTB API | Partial (`/ext/market-regime` when published) |
 
-**pytest:** 304 passed (see `TEST_REPORT.md`).
+**pytest:** 327 passed (see `TEST_REPORT.md`).
 
 **Explicitly not done:** multi-host HA, live adapter fault matrix, cross-venue capital, KuCoin live private WS, full §15 dashboard.

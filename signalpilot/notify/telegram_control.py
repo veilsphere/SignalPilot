@@ -48,5 +48,6 @@ class ManagerExecutionControl:
                 self._manager.adapter,
                 l3_reduce_pct=self._manager.config.emergency.l3_reduce_pct,
                 market_type=self._manager.config.exchange.market_type,
+                auto_apply_l3=False,
             )
         return fired

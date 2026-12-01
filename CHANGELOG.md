@@ -2,6 +2,13 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Phase A + B complete (2026-12-01)
+
+- GUI `/system/unknown`, `/system/transitions`; analytics `/api/analytics/portfolio`.
+- KuCoin WS order event normalize; portfolio `refresh_labels`; 12-venue paper factory tests.
+- **Bug:** L3 reduction gated on `auto_apply_l3`; shadow ccxt mutation guard; position `closed`→illegal transition audited.
+- `tests/test_phase_ab_complete.py`; pytest **327** passed.
+
 ### Bug hunt after 4e93fed (2026-11-30)
 
 - Fix UNKNOWN reconcile terminal status mapping (canceled ≠ filled).

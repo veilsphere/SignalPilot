@@ -1,47 +1,39 @@
 # Test Report
 
-## Latest gate — 2026-11-30 (bug hunt after 4e93fed)
+## Latest gate — 2026-12-01 (Phase A + B after 924155f)
 
 ```
 Command: .venv/bin/pytest -q --tb=no
-Passed: 308 | Failed: 0 | Skipped: 0
+Passed: 327 | Failed: 0 | Skipped: 0
 Gate: PASS
 ```
 
 Branch: `upgrade/mtb-execution-engine`
 
-## Bug hunt fixes (`tests/test_bug_hunt_4e93fed.py`)
+## Phase A (implementable gaps)
+
+| Item | Status |
+|------|--------|
+| Dashboard §15 | `/system/unknown`, `/system/transitions` + existing `/system/*` smoke test |
+| Analytics | `GET /api/analytics/portfolio` (multi-venue labels, same DB) |
+| Portfolio registry | `refresh_labels()`, tests |
+| KuCoin WS | `normalize_order_event`, `ws_events_handled` counter |
+| Mode safety | Paper factory for all 12 venues; backtest/shadow tests |
+| Position transitions | Terminal states in `_POSITION_ALLOWED` |
+
+## Phase B (bugs fixed)
 
 | Bug | Fix |
 |-----|-----|
-| UNKNOWN reconcile mapped `canceled` → `FILLED` | `_map_exchange_status_to_order_state` + store canonical `OrderState` |
-| Crash recovery mis-tagged leg when signal id contained `sl` | `infer_leg_from_client_order_id()` regex |
-| Telegram poll shared main-thread sqlite `conn` | Per-poll connection in `cli start` context provider |
-| `/resume` when kill switch on could error in poll loop | `resume()` returns bool; poll catches command errors |
-| Manual SL detect missed `filled` terminal SL rows | Added `filled` to terminal set |
+| L3 reduced positions when `auto_apply_l3=false` | Gate in `EmergencyEngine.apply_actions` + audit |
+| SHADOW `adapter.exchange.create_order` bypass | `_ShadowCcxtGuard` |
+| Invalid `CLOSED→OPEN` position transition silent | Empty terminal set for `closed` state |
+| (Prior 924155f) UNKNOWN/crash/telegram | See prior bug-hunt table |
 
-Open (not bugs / by design): global UNKNOWN blocks all entries; shadow mode still constructs read adapter with operator keys.
+## Still remaining (honest)
 
-## New in dda8243 pass (`tests/test_continue_dda8243.py`)
+Live fault injection on all adapters, multi-host HA, KuCoin **live** private WS, KMS/DB encryption, cross-venue capital transfer, master §22 sign-off, full user-panel UI (next handoff).
 
-Telegram poll (mock transport), MTB regime feed + poller hook, paper replay harness, signal transition validation, UNKNOWN cleared audit, KuCoin WS dedupe reset on reconnect, portfolio notional cap.
+## Historical
 
-## Historical baselines
-
-| Milestone | Passed |
-|-----------|--------|
-| Phase 0 | 227 |
-| Fault matrix 51cbc4f | 289 |
-| Guardian deepening dda8243 | 296 |
-
-## Mandatory §19 scenario tests (named)
-
-Unchanged list from prior pass (01–07, 10, 14, 15, 27, 34, …) — see `tests/test_mandatory_scenarios.py` and `tests/test_exchange_fault_matrix.py`.
-
-## Still not covered (honest)
-
-Multi-host HA, live fault injection on all 12 adapters, KuCoin **live** private WS network, KMS/DB encryption, cross-venue capital transfer, full production Telegram without operator token config, master prompt §22 sign-off.
-
-## Phase template
-
-After each phase, append gate command, pass/fail counts, and failed test names if any.
+308 @ 924155f; 296 @ dda8243; 289 @ 51cbc4f.

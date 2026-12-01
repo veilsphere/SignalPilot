@@ -104,6 +104,7 @@ def dispatch_vnext(
                 manager.adapter,
                 l3_reduce_pct=manager.config.emergency.l3_reduce_pct,
                 market_type=manager.config.exchange.market_type,
+                auto_apply_l3=manager.config.emergency.auto_apply_l3,
             )
         return {"ok": True, "action": action.value, "applied": fired}
 

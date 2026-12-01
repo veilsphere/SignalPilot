@@ -87,7 +87,10 @@ class EmergencyEngine:
         actions: dict[str, Any] = {}
         if upgraded and level >= EmergencyLevel.level_2:
             actions = self.apply_actions(
-                adapter, l3_reduce_pct=l3_reduce_pct, market_type=market_type
+                adapter,
+                l3_reduce_pct=l3_reduce_pct,
+                market_type=market_type,
+                auto_apply_l3=False,
             )
         return {"upgraded": upgraded, "actions": actions}
 
@@ -97,18 +100,27 @@ class EmergencyEngine:
         *,
         l3_reduce_pct: float = 100.0,
         market_type: str = "spot",
+        auto_apply_l3: bool = False,
     ) -> dict[str, Any]:
         """Run level-appropriate exchange actions (idempotent per trigger keys)."""
         out: dict[str, Any] = {"level": int(self.level)}
         if self.should_cancel_pending_entries_only():
             out["cancelled_entries"] = cancel_pending_entry_orders(self.conn, adapter)
         if self.should_reduce_positions():
-            out["reduced_signals"] = execute_authorized_reduction(
-                self.conn,
-                adapter,
-                reduce_pct=l3_reduce_pct,
-                market_type=market_type,  # type: ignore[arg-type]
-            )
+            if auto_apply_l3:
+                out["reduced_signals"] = execute_authorized_reduction(
+                    self.conn,
+                    adapter,
+                    reduce_pct=l3_reduce_pct,
+                    market_type=market_type,  # type: ignore[arg-type]
+                )
+            else:
+                storage.append_risk_audit(
+                    self.conn,
+                    action="l3_reduce_skipped",
+                    detail="auto_apply_l3=false",
+                )
+                out["l3_skipped"] = True
         return out
 
     def clear(self, *, admin_token: str | None = None) -> bool:
