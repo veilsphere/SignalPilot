@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Telegram worker status and start/stop of the trader unit (2026-12-01)
+
+- `/start` and `/status` could show the worker as off (and close the entry gate) while `signalpilot-trader.service` was running, because `signalpilot-telegram.service` did not set `SIGNALPILOT_TRADER_UNIT`. The telegram unit now sets that env var so status uses unprivileged `systemctl is-active`, same as the dashboard.
+- `NoNewPrivileges` is dropped on the telegram unit (kept on the trader unit) so `sudo -n signalpilot-trader-ctl` can start/stop the trader. The telegram worker also defaults `SIGNALPILOT_TRADER_UNIT` if the unit env is missing. LIVE start is still refused when `data/live_start_armed` is absent; if the arm file already exists, Start may start the unit. Failed start/stop report an error plus the real snapshot — never a false "started".
+- Tests: `tests/test_telegram_gui_control.py`; pytest **584** passed.
+
 ### Telegram icons and mobile header (2026-12-01)
 
 - Operator Telegram messages use consistent Unicode icons (brand, mode, worker on/off, entry gate, positions, emergency, regime, kill switch, reports, section labels, and panel buttons). Confirm/Cancel stay clearly labeled (✅ / ❌).

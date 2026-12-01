@@ -46,7 +46,7 @@ settings in the dashboard sends `SIGHUP` to the telegram worker (pid file under 
 
 Starting LIVE trading from the dashboard arms `data/live_start_armed` (gitignored tree) for
 `trader-service` only. A raw `systemctl start signalpilot-trader` without that arm file refuses
-live mode (same CLI gate). Use `signalpilot-trader-ctl` via sudoers for start/stop from the GUI user. The GUI unit must not set `NoNewPrivileges=true`; that flag blocks `sudo -n` and made dashboard Start report success while the trader stayed unreachable. Status uses unprivileged `systemctl is-active`, so a running trader is still visible if sudo fails. After changing that unit flag, restart only `signalpilot.service`.
+live mode (same CLI gate). Use `signalpilot-trader-ctl` via sudoers for start/stop from the GUI user or the telegram worker. The GUI and telegram units must not set `NoNewPrivileges=true`; that flag blocks `sudo -n`. Both units set `SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service`. Status uses unprivileged `systemctl is-active`, so a running trader is still visible if sudo fails. After changing the telegram unit, restart only `signalpilot-telegram.service`. The trader unit keeps `NoNewPrivileges=true`.
 
 **Warning:** `configs/local.yaml` on a server may already be `mode: live`. Never
 `systemctl enable signalpilot-trader` on deploy.

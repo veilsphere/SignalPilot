@@ -360,7 +360,7 @@ class TelegramNotifier:
             return CommandResponse(self._tr(chat_id, "telegram_unknown_cmd"))
         if cmd in ("/start", "/menu", "/home"):
             return self._welcome_panel(chat_id)
-        if cmd == CMD_WORKER_START and self._mode_is_live():
+        if cmd == CMD_WORKER_START and self._live_start_blocked():
             return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
         if cmd in SENSITIVE_COMMANDS:
             tok = self.issue_confirm_token(chat_id, cmd)
@@ -422,6 +422,27 @@ class TelegramNotifier:
         mode = str(self._ctx().get("mode", "paper")).lower()
         return mode == "live"
 
+    def _live_start_blocked(self) -> bool:
+        """Block initiating LIVE when the dashboard/CLI arm file is missing."""
+        if not self._mode_is_live():
+            return False
+        ctl = self.execution_control
+        if ctl is not None and hasattr(ctl, "live_start_blocked"):
+            return bool(ctl.live_start_blocked())
+        ctx = self._ctx()
+        if "live_armed" in ctx:
+            return not bool(ctx.get("live_armed"))
+        return True
+
+    def _result_with_status(self, chat_id: int, key: str, icon: str) -> CommandResponse:
+        lang = self._lang(chat_id)
+        text = self._with_icon(chat_id, key, icon)
+        snap = format_operator_status_html(self._ctx(), lang)
+        return CommandResponse(
+            f"{text}\n\n{snap}",
+            reply_markup=self._admin_panel_keyboard(chat_id),
+        )
+
     def _welcome_panel(self, chat_id: int) -> CommandResponse:
         ctx = self._ctx()
         extra = self._status_extra() if self._status_extra else {}
@@ -476,7 +497,7 @@ class TelegramNotifier:
             )
         if action == "home":
             return self._welcome_panel(chat_id)
-        if action == "worker_start" and self._mode_is_live():
+        if action == "worker_start" and self._live_start_blocked():
             return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
         cmd_map = {
             "status": "/status",
@@ -539,11 +560,10 @@ class TelegramNotifier:
             if reason == "live_refused":
                 return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
             if ok:
-                return CommandResponse(
-                    self._with_icon(chat_id, "telegram_started", "🟢"),
-                    reply_markup=self._admin_panel_keyboard(chat_id),
-                )
-            return CommandResponse(self._tr(chat_id, "telegram_start_failed"))
+                return self._result_with_status(chat_id, "telegram_started", "🟢")
+            fail = self._with_icon(chat_id, "telegram_start_failed", "⚠️")
+            snap = format_operator_status_html(self._ctx(), self._lang(chat_id))
+            return CommandResponse(f"{fail}\n\n{snap}")
         return CommandResponse(self._tr(chat_id, "telegram_start_unavailable"))
 
     def _do_stop(self, chat_id: int) -> CommandResponse:
@@ -551,11 +571,10 @@ class TelegramNotifier:
             return CommandResponse(self._tr(chat_id, "telegram_stop_unavailable"))
         if hasattr(self.execution_control, "stop_worker"):
             if self.execution_control.stop_worker():
-                return CommandResponse(
-                    self._with_icon(chat_id, "telegram_stopped", "⏹️"),
-                    reply_markup=self._admin_panel_keyboard(chat_id),
-                )
-            return CommandResponse(self._tr(chat_id, "telegram_stop_failed"))
+                return self._result_with_status(chat_id, "telegram_stopped", "⏹️")
+            fail = self._with_icon(chat_id, "telegram_stop_failed", "⚠️")
+            snap = format_operator_status_html(self._ctx(), self._lang(chat_id))
+            return CommandResponse(f"{fail}\n\n{snap}")
         return CommandResponse(self._tr(chat_id, "telegram_stop_unavailable"))
 
     def _do_emergency(self, chat_id: int) -> CommandResponse:

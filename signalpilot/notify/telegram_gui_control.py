@@ -7,6 +7,7 @@ from pathlib import Path
 from signalpilot.config import AppConfig, Mode
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.gui.botctl import BotController
+from signalpilot.gui.live_arm import is_live_armed
 from signalpilot.risk.limits import RiskGuard
 from signalpilot.storage import db as storage
 
@@ -59,15 +60,21 @@ class GuiTelegramControl:
         finally:
             conn.close()
 
+    def live_start_blocked(self) -> bool:
+        """Refuse only first-time LIVE arming; an existing arm file may start the unit."""
+        return self._cfg.mode == Mode.live and not is_live_armed(self._data_dir)
+
     def start_worker(self) -> tuple[bool, str]:
-        if self._cfg.mode == Mode.live:
+        if self.live_start_blocked():
             return False, "live_refused"
         if self.bot_running():
             return True, "already"
-        BotController(self._data_dir).start(
+        status = BotController(self._data_dir).start(
             self._config_path, mode=self._cfg.mode, cwd=self._root
         )
-        return BotController(self._data_dir).status().running, "started"
+        if status.running:
+            return True, "started"
+        return False, "start_failed"
 
     def stop_worker(self) -> bool:
         BotController(self._data_dir).stop()

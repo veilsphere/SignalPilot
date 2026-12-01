@@ -10,12 +10,15 @@ WorkingDirectory=/opt/signalpilot
 Environment=SIGNALPILOT_DATA_DIR=/opt/signalpilot/data
 Environment=SIGNALPILOT_ENV_FILE=/opt/signalpilot/.env
 Environment=SIGNALPILOT_TELEGRAM_POLL_OWNER=worker
+Environment=SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service
 ExecStart=/opt/signalpilot/.venv/bin/signalpilot telegram-worker --config configs/local.yaml
 Restart=on-failure
 RestartSec=5
 StartLimitIntervalSec=300
 StartLimitBurst=5
-NoNewPrivileges=true
+# PrivateTmp is fine. NoNewPrivileges must stay off so the telegram worker can
+# sudo -n /usr/local/bin/signalpilot-trader-ctl to start/stop the trader unit.
+# Status uses unprivileged `systemctl is-active` once SIGNALPILOT_TRADER_UNIT is set.
 PrivateTmp=true
 
 [Install]

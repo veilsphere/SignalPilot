@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from signalpilot.envfile import load_env_file
+from signalpilot.gui.botctl import ENV_TRADER_UNIT
 from signalpilot.notify.telegram_poll import ENV_TELEGRAM_POLL_OWNER
 from signalpilot.notify.telegram_runtime import build_telegram_runtime, run_digest_loop
 from signalpilot.notify.telegram_signal import telegram_worker_pid_path
@@ -27,6 +28,7 @@ def run_telegram_worker(
     os.environ[ENV_TELEGRAM_POLL_OWNER] = "worker"
     if env_path and env_path.is_file():
         load_env_file(env_path)
+    os.environ.setdefault(ENV_TRADER_UNIT, "signalpilot-trader.service")
 
     stop = threading.Event()
     reload = threading.Event()
@@ -63,6 +65,7 @@ def run_telegram_worker(
 
             if env_path and env_path.is_file():
                 load_env_file(env_path)
+            os.environ.setdefault(ENV_TRADER_UNIT, "signalpilot-trader.service")
 
             handles = build_telegram_runtime(
                 root=root,
