@@ -43,6 +43,34 @@ def test_system_positions_returns_200(gui_client: TestClient) -> None:
     assert t("intro_positions", "en") in r.text
 
 
+def test_operator_bar_idle_paper_colors_are_not_alarms(gui_client: TestClient) -> None:
+    """L0, blocked entry, and missing reconcile must not look like emergencies."""
+    import re
+
+    r = gui_client.get("/")
+    assert r.status_code == 200
+    html = r.text
+    m = re.search(r'<span class="pill ([^"]+)">\s*L0', html)
+    assert m, "L0 pill not found"
+    classes = m.group(1).split()
+    assert "danger" not in classes
+    assert "connected" in classes
+    blocked = re.search(r'<span class="pill ([^"]+)">\s*(?:Blocked|مسدود)', html)
+    opened = re.search(r'<span class="pill ([^"]+)">\s*(?:Open|باز)', html)
+    if blocked:
+        bclasses = blocked.group(1).split()
+        assert "warning" not in bclasses
+        assert "danger" not in bclasses
+        assert "neutral" in bclasses
+    else:
+        assert opened, "entry gate pill not found"
+    missing = re.search(r'<span class="pill ([^"]+)">\s*(?:Unavailable|ناموجود)', html)
+    if missing:
+        mclasses = missing.group(1).split()
+        assert "danger" not in mclasses
+        assert "missing" in mclasses
+
+
 def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     r = gui_client.get("/")
     assert r.status_code == 200
@@ -53,6 +81,56 @@ def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     assert t("nav_quick_start", "en") in html
     assert "pulse-live" not in html
     assert t("emergency_confirm_l2_phrase", "en") not in html
+
+
+_PRO_ROUTES = (
+    "/",
+    "/setup",
+    "/mode",
+    "/risk",
+    "/filters",
+    "/logs",
+    "/system/health",
+    "/system/signals",
+    "/system/positions",
+    "/system/queue",
+    "/system/guardian",
+    "/system/regime",
+)
+
+
+def test_pro_routes_200_without_simple_wizard(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    for path in _PRO_ROUTES:
+        r = gui_client.get(path)
+        assert r.status_code == 200, path
+        assert t("simple_hero_title", "en") not in r.text
+        assert 'id="simple-start-form"' not in r.text
+        assert t("nav_overview", "en") in r.text or t("nav_operations", "en") in r.text
+
+
+_PRO_HELP_ROUTES = (
+    ("/", "pro_help_overview"),
+    ("/mode", "pro_help_mode"),
+    ("/risk", "pro_help_risk"),
+    ("/filters", "pro_help_filters"),
+    ("/logs", "pro_help_logs"),
+    ("/system/health", "pro_help_health"),
+    ("/system/emergency", "pro_help_emergency"),
+    ("/system/regime", "pro_help_regime"),
+    ("/system/positions", "pro_help_positions"),
+    ("/system/signals", "pro_help_signals"),
+)
+
+
+@pytest.mark.parametrize("path,help_key", _PRO_HELP_ROUTES)
+def test_pro_pages_include_operator_help(gui_client: TestClient, path: str, help_key: str) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.get(path)
+    assert r.status_code == 200
+    assert t(help_key, "en") in r.text
+    assert "pro-help-callout" in r.text
+    assert "sp-pro-shell" in r.text
 
 
 @pytest.mark.parametrize(

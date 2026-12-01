@@ -1,14 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("panel_heading_performance") }}</h1>
-    <p class="page-intro">{{ t("intro_performance") }}</p>
-    <p class="muted small">{{ t("perf_no_promises") }}</p>
-  </div>
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_operations") %}
+  {% set pro_title = t("panel_heading_performance") %}
+  {% set pro_intro = t("intro_performance") %}
+  {% set pro_help_key = "pro_help_performance" %}
+  {% include "partials/pro_page_header.html" %}
+  <p class="muted small">{{ t("perf_no_promises") }}</p>
   {% if cfg.mode.value == "paper" %}
-  <p class="muted">{{ t("mode_subtitle_paper") }}</p>
+  <p class="muted"><span class="sp-status-chip mode-pill mode-paper">{{ t("mode_subtitle_paper") }}</span></p>
   {% endif %}
+
+  {% set pro_chips = [
+    {"label": t("positions"), "value": positions|length},
+    {"label": t("orders"), "value": orders|length},
+    {"label": t("signals"), "value": signals|length},
+    {"label": t("perf_notional"), "value": "%.2f"|format(notional)},
+    {"label": t("perf_session_pnl"), "value": "%.4f"|format(session_pnl), "modifier": "chip-ok" if session_pnl >= 0 else "chip-warn"},
+  ] %}
+  {% include "partials/pro_summary_strip.html" %}
+
   <div class="card-row">
     <div class="card metric">
       <span class="metric-label">{{ t("label_mode") }}</span>
@@ -19,33 +30,11 @@
       </span>
     </div>
     <div class="card metric">
-      <span class="metric-label">{{ t("positions") }}</span>
-      <strong>{{ positions|length }}</strong>
-    </div>
-    <div class="card metric">
-      <span class="metric-label">{{ t("perf_notional") }}</span>
-      <strong class="tabular-nums">{{ "%.2f"|format(notional) }}</strong>
-    </div>
-    <div class="card metric">
-      <span class="metric-label">{{ t("perf_session_pnl") }}</span>
-      <strong class="tabular-nums {% if session_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}">{{ "%.4f"|format(session_pnl) }}</strong>
-    </div>
-  </div>
-  <div class="card-row">
-    <div class="card metric">
-      <span class="metric-label">{{ t("orders") }}</span>
-      <strong>{{ orders|length }}</strong>
-    </div>
-    <div class="card metric">
-      <span class="metric-label">{{ t("signals") }}</span>
-      <strong>{{ signals|length }}</strong>
-    </div>
-    <div class="card metric">
       <span class="metric-label">{{ t("label_exchange") }}</span>
       <strong>{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</strong>
     </div>
     <div class="card metric">
-      <span class="metric-label">{% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}</span>
+      <span class="metric-label">{{ t("health_bot_process") }}</span>
       <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
         {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
         {% if bot.pid %} · {{ t("pid") }} {{ bot.pid }}{% endif %}

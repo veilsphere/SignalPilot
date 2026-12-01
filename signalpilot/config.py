@@ -206,6 +206,7 @@ class UiConfig(BaseModel):
 
     view: Literal["simple", "pro"] = "simple"
     preset: str | None = None
+    setup_complete: bool = False
 
 
 class AppConfig(BaseModel):

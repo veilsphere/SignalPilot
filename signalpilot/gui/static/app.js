@@ -142,13 +142,12 @@
     });
   }
 
-  function initSimpleDashboard(root) {
-    var form = qs("[data-simple-tabs]", root);
-    if (!form) return;
+  function bindSimpleForm(form) {
+    if (!form || form.dataset.simpleBound === "1") return;
+    form.dataset.simpleBound = "1";
     var paper = qs("#run-mode-paper", form);
     var live = qs("#run-mode-live", form);
     var extra = qs("#live-extra", form);
-    var toggle = qs("#paper-mode-toggle", root);
     var exchField = qs("#exchange-field", form);
     var startField = qs("#start-action-field", form);
     var tip = qs("#venue-tip", form);
@@ -158,38 +157,9 @@
     function syncMode() {
       var isLive = live && live.checked;
       if (extra) extra.hidden = !isLive;
-      if (toggle) toggle.checked = !isLive;
     }
     if (paper) paper.addEventListener("change", syncMode);
     if (live) live.addEventListener("change", syncMode);
-
-    if (toggle && paper && live) {
-      toggle.addEventListener("change", function () {
-        if (toggle.checked) {
-          paper.checked = true;
-          syncMode();
-        } else {
-          live.checked = true;
-          syncMode();
-          if (extra) {
-            extra.hidden = false;
-            extra.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }
-        }
-      });
-    }
-
-    qsa(".sp-tabs [data-tab]", form).forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var id = btn.getAttribute("data-tab");
-        qsa(".sp-tab-pane", form).forEach(function (pane) {
-          pane.hidden = pane.id !== id;
-        });
-        qsa(".sp-tabs [data-tab]", form).forEach(function (b) {
-          b.setAttribute("aria-selected", String(b === btn));
-        });
-      });
-    });
 
     qsa("[data-venue]", form).forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -211,11 +181,24 @@
       });
     });
 
+    function markPreset(card) {
+      if (!card) return;
+      var radio = qs('input[type="radio"]', card);
+      if (!radio) return;
+      radio.checked = true;
+      qsa(".preset-card", form).forEach(function (c) { c.classList.remove("selected"); });
+      card.classList.add("selected");
+    }
+
+    qsa(".preset-card", form).forEach(function (card) {
+      card.addEventListener("click", function (ev) {
+        if (ev.target && ev.target.tagName === "A") return;
+        markPreset(card);
+      });
+    });
     qsa(".preset-card input[type=radio]", form).forEach(function (el) {
       el.addEventListener("change", function () {
-        qsa(".preset-card", form).forEach(function (c) { c.classList.remove("selected"); });
-        var card = el.closest(".preset-card");
-        if (card) card.classList.add("selected");
+        markPreset(el.closest(".preset-card"));
       });
     });
 
@@ -236,9 +219,15 @@
     syncMode();
   }
 
-  function initWizard() {
-    var wizard = qs("[data-wizard]");
-    if (!wizard) return;
+  function initSimpleDashboard(root) {
+    qsa("[data-simple-dashboard]", root || document).forEach(bindSimpleForm);
+  }
+
+  function initWizard(root) {
+    var scope = root || document;
+    qsa("[data-wizard]", scope).forEach(function (wizard) {
+      if (wizard.dataset.wizardBound === "1") return;
+      wizard.dataset.wizardBound = "1";
     var step = 1;
     var panes = qsa(".wizard-pane", wizard);
     var indicators = qsa("[data-step-indicator]", wizard);
@@ -287,6 +276,7 @@
     });
     show(1);
     void requiredMsg;
+    });
   }
 
   function enhance() {
@@ -307,6 +297,8 @@
     initKillConfirm(ev.target);
     initTableFilters(ev.target);
     initSortable(ev.target);
+    initWizard(ev.target);
+    initSimpleDashboard(ev.target);
     if (ev.target && (ev.target.id === "status-root" || qs("#pnl-chart", ev.target))) {
       initChart(ev.target);
     }

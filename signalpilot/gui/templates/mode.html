@@ -1,17 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("nav_mode") }}</h1>
-    <p class="page-intro">{{ t("intro_mode") }}</p>
-    <p class="muted small">{{ t("hint_paper_default") }}</p>
-  </div>
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_settings") %}
+  {% set pro_title = t("nav_mode") %}
+  {% set pro_intro = t("intro_mode") %}
+  {% set pro_help_key = "pro_help_mode" %}
+  {% include "partials/pro_page_header.html" %}
+
+  <p class="muted small"><span class="sp-status-chip mode-pill mode-paper">{{ t("hint_paper_default") }}</span></p>
   {% if not caps.sandbox_supported %}
   <div class="warn" role="status">{{ t("warn_no_testnet") }} ({{ caps.venue }})</div>
   {% endif %}
 
-  <form class="stack card" method="post" action="/mode">
+  <form class="stack card pro-form-panel" method="post" action="/mode">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <fieldset>
+      <legend>{{ t("label_mode") }}</legend>
     <label>{{ t("label_mode") }}
       <select name="mode" id="mode">
         <option value="paper" {% if cfg.mode.value == "paper" %}selected{% endif %}>{{ t("mode_paper") }}</option>
@@ -19,15 +23,19 @@
         <option value="live" {% if cfg.mode.value == "live" %}selected{% endif %}>{{ t("mode_live") }}</option>
       </select>
     </label>
+    </fieldset>
     <label class="check">
       <input type="checkbox" name="no_withdrawal" value="1" {% if cfg.exchange.i_confirm_no_withdrawal_permission %}checked{% endif %} />
       {{ t("no_withdrawal") }}
     </label>
     <p class="muted">{{ t("hint_live_keys") }}</p>
+    <fieldset class="live-extra">
+      <legend>{{ t("mode_live") }}</legend>
     <label>{{ t("label_confirm_live") }}
       <input type="text" name="live_confirm" autocomplete="off" placeholder="{{ live_phrase }}" aria-describedby="live-help" />
     </label>
     <p id="live-help" class="muted">{{ t("mode_live") }}</p>
+    </fieldset>
     <button class="btn primary" type="submit">{{ t("btn_save") }}</button>
   </form>
 </section>

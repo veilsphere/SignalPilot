@@ -174,6 +174,10 @@ def test_self_hosted_vazirmatn_fonts(client: TestClient) -> None:
 
 
 def test_setup_shows_optional_keys_hint(client: TestClient) -> None:
+    simple = client.get("/setup")
+    assert simple.status_code == 200
+    assert t("simple_intro", "en") in simple.text
+    client.get("/view/pro", follow_redirects=True)
     page = client.get("/setup")
     assert page.status_code == 200
     assert t("hint_setup_optional", "en") in page.text

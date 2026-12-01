@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="sp-wrap simple-dashboard account-home" id="main">
+  <header class="sp-hero card account-hero">
+    <div>
+      <p class="muted small">{{ t("account_home_kicker") }}</p>
+      <h1>{{ t("account_home_title") }}</h1>
+      <p class="sp-hero-sub muted">{{ t("account_home_subtitle") }}</p>
+      <div class="sp-chips">
+        <span class="sp-chip {% if bot.running %}on{% endif %}">
+          {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+        </span>
+        <span class="sp-chip mode-pill mode-{{ cfg.mode.value }}">
+          {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+          {% else %}{{ t("mode_banner_paper") }}{% endif %}
+        </span>
+        {% if cfg.ui.preset %}
+        <span class="sp-chip">{{ t("preset_" ~ cfg.ui.preset ~ "_title") }}</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="sp-hero-glance">
+      <a class="btn sp-btn-outline" href="/setup">{{ t("btn_change_config") }}</a>
+      <a class="btn sp-btn-sm" href="/view/pro">{{ t("nav_pro") }}</a>
+    </div>
+  </header>
+
+  <div class="sp-topgrid account-glance-grid">
+    <section class="card sp-card" id="connections">
+      <h2>{{ t("overview_connections_title") }}</h2>
+      <div class="sp-connections compact">
+        <div class="sp-connection status-{{ connections.exchange.state }}">
+          <h3>{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</h3>
+          <span class="{% if connections.exchange.state == 'ok' %}green{% else %}muted{% endif %}">
+            {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
+            {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
+            {% else %}{{ t("conn_not_connected") }}{% endif %}
+          </span>
+        </div>
+        <div class="sp-connection status-{{ connections.mtb.state }}">
+          <h3>{{ t("conn_label_mtb") }}</h3>
+          <span class="{% if connections.mtb.state == 'ok' %}green{% else %}muted{% endif %}">
+            {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
+            {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
+            {% else %}{{ t("conn_not_connected") }}{% endif %}
+          </span>
+        </div>
+      </div>
+    </section>
+    <section class="card sp-card sp-balance-card">
+      <h2>{{ t("overview_balance_title") }}</h2>
+      {% if balance.unavailable %}
+      <div class="sp-balance-empty" role="status">
+        <p class="balance-empty-lead">{{ t("balance_session_empty") }}</p>
+        <div class="sp-balance tabular-nums xl balance-dash" aria-hidden="true">—</div>
+        <p class="muted small">{{ t("balance_session_empty_hint") }}</p>
+      </div>
+      {% else %}
+      <p class="muted small">{{ t(balance.label_key) }}</p>
+      <div class="sp-balance tabular-nums xl">{{ "%.2f"|format(balance.amount) }} USDT</div>
+      {% endif %}
+    </section>
+    <section class="card sp-card sp-controls-compact">
+      <h2>{{ t("panel_heading_controls") }}</h2>
+      {% include "partials/control_actions.html" with context %}
+    </section>
+  </div>
+
+  <section class="card sp-card sp-signal-feed" id="mtb-signals">
+    <div class="sp-feed-head">
+      <div>
+        <h2>{{ t("account_mtb_signals_title") }}</h2>
+        <p class="muted small">{{ t("account_mtb_signals_sub") }}</p>
+      </div>
+    </div>
+    {% if signal_cards %}
+    <div class="sp-signal-cards">
+      {% for card in signal_cards %}
+      <article class="sp-signal-card outcome-{{ card.outcome }}">
+        <header>
+          <span class="sp-sym tabular-nums">{{ card.symbol or "—" }}</span>
+          {% if card.side %}
+          <span class="sp-side side-{{ card.side }}">{{ t("side_" ~ card.side) if card.side in ['long','short'] else card.side }}</span>
+          {% endif %}
+          <span class="sp-status-chip">{{ card.status }}</span>
+        </header>
+        <div class="sp-outcome-row">
+          <span class="sp-outcome sp-outcome-{{ card.outcome }}">{{ t("signal_outcome_" ~ card.outcome) }}</span>
+          {% if card.reason_code %}
+          <p class="sp-reason muted small">{{ t(skip_reason_i18n_key(card.reason_code)) }}</p>
+          {% endif %}
+        </div>
+        {% if card.last_seen_at %}
+        <time class="muted small tabular-nums" datetime="{{ card.last_seen_at }}">{{ card.last_seen_at }}</time>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="sp-feed-empty">
+      <p>{{ t("signal_feed_empty") }}</p>
+      <p class="muted small">{{ t("signal_feed_empty_hint") }}</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card sp-card emergency-stack-wrap">
+    {% include "partials/emergency_controls.html" with context %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="sp-wrap simple-dashboard" id="main">
+  <section class="card sp-card sp-setup-wizard-page">
+    <div class="page-head">
+      <h1>{{ t("simple_wizard_title") }}</h1>
+      <p class="sp-hero-sub muted">{{ t("simple_intro") }}</p>
+    </div>
+    {% include "partials/simple_wizard_body.html" %}
+  </section>
+</div>
+{% endblock %}

@@ -397,6 +397,54 @@ def fetch_all_processed(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in cur.fetchall()]
 
 
+def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list[dict[str, Any]]:
+    """Recent processed signals enriched with queue, position, order, and DLQ hints."""
+    init_schema(conn)
+    cur = conn.execute(
+        """
+        SELECT
+            ps.id AS signal_id,
+            ps.last_status,
+            ps.skip_reason,
+            ps.first_seen_at,
+            ps.last_seen_at,
+            (
+                SELECT payload_json FROM signal_queue q
+                WHERE q.signal_id = ps.id ORDER BY q.id DESC LIMIT 1
+            ) AS payload_json,
+            (
+                SELECT status FROM signal_queue q
+                WHERE q.signal_id = ps.id ORDER BY q.id DESC LIMIT 1
+            ) AS queue_status,
+            pos.symbol AS pos_symbol,
+            pos.side AS pos_side,
+            pos.status AS pos_status,
+            (
+                SELECT error_reason FROM signal_dlq d
+                WHERE d.signal_id = ps.id ORDER BY d.id DESC LIMIT 1
+            ) AS dlq_reason,
+            (
+                SELECT status FROM orders ord
+                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+            ) AS order_status,
+            (
+                SELECT symbol FROM orders ord
+                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+            ) AS order_symbol,
+            (
+                SELECT side FROM orders ord
+                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+            ) AS order_side
+        FROM processed_signals ps
+        LEFT JOIN positions pos ON pos.signal_id = ps.id
+        ORDER BY ps.last_seen_at DESC
+        LIMIT ?
+        """,
+        (limit,),
+    )
+    return [dict(row) for row in cur.fetchall()]
+
+
 # -- risk state -----------------------------------------------------------------
 
 

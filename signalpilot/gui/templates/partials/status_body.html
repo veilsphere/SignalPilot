@@ -1,51 +1,44 @@
-<div class="page-head">
-  <h1>{{ t("status_heading") }}</h1>
-  <p class="muted page-intro">{{ t("intro_overview") }}</p>
-</div>
+{% set pro_kicker = t("pro_kicker_operations") %}
+{% set pro_title = t("status_heading") %}
+{% set pro_intro = t("intro_overview") %}
+{% set pro_help_key = "pro_help_overview" %}
+{% include "partials/pro_page_header.html" %}
 
+<div class="pro-overview-grid">
+  <div class="pro-overview-wide">{% include "partials/overview_incidents.html" %}</div>
+  <div class="pro-overview-wide">{% include "partials/panel_glance.html" %}</div>
+</div>
 {% include "partials/overview_beginner.html" %}
-{% include "partials/overview_incidents.html" %}
-{% include "partials/panel_glance.html" %}
 
-<div class="card-row">
-  <div class="card metric">
-    <span class="metric-label">{{ t("bot_running") if bot.running else t("bot_stopped") }}</span>
-    <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
-      {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
-      {% if bot.pid %} · {{ t("pid") }} {{ bot.pid }}{% endif %}
-    </span>
-  </div>
-  <div class="card metric">
-    <span class="metric-label">{{ t("label_mode") }}</span>
-    <span class="badge mode-pill mode-{{ cfg.mode.value }}">
-      {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-      {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
-      {% else %}{{ t("mode_banner_paper") }}{% endif %}
-    </span>
-  </div>
-  <div class="card metric">
-    <span class="metric-label">{{ t("label_exchange") }}</span>
-    <strong>{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</strong>
-  </div>
-  <div class="card metric">
-    <span class="metric-label">{{ t("pnl") }}</span>
-    <strong class="{% if pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" data-pnl-value="{{ pnl }}">
-      {{ "%.4f"|format(pnl) }}
-    </strong>
-    {% if killed %}<span class="badge kill">KILL {{ kill_reason }}</span>{% endif %}
+{% set pro_chips = [
+  {"label": t("bot_running") if bot.running else t("bot_stopped"), "value": bot.pid or "—", "modifier": "chip-ok" if bot.running else ""},
+  {"label": t("label_mode"), "value": t("mode_banner_paper") if cfg.mode.value == "paper" else (t("mode_banner_live") if cfg.mode.value == "live" else t("mode_banner_testnet"))},
+  {"label": t("label_exchange"), "value": cfg.exchange.name ~ " / " ~ cfg.exchange.market_type},
+  {"label": t("pnl"), "value": "%.4f"|format(pnl), "modifier": "chip-ok" if pnl >= 0 else "chip-warn"},
+] %}
+{% include "partials/pro_summary_strip.html" %}
+{% if killed %}
+<div class="pro-summary-strip">
+  <div class="pro-summary-chip chip-crit">
+    <span class="pro-summary-label">{{ t("killed") }}</span>
+    <span class="pro-summary-value">{{ kill_reason or "—" }}</span>
   </div>
 </div>
+{% endif %}
 
 {% include "partials/control_actions.html" %}
 
-<div class="card chart-card">
+<div class="card chart-card pro-panel">
   <h2>{{ t("equity_chart") }}</h2>
   <canvas id="pnl-chart" height="120" aria-label="{{ t('equity_chart') }}"></canvas>
 </div>
 
-<div class="card table-card">
+<div class="card table-card pro-table-panel">
   <div class="table-toolbar">
-    <h2>{{ t("positions") }}</h2>
+    <div>
+      <h2>{{ t("positions") }}</h2>
+      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ positions|length }}</span>
+    </div>
     <input type="search" class="table-filter" data-table="positions-table"
            placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
   </div>
@@ -66,22 +59,27 @@
         <tr>
           <td>{{ p.signal_id }}</td>
           <td>{{ p.symbol }}</td>
-          <td class="side-{{ p.side }}">{{ p.side }}</td>
-          <td>{{ p.qty }}</td>
-          <td>{{ p.entry_price }}</td>
+          <td class="side-{{ p.side }}"><span class="sp-status-chip">{{ p.side }}</span></td>
+          <td class="tabular-nums">{{ p.qty }}</td>
+          <td class="tabular-nums">{{ p.entry_price }}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="empty">{{ t("empty_positions") }}</p>
+  {% with empty_title_key="empty_positions_title", empty_body_key="empty_positions", empty_hint_key="empty_positions_hint" %}
+  {% include "partials/pro_empty.html" %}
+  {% endwith %}
   {% endif %}
 </div>
 
-<div class="card table-card">
+<div class="card table-card pro-table-panel">
   <div class="table-toolbar">
-    <h2>{{ t("orders") }}</h2>
+    <div>
+      <h2>{{ t("orders") }}</h2>
+      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ orders|length }}</span>
+    </div>
     <input type="search" class="table-filter" data-table="orders-table"
            placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
   </div>
@@ -102,22 +100,27 @@
         <tr>
           <td>{{ o.client_order_id }}</td>
           <td>{{ o.symbol }}</td>
-          <td class="side-{{ o.side }}">{{ o.side }}</td>
-          <td>{{ o.status }}</td>
-          <td>{{ o.qty }}</td>
+          <td class="side-{{ o.side }}"><span class="sp-status-chip">{{ o.side }}</span></td>
+          <td><span class="sp-status-chip">{{ o.status }}</span></td>
+          <td class="tabular-nums">{{ o.qty }}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="empty">{{ t("empty_orders") }}</p>
+  {% with empty_title_key="empty_orders_title", empty_body_key="empty_orders", empty_hint_key="empty_orders_hint" %}
+  {% include "partials/pro_empty.html" %}
+  {% endwith %}
   {% endif %}
 </div>
 
-<div class="card table-card">
+<div class="card table-card pro-table-panel">
   <div class="table-toolbar">
-    <h2>{{ t("signals") }}</h2>
+    <div>
+      <h2>{{ t("signals") }}</h2>
+      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ signals|length }}</span>
+    </div>
     <input type="search" class="table-filter" data-table="signals-table"
            placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
   </div>
@@ -136,15 +139,17 @@
       {% for s in signals %}
         <tr>
           <td>{{ s.id }}</td>
-          <td>{{ s.last_status }}</td>
-          <td>{{ s.last_seen_at }}</td>
-          <td>{{ s.skip_reason or "" }}</td>
+          <td><span class="sp-status-chip">{{ s.last_status }}</span></td>
+          <td class="tabular-nums">{{ s.last_seen_at }}</td>
+          <td>{{ s.skip_reason or "—" }}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="empty">{{ t("empty_signals") }}</p>
+  {% with empty_title_key="empty_signals_title", empty_body_key="empty_signals", empty_hint_key="signal_feed_empty_hint" %}
+  {% include "partials/pro_empty.html" %}
+  {% endwith %}
   {% endif %}
 </div>

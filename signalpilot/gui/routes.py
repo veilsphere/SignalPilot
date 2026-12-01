@@ -26,17 +26,21 @@ from signalpilot.gui.auth import (
     verify_password,
 )
 from signalpilot.gui.botctl import BotController
+from signalpilot.gui.account_feed import build_signal_cards, skip_reason_i18n_key
 from signalpilot.gui.configio import (
     apply_filters_form,
     apply_risk_form,
+    is_simple_setup_complete,
     list_to_csv,
     load_app_config,
+    mark_setup_complete,
     merge_mode_into_config,
     merge_setup_into_config,
     parse_csv_list,
     save_app_config,
     save_secrets_from_form,
     secret_masks,
+    trading_keys_ready,
 )
 from signalpilot.gui.connection import probe_connections
 from signalpilot.gui.i18n import (
@@ -127,19 +131,6 @@ def _resolve_ui_view(request: Request, cfg: AppConfig | None) -> str:
     return "simple"
 
 
-def _trading_keys_ready(env_path: Path | None, cfg: AppConfig) -> bool:
-    values = read_env_map(env_path)
-    if not (values.get(ENV_MTB_API_KEY) or "").strip():
-        return False
-    if not (values.get(ENV_EXCHANGE_API_KEY) or "").strip():
-        return False
-    if not (values.get(ENV_EXCHANGE_API_SECRET) or "").strip():
-        return False
-    if cfg.exchange.name == "kucoin" and not (values.get(ENV_EXCHANGE_PASSPHRASE) or "").strip():
-        return False
-    return True
-
-
 def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
     lang = _lang(request)
     auth_required = bool(request.app.state.auth_required)
@@ -205,6 +196,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
     equity_hw: float | None = None
     killed = False
     kill_reason: str | None = None
+    signal_cards: list[dict[str, Any]] = []
     assert cfg.db_path is not None
     conn = storage.connect(cfg.db_path)
     try:
@@ -225,6 +217,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
             stats=stats,
             open_positions=len(positions),
         )
+        signal_cards = build_signal_cards(conn, limit=40)
     finally:
         conn.close()
     try:
@@ -254,6 +247,50 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "balance": balance,
         "connections": connections,
         "result_tiles": result_tiles,
+        "signal_cards": signal_cards,
+    }
+
+
+def _simple_wizard_fields(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
+    cfg = payload["cfg"]
+    lang = _lang(request)
+    setup_tip_key = venue_setup_tip_key(cfg)
+    preset_ids = list_preset_ids()
+    presets = [
+        {
+            "id": pid,
+            "title_key": f"preset_{pid}_title",
+            "desc_key": f"preset_{pid}_desc",
+            "limits_key": f"preset_{pid}_limits",
+        }
+        for pid in preset_ids
+    ]
+    if cfg.ui.preset in preset_ids:
+        selected = cfg.ui.preset
+    elif "paper_practice" in preset_ids:
+        selected = "paper_practice"
+    else:
+        selected = preset_ids[0] if preset_ids else None
+    masks = secret_masks(request.app.state.env_path)
+    featured = ("kucoin", "binance", "bybit", "okx", "bitget")
+    venue_order = list(featured) + [v for v in SUPPORTED_VENUES if v not in featured]
+    setup_steps = setup_checklist_steps(
+        masks=masks,
+        connections=payload["connections"],
+        bot_running=bool(payload["bot"].running),
+        preset_selected=bool(cfg.ui.preset),
+    )
+    return {
+        "presets": presets,
+        "selected_preset": selected,
+        "live_phrase": LIVE_CONFIRM_PHRASE,
+        "masks": masks,
+        "venue_tip_text": t(setup_tip_key, lang) if setup_tip_key else "",
+        "kucoin_spot_tip": t("tip_kucoin_spot", lang),
+        "kucoin_swap_tip": t("tip_kucoin_swap", lang),
+        "venue_tiles": venue_order,
+        "setup_steps": setup_steps,
+        "ticker_symbols": ("BTC/USDT", "ETH/USDT", "BNB/USDT"),
     }
 
 
@@ -264,7 +301,7 @@ def _system_template(request: Request, name: str, **extra: Any) -> Any:
     return templates.TemplateResponse(
         request,
         name,
-        _ctx(request, **_status_payload(request), **extra),
+        _ctx(request, **_status_payload(request), ui_view="pro", **extra),
     )
 
 
@@ -398,51 +435,26 @@ def status_page(request: Request) -> Any:
     cfg = payload["cfg"]
     ui_view = _resolve_ui_view(request, cfg)
     if ui_view == "simple":
-        lang = _lang(request)
-        setup_tip_key = venue_setup_tip_key(cfg)
-        preset_ids = list_preset_ids()
-        presets = [
-            {
-                "id": pid,
-                "title_key": f"preset_{pid}_title",
-                "desc_key": f"preset_{pid}_desc",
-                "limits_key": f"preset_{pid}_limits",
-            }
-            for pid in preset_ids
-        ]
-        if cfg.ui.preset in preset_ids:
-            selected = cfg.ui.preset
-        elif "paper_practice" in preset_ids:
-            selected = "paper_practice"
-        else:
-            selected = preset_ids[0] if preset_ids else None
-        masks = secret_masks(request.app.state.env_path)
-        featured = ("kucoin", "binance", "bybit", "okx", "bitget")
-        venue_order = list(featured) + [v for v in SUPPORTED_VENUES if v not in featured]
-        setup_steps = setup_checklist_steps(
-            masks=masks,
-            connections=payload["connections"],
-            bot_running=bool(payload["bot"].running),
-            preset_selected=bool(cfg.ui.preset),
-        )
+        env_path: Path = request.app.state.env_path
+        setup_complete = is_simple_setup_complete(cfg, env_path)
+        editing = request.query_params.get("edit") == "1"
+        if setup_complete and not editing:
+            return templates.TemplateResponse(
+                request,
+                "simple_account.html",
+                _ctx(
+                    request,
+                    **payload,
+                    ui_view="simple",
+                    setup_complete=True,
+                    skip_reason_i18n_key=skip_reason_i18n_key,
+                ),
+            )
+        wizard_ctx = _simple_wizard_fields(request, payload)
         return templates.TemplateResponse(
             request,
             "simple.html",
-            _ctx(
-                request,
-                **payload,
-                ui_view="simple",
-                presets=presets,
-                selected_preset=selected,
-                live_phrase=LIVE_CONFIRM_PHRASE,
-                masks=masks,
-                venue_tip_text=t(setup_tip_key, lang) if setup_tip_key else "",
-                kucoin_spot_tip=t("tip_kucoin_spot", lang),
-                kucoin_swap_tip=t("tip_kucoin_swap", lang),
-                venue_tiles=venue_order,
-                setup_steps=setup_steps,
-                ticker_symbols=("BTC/USDT", "ETH/USDT", "BNB/USDT"),
-            ),
+            _ctx(request, **payload, ui_view="simple", **wizard_ctx),
         )
     return templates.TemplateResponse(
         request,
@@ -470,6 +482,14 @@ def setup_page(request: Request) -> Any:
         return denied
     _, config_path, _ = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
+    if _resolve_ui_view(request, cfg) == "simple":
+        payload = _status_payload(request)
+        wizard_ctx = _simple_wizard_fields(request, payload)
+        return templates.TemplateResponse(
+            request,
+            "simple_setup.html",
+            _ctx(request, **payload, ui_view="simple", **wizard_ctx),
+        )
     caps = get_capabilities(cfg.exchange.name)
     lang = _lang(request)
     setup_tip_key = venue_setup_tip_key(cfg)
@@ -486,6 +506,7 @@ def setup_page(request: Request) -> Any:
         _ctx(
             request,
             cfg=cfg,
+            ui_view="pro",
             venues=SUPPORTED_VENUES,
             caps=caps,
             venue_tip_text=venue_tip_text,
@@ -548,7 +569,7 @@ def mode_page(request: Request) -> Any:
     return templates.TemplateResponse(
         request,
         "mode.html",
-        _ctx(request, cfg=cfg, caps=caps, live_phrase=LIVE_CONFIRM_PHRASE),
+        _ctx(request, cfg=cfg, ui_view="pro", caps=caps, live_phrase=LIVE_CONFIRM_PHRASE),
     )
 
 
@@ -591,7 +612,7 @@ def risk_page(request: Request) -> Any:
         return denied
     _, config_path, _ = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    return templates.TemplateResponse(request, "risk.html", _ctx(request, cfg=cfg))
+    return templates.TemplateResponse(request, "risk.html", _ctx(request, cfg=cfg, ui_view="pro"))
 
 
 @router.post("/risk")
@@ -637,6 +658,7 @@ def filters_page(request: Request) -> Any:
         _ctx(
             request,
             cfg=cfg,
+            ui_view="pro",
             strategy_ids=list_to_csv(cfg.signals.strategy_ids),
             symbol_allow=list_to_csv(cfg.signals.symbol_allow),
             symbol_deny=list_to_csv(cfg.signals.symbol_deny),
@@ -726,7 +748,7 @@ def simple_start(
             return RedirectResponse("/?error=live", status_code=303)
         if not no_withdrawal:
             return RedirectResponse("/?error=withdraw", status_code=303)
-        if not _trading_keys_ready(env_path, cfg):
+        if not trading_keys_ready(env_path, cfg):
             return RedirectResponse("/?error=keys_live", status_code=303)
     try:
         cfg = apply_preset(cfg, preset_id, mode=mode_choice)
@@ -736,12 +758,13 @@ def simple_start(
         data = cfg.model_dump(mode="json")
         data["exchange"]["i_confirm_no_withdrawal_permission"] = True
         cfg = AppConfig.model_validate(data)
+    cfg = mark_setup_complete(cfg)
     if not config_path.is_file():
         config_path.parent.mkdir(parents=True, exist_ok=True)
     save_app_config(cfg, config_path)
     BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
     flash = "started"
-    if mode_choice == "paper" and not _trading_keys_ready(env_path, cfg):
+    if mode_choice == "paper" and not trading_keys_ready(env_path, cfg):
         flash = "started_keys_warn"
     return RedirectResponse(f"/?flash={flash}", status_code=303)
 
@@ -829,7 +852,7 @@ def logs_page(request: Request) -> Any:
     return templates.TemplateResponse(
         request,
         "logs.html",
-        _ctx(request, log_text=log_text, log_has_content=bool(log_text.strip())),
+        _ctx(request, ui_view="pro", log_text=log_text, log_has_content=bool(log_text.strip())),
     )
 
 
@@ -1002,13 +1025,19 @@ def system_signals_inbox(request: Request) -> Any:
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
         cur = conn.execute(
-            "SELECT signal_id AS id, status, received_at FROM signal_queue "
-            "ORDER BY id DESC LIMIT 50"
+            "SELECT id AS signal_id, last_status AS status, skip_reason, "
+            "last_seen_at AS received_at FROM processed_signals "
+            "ORDER BY last_seen_at DESC LIMIT 50"
         )
         rows = [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
-    return _system_template(request, "system/signals.html", rows=rows)
+    return _system_template(
+        request,
+        "system/signals.html",
+        rows=rows,
+        skip_reason_i18n_key=skip_reason_i18n_key,
+    )
 
 
 @router.get("/system/queue", response_class=HTMLResponse, response_model=None)

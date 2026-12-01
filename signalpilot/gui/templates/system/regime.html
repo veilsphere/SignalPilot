@@ -1,21 +1,27 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("panel_heading_regime") }}</h1>
-    <p class="page-intro">{{ t("intro_regime") }}</p>
-  </div>
-  <div class="card-row">
-    <div class="card metric">
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_diagnostics") %}
+  {% set pro_title = t("panel_heading_regime") %}
+  {% set pro_intro = t("intro_regime") %}
+  {% set pro_help_key = "pro_help_regime" %}
+  {% include "partials/pro_page_header.html" %}
+
+  <div class="pro-mode-grid">
+    <div class="card pro-regime-card pro-panel">
+      <h2>{{ t("pro_regime_card_title") }}</h2>
       <span class="metric-label">{{ t("regime_state") }}</span>
-      <strong>{% if regime.state|upper == 'UNKNOWN' %}{{ t("regime_unknown_label") }}{% else %}{{ regime.state }}{% endif %}</strong>
+      <strong class="tabular-nums">
+        {% if regime.state|upper == 'UNKNOWN' %}{{ t("regime_unknown_label") }}{% else %}{{ regime.state }}{% endif %}
+      </strong>
       {% if regime.state|upper == 'UNKNOWN' %}
       <p class="muted small">{{ t("regime_unknown_help") }}</p>
+      <span class="sp-status-chip sp-outcome-pending">{{ t("pro_regime_feed_missing") }}</span>
       {% endif %}
     </div>
-    <div class="card metric">
+    <div class="card metric pro-panel">
       <span class="metric-label">{{ t("regime_expires") }}</span>
-      <strong>{{ regime.expires_at or t("state_unavailable") }}</strong>
+      <strong class="tabular-nums">{{ regime.expires_at or t("state_unavailable") }}</strong>
     </div>
   </div>
 </section>

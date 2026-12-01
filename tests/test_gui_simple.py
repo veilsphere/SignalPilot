@@ -10,7 +10,9 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from signalpilot.config import Mode, load_config
+from signalpilot.config import Mode, default_config, load_config
+from signalpilot.gui.configio import mark_setup_complete, save_app_config
+from signalpilot.storage import db as storage
 from signalpilot.envfile import upsert_env_keys
 from signalpilot.gui.app import create_app
 from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE
@@ -318,6 +320,109 @@ def test_simple_i18n_keys_exist() -> None:
     ):
         assert t(key, "en")
         assert t(key, "fa")
+
+def test_setup_complete_home_hides_preset_form(client: TestClient, gui_root: Path) -> None:
+    cfg_path = gui_root / "configs" / "local.yaml"
+    cfg = mark_setup_complete(default_config())
+    save_app_config(cfg, cfg_path)
+    page = client.get("/")
+    assert page.status_code == 200
+    assert t("account_mtb_signals_title", "en") in page.text
+    assert 'id="simple-start-form"' not in page.text
+    assert t("btn_change_config", "en") in page.text
+
+
+def test_setup_complete_shows_skip_reason_in_feed(client: TestClient, gui_root: Path) -> None:
+    cfg_path = gui_root / "configs" / "local.yaml"
+    cfg = mark_setup_complete(default_config())
+    save_app_config(cfg, cfg_path)
+    db_path = gui_root / "data" / "signalpilot.db"
+    conn = storage.connect(db_path)
+    storage.init_schema(conn)
+    storage.upsert_processed(
+        conn,
+        signal_id="sig-pepe",
+        status="open",
+        raw_hash="abc",
+        skip_reason="paper_or_inactive",
+    )
+  # payload for symbol enrichment
+    payload = (
+        '{"id":"sig-pepe","symbol":"PEPE/USDT","side":"long","status":"open","raw":{"id":"sig-pepe"}}'
+    )
+    storage.enqueue_signal(
+        conn,
+        signal_id="sig-pepe",
+        idempotency_key="sig-pepe:abc",
+        payload_json=payload,
+    )
+    conn.close()
+    page = client.get("/")
+    assert "PEPE/USDT" in page.text
+    assert t("skip_reason_paper_or_inactive", "en") in page.text
+
+
+def test_simple_start_sets_setup_complete_flag(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            pass
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            return MagicMock(running=True, pid=1)
+
+        def status(self) -> Any:
+            return MagicMock(running=False, pid=None)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={"csrf_token": token, "preset_id": "paper_practice", "run_mode": "paper"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    saved = load_config(gui_root / "configs" / "local.yaml")
+    assert saved.ui.setup_complete is True
+
+
+def test_simple_wizard_markup_and_preset_cards(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    html = page.text
+    assert 'data-wizard' in html
+    assert 'class="wizard-pane active" data-step="1"' in html or 'wizard-pane active' in html
+    assert 'data-step="2"' in html and 'data-step="3"' in html
+    assert "data-wizard-back" in html
+    assert "data-wizard-next" in html
+    assert "paper-mode-toggle" not in html
+    practice = html.split('name="preset_id" value="paper_practice"', 1)[1][:120]
+    assert "checked" in practice
+    assert 'value="paper_cautious"' in html
+
+
+def test_balance_empty_state_no_success_toggle(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert t("balance_session_empty", "en") in page.text
+    assert "paper-mode-toggle" not in page.text
+
+
+def test_setup_route_simple_wizard_when_complete(
+    client: TestClient, gui_root: Path
+) -> None:
+    cfg = mark_setup_complete(default_config())
+    save_app_config(cfg, gui_root / "configs" / "local.yaml")
+    page = client.get("/setup")
+    assert page.status_code == 200
+    assert 'id="simple-start-form"' in page.text
+    assert 'data-wizard' in page.text
+    assert t("simple_wizard_title", "en") in page.text
+    home = client.get("/")
+    assert 'id="simple-start-form"' not in home.text
+
 
 def test_paper_balance_ignores_zero_pnl_history() -> None:
     from signalpilot.config import default_config

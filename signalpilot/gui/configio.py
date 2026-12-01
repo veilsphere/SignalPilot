@@ -82,6 +82,32 @@ def save_secrets_from_form(
     )
 
 
+def trading_keys_ready(env_path: Path | None, cfg: AppConfig) -> bool:
+    values = read_env_map(env_path)
+    if not (values.get(ENV_MTB_API_KEY) or "").strip():
+        return False
+    if not (values.get(ENV_EXCHANGE_API_KEY) or "").strip():
+        return False
+    if not (values.get(ENV_EXCHANGE_API_SECRET) or "").strip():
+        return False
+    if cfg.exchange.name == "kucoin" and not (values.get(ENV_EXCHANGE_PASSPHRASE) or "").strip():
+        return False
+    return True
+
+
+def is_simple_setup_complete(cfg: AppConfig, env_path: Path | None) -> bool:
+    if cfg.ui.setup_complete:
+        return True
+    return bool(cfg.ui.preset and trading_keys_ready(env_path, cfg))
+
+
+def mark_setup_complete(cfg: AppConfig) -> AppConfig:
+    data = cfg.model_dump(mode="json")
+    data.setdefault("ui", {})
+    data["ui"]["setup_complete"] = True
+    return AppConfig.model_validate(data)
+
+
 def parse_csv_list(raw: str) -> list[str]:
     parts = [p.strip() for p in raw.replace("\n", ",").split(",")]
     return [p for p in parts if p]

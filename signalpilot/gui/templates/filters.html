@@ -1,12 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("filters_heading") }}</h1>
-    <p class="page-intro">{{ t("intro_filters") }}</p>
-  </div>
-  <form class="stack card" method="post" action="/filters">
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_settings") %}
+  {% set pro_title = t("filters_heading") %}
+  {% set pro_intro = t("intro_filters") %}
+  {% set pro_help_key = "pro_help_filters" %}
+  {% include "partials/pro_page_header.html" %}
+
+  <form class="stack card pro-form-panel" method="post" action="/filters">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <h2>{{ t("pro_filters_rules_title") }}</h2>
     <label>{{ t("filters_strategy_ids") }}
       <input type="text" name="strategy_ids" value="{{ strategy_ids }}" />
     </label>
@@ -19,8 +22,12 @@
     <fieldset>
       <legend>{{ t("filters_sides") }}</legend>
       <div class="row">
-        <label class="check"><input type="checkbox" name="side_long" value="1" {% if "long" in sides %}checked{% endif %} /> {{ t("side_long") }}</label>
-        <label class="check"><input type="checkbox" name="side_short" value="1" {% if "short" in sides %}checked{% endif %} /> {{ t("side_short") }}</label>
+        <label class="check"><input type="checkbox" name="side_long" value="1" {% if "long" in sides %}checked{% endif %} />
+          <span class="sp-status-chip side-long">{{ t("side_long") }}</span>
+        </label>
+        <label class="check"><input type="checkbox" name="side_short" value="1" {% if "short" in sides %}checked{% endif %} />
+          <span class="sp-status-chip side-short">{{ t("side_short") }}</span>
+        </label>
       </div>
     </fieldset>
     <button class="btn primary" type="submit">{{ t("btn_save") }}</button>

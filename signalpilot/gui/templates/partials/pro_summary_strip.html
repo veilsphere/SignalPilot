@@ -1,0 +1,8 @@
+<div class="pro-summary-strip" role="group" aria-label="{{ t('pro_summary_aria') }}">
+  {% for chip in pro_chips %}
+  <div class="pro-summary-chip{% if chip.modifier %} {{ chip.modifier }}{% endif %}">
+    <span class="pro-summary-label">{{ chip.label }}</span>
+    <span class="pro-summary-value tabular-nums">{{ chip.value }}</span>
+  </div>
+  {% endfor %}
+</div>

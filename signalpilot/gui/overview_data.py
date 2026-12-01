@@ -64,12 +64,12 @@ def balance_summary(
         else:
             return {
                 "amount": None,
-                "label_key": "balance_paper_simulated",
+                "label_key": "balance_session_empty",
                 "unavailable": True,
             }
         return {
             "amount": amount,
-            "label_key": "balance_paper_simulated",
+            "label_key": "balance_paper_observed",
             "unavailable": False,
         }
     amount: float | None = None

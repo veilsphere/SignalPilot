@@ -1,0 +1,11 @@
+<header class="pro-page-head page-head">
+  {% if pro_kicker %}<p class="pro-kicker">{{ pro_kicker }}</p>{% endif %}
+  <h1>{% if pro_title %}{{ pro_title }}{% else %}{{ title }}{% endif %}</h1>
+  {% if pro_intro %}<p class="page-intro">{{ pro_intro }}</p>{% endif %}
+  {% if pro_help_key %}
+  <aside class="pro-help-callout" role="note">
+    <span class="pro-help-icon" aria-hidden="true">ⓘ</span>
+    <p>{{ t(pro_help_key) }}</p>
+  </aside>
+  {% endif %}
+</header>

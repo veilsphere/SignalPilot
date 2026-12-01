@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg narrow">
-  <div class="page-head">
-    <h1>{{ t("nav_login") }}</h1>
-    <p class="muted">{{ t("hint_bind") }}</p>
-  </div>
-  <form class="stack card" method="post" action="/login">
+<section class="stack-lg pro-surface pro-login-wrap">
+  {% set pro_kicker = t("pro_kicker_security") %}
+  {% set pro_title = t("nav_login") %}
+  {% set pro_intro = t("hint_bind") %}
+  {% set pro_help_key = "pro_help_login" %}
+  {% include "partials/pro_page_header.html" %}
+  <form class="stack card pro-login-card" method="post" action="/login">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
     {% if not password_set %}
     <label>{{ t("label_password_first") }}

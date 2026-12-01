@@ -1,16 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("logs_heading") }}</h1>
-    <p class="page-intro">{{ t("intro_logs") }}</p>
-    <p class="muted small">{{ t("logs_privacy_hint") }}</p>
-  </div>
-  <div class="card log-card">
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_diagnostics") %}
+  {% set pro_title = t("logs_heading") %}
+  {% set pro_intro = t("intro_logs") %}
+  {% set pro_help_key = "pro_help_logs" %}
+  {% include "partials/pro_page_header.html" %}
+  <p class="muted small">{{ t("logs_privacy_hint") }}</p>
+
+  <div class="card log-card pro-panel">
     {% if log_has_content %}
+  <div class="table-toolbar">
+    <span class="pro-table-count">{{ t("btn_refresh") }}</span>
+  </div>
     <pre class="log-view" tabindex="0" aria-label="{{ t('logs_heading') }}">{{ log_text }}</pre>
     {% else %}
-    <p class="empty-state">{{ t("logs_empty_help") }}</p>
+    {% with empty_title_key="logs_empty", empty_body_key="logs_empty_help", empty_hint_key="" %}
+    {% include "partials/pro_empty.html" %}
+    {% endwith %}
     {% endif %}
   </div>
 </section>

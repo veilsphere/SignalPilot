@@ -18,7 +18,7 @@
     </div>
     <div>
       <dt>{{ t("operator_entry_gate") }}</dt>
-      <dd><span class="pill {% if glance.entry_gate_open %}connected{% else %}warning{% endif %}">
+      <dd><span class="pill {% if glance.entry_gate_open %}connected{% elif glance.armed_label == 'armed' %}warning{% else %}neutral{% endif %}">
         {% if glance.entry_gate_open %}{{ t("operator_entry_open") }}{% else %}{{ t("operator_entry_blocked") }}{% endif %}
       </span></dd>
     </div>
@@ -44,7 +44,7 @@
     </div>
     <div>
       <dt>{{ t("operator_protected") }}</dt>
-      <dd><span class="pill connected tabular-nums">{{ glance.protected_count }}/{{ glance.open_positions_count }}</span></dd>
+      <dd><span class="pill tabular-nums {% if glance.open_positions_count and glance.protected_count < glance.open_positions_count %}danger{% elif glance.open_positions_count %}connected{% else %}neutral{% endif %}">{{ glance.protected_count }}/{{ glance.open_positions_count }}</span></dd>
     </div>
   </dl>
   <form method="post" action="/control/pause-l1" class="op-pause-form">

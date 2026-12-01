@@ -1,4 +1,5 @@
-<div class="card actions-card{% if emergency_card %} emergency-card{% endif %}">
+<div class="card actions-card pro-panel{% if emergency_card %} emergency-card{% endif %}">
+  {% if not emergency_card %}<h2>{{ t("panel_heading_controls") }}</h2>{% endif %}
   {% if emergency_card %}
   <h2 class="emergency-title">{{ t("panel_heading_emergency") }}</h2>
   <p class="muted emergency-copy">{{ t("emergency_warn") }}</p>

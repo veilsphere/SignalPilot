@@ -9,7 +9,7 @@
   <script src="/static/vendor/chart.umd.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
-<body class="lang-{{ lang }}{% if ui_view == 'simple' %} sp-simple-shell{% endif %}">
+<body class="lang-{{ lang }}{% if ui_view == 'simple' %} sp-simple-shell{% else %} sp-pro-shell{% endif %}">
   <a class="skip-link" href="#main">{{ t("skip_to_content") }}</a>
   <div class="shell">
     <aside class="sidebar sp-sidebar" aria-label="{{ t('nav_main') }}">

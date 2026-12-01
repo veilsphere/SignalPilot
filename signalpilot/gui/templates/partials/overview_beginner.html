@@ -1,65 +1,73 @@
-<div class="card stack">
-  <h2>{{ t("overview_connections_title") }}</h2>
-  <p class="help">{{ t("intro_overview_connections") }}</p>
-  <div class="connection status-{{ connections.mtb.state }}">
-    <span class="conn-title">{{ t("conn_label_mtb") }}</span>
-    <span class="pill {% if connections.mtb.state == 'ok' %}connected{% elif connections.mtb.state == 'checking' %}missing{% else %}danger{% endif %}">
-      {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
-      {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
-      {% else %}{{ t("conn_not_connected") }}{% endif %}
-    </span>
-    <p class="help">{{ t(connections.mtb.detail_key) }}</p>
+<div class="pro-overview-grid">
+  <div class="card stack pro-panel pro-panel-accent">
+    <h2>{{ t("overview_connections_title") }}</h2>
+    <p class="help">{{ t("intro_overview_connections") }}</p>
+    <div class="connection status-{{ connections.mtb.state }}">
+      <span class="conn-title">{{ t("conn_label_mtb") }}</span>
+      <span class="pill {% if connections.mtb.state == 'ok' %}connected{% elif connections.mtb.state == 'checking' %}missing{% else %}danger{% endif %}">
+        {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
+        {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
+        {% else %}{{ t("conn_not_connected") }}{% endif %}
+      </span>
+      <p class="help">{{ t(connections.mtb.detail_key) }}</p>
+    </div>
+    <div class="connection status-{{ connections.exchange.state }}">
+      <span class="conn-title">{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</span>
+      <span class="pill {% if connections.exchange.state == 'ok' %}connected{% elif connections.exchange.state == 'checking' %}missing{% else %}danger{% endif %}">
+        {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
+        {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
+        {% else %}{{ t("conn_not_connected") }}{% endif %}
+      </span>
+      <p class="help">{{ t(connections.exchange.detail_key) }}</p>
+    </div>
   </div>
-  <div class="connection status-{{ connections.exchange.state }}">
-    <span class="conn-title">{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</span>
-    <span class="pill {% if connections.exchange.state == 'ok' %}connected{% elif connections.exchange.state == 'checking' %}missing{% else %}danger{% endif %}">
-      {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
-      {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
-      {% else %}{{ t("conn_not_connected") }}{% endif %}
-    </span>
-    <p class="help">{{ t(connections.exchange.detail_key) }}</p>
-  </div>
-</div>
 
-<div class="card stack">
-  <h2>{{ t("overview_balance_title") }}</h2>
-  <p class="help">{{ t(balance.label_key) }}</p>
-  {% if balance.unavailable %}
-  <p class="metric-missing">{{ t("balance_unavailable_detail") }}</p>
-  {% else %}
-  <div class="metric">
-    <strong class="tabular-nums">{{ "%.2f"|format(balance.amount) }} <small>USDT</small></strong>
+  <div class="card stack sp-balance-card pro-panel">
+    <h2>{{ t("overview_balance_title") }}</h2>
+    {% if balance.unavailable %}
+    <div class="sp-balance-empty">
+      <p class="balance-empty-lead">{{ t("balance_session_empty") }}</p>
+      <div class="sp-balance tabular-nums balance-dash" aria-hidden="true">—</div>
+      <p class="muted small">{{ t("balance_session_empty_hint") }}</p>
+    </div>
+    {% else %}
+    <p class="help">{{ t(balance.label_key) }}</p>
+    <div class="metric">
+      <strong class="tabular-nums kpi-balance">{{ "%.2f"|format(balance.amount) }} <small>USDT</small></strong>
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
-</div>
 
-<div class="card stack">
-  <h2>{{ t("overview_results_title") }}</h2>
-  <p class="help">{{ t("intro_overview_results") }}</p>
-  {% if not stats.has_history %}
-  <p class="empty">{{ t("results_no_history") }}</p>
-  {% else %}
-  <div class="metrics">
-    <div class="metric">
-      <h3>{{ t("results_signals_taken") }}</h3>
-      <strong class="tabular-nums">{{ stats.signals_taken }}</strong>
+  <div class="card stack pro-panel pro-overview-wide">
+    <h2>{{ t("overview_results_title") }}</h2>
+    <p class="help">{{ t("intro_overview_results") }}</p>
+    {% if not stats.has_history %}
+    {% with empty_title_key="empty_signals_title", empty_body_key="results_no_history", empty_hint_key="" %}
+    {% include "partials/pro_empty.html" %}
+    {% endwith %}
+    {% else %}
+    <div class="metrics">
+      <div class="metric">
+        <h3>{{ t("results_signals_taken") }}</h3>
+        <strong class="tabular-nums">{{ stats.signals_taken }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_tp_hits") }}</h3>
+        <strong class="tabular-nums">{{ stats.tp_hits }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_signals_skipped") }}</h3>
+        <strong class="tabular-nums">{{ stats.signals_skipped }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_total_profit") }}</h3>
+        <strong class="tabular-nums pnl-pos">{{ "%.4f"|format(stats.total_profit) }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_total_loss") }}</h3>
+        <strong class="tabular-nums pnl-neg">{{ "%.4f"|format(stats.total_loss) }}</strong>
+      </div>
     </div>
-    <div class="metric">
-      <h3>{{ t("results_tp_hits") }}</h3>
-      <strong class="tabular-nums">{{ stats.tp_hits }}</strong>
-    </div>
-    <div class="metric">
-      <h3>{{ t("results_signals_skipped") }}</h3>
-      <strong class="tabular-nums">{{ stats.signals_skipped }}</strong>
-    </div>
-    <div class="metric">
-      <h3>{{ t("results_total_profit") }}</h3>
-      <strong class="tabular-nums pnl-pos">{{ "%.4f"|format(stats.total_profit) }}</strong>
-    </div>
-    <div class="metric">
-      <h3>{{ t("results_total_loss") }}</h3>
-      <strong class="tabular-nums pnl-neg">{{ "%.4f"|format(stats.total_loss) }}</strong>
-    </div>
+    {% endif %}
   </div>
-  {% endif %}
 </div>

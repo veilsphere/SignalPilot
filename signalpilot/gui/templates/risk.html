@@ -1,13 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg">
-  <div class="page-head">
-    <h1>{{ t("risk_heading") }}</h1>
-    <p class="page-intro">{{ t("intro_risk") }}</p>
-  </div>
+<section class="stack-lg pro-surface">
+  {% set pro_kicker = t("pro_kicker_settings") %}
+  {% set pro_title = t("risk_heading") %}
+  {% set pro_intro = t("intro_risk") %}
+  {% set pro_help_key = "pro_help_risk" %}
+  {% include "partials/pro_page_header.html" %}
 
-  <form class="stack card" method="post" action="/risk">
+  <form class="stack card pro-form-panel" method="post" action="/risk">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <h2>{{ t("pro_risk_limits_title") }}</h2>
     <label>{{ t("risk_max_positions") }}
       <span class="tip" tabindex="0" title="{{ t('tip_max_positions') }}" aria-label="{{ t('tip_max_positions') }}">?</span>
       <input type="number" name="max_concurrent_positions" min="1" value="{{ cfg.risk.max_concurrent_positions }}" />
