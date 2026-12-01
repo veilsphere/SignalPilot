@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from signalpilot.security.at_rest import decrypt_if_needed, encrypt_if_enabled
+
 ENV_PREFIX = "SIGNALPILOT_"
 ENV_FILE_VAR = "SIGNALPILOT_ENV_FILE"
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -49,7 +51,7 @@ def parse_env_text(text: str) -> dict[str, str]:
             m = re.search(r"\s#", value)
             if m:
                 value = value[: m.start()].rstrip()
-        out[key] = value
+        out[key] = decrypt_if_needed(value)
     return out
 
 
@@ -149,7 +151,7 @@ def upsert_env_keys(
             continue
         if value is None or (skip_empty and value == ""):
             continue
-        existing[key] = value
+        existing[key] = encrypt_if_enabled(key, value)
 
     # Preserve a short comment header; rewrite SIGNALPILOT_* body deterministically.
     body_keys = sorted(k for k in existing if k.startswith(ENV_PREFIX))
