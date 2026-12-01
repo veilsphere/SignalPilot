@@ -48,7 +48,7 @@
   "filters_strategy_ids": "策略 ID（逗号分隔）",
   "filters_symbol_allow": "交易对白名单",
   "filters_symbol_deny": "交易对黑名单",
-  "hint_bind": "远程访问请优先使用 SSH 隧道。绑定 0.0.0.0 需要登录。",
+  "hint_bind": "请登录后使用仪表板。远程主机建议使用 HTTPS 或 SSH 隧道。",
   "hint_live_keys": "请使用仅交易权限的 API 密钥。切勿开启提现权限。",
   "hint_paper_default": "Paper 为安全默认模式。切换模式前不会下真实订单。",
   "hint_secrets": "密钥只保存一次；之后仅显示掩码。",
@@ -144,7 +144,7 @@
   "wizard_step2": "API 密钥",
   "wizard_step3": "确认并保存",
   "wizard_title": "引导式设置",
-  "wrong_password": "密码错误。",
+  "wrong_password": "用户名或密码无效。",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "两次输入的密码不一致。",
+  "label_password_confirm": "确认密码",
+  "label_username": "用户名",
+  "login_first_run_intro": "在使用仪表板之前，请为固定的 admin 账户设置密码。",
+  "login_first_run_title": "设置仪表板密码",
+  "login_lockout": "失败次数过多，请等待约一分钟后重试。"
 }

@@ -1,19 +1,28 @@
-"""Dashboard auth (required when not bound to loopback) + CSRF + password hashing."""
+"""Dashboard auth (always on) + CSRF + password hashing + login rate limiting."""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import os
 import secrets
+import time
 from pathlib import Path
 
 from starlette.requests import Request
 
 _PASSWORD_FILE = ".gui_password"
+_AUTH_JSON_FILE = "gui_auth.json"
 _SESSION_SECRET_FILE = ".gui_session_secret"
 _CSRF_SESSION_KEY = "csrf_token"
 _AUTH_SESSION_KEY = "authenticated"
 LIVE_CONFIRM_PHRASE = "I UNDERSTAND THE RISKS"
+GUI_USERNAME = "admin"
+
+_MAX_FAILURES = 5
+_LOCKOUT_SECONDS = 60.0
+_login_failures: dict[str, tuple[int, float]] = {}
 
 
 def is_loopback_host(host: str) -> bool:
@@ -23,6 +32,10 @@ def is_loopback_host(host: str) -> bool:
 
 def password_path(data_dir: Path) -> Path:
     return Path(data_dir) / _PASSWORD_FILE
+
+
+def auth_store_path(data_dir: Path) -> Path:
+    return Path(data_dir) / _AUTH_JSON_FILE
 
 
 def session_secret_path(data_dir: Path) -> Path:
@@ -51,27 +64,56 @@ def _hash_password(password: str, *, salt: bytes | None = None) -> str:
     return f"scrypt${salt_b.hex()}${digest.hex()}"
 
 
+def _env_password_hash() -> str | None:
+    raw = os.environ.get("SIGNALPILOT_GUI_PASSWORD_HASH", "").strip()
+    return raw or None
+
+
+def _read_stored_hash(data_dir: Path) -> str | None:
+    env_hash = _env_password_hash()
+    if env_hash:
+        return env_hash
+    auth_path = auth_store_path(data_dir)
+    if auth_path.is_file():
+        try:
+            payload = json.loads(auth_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                stored = str(payload.get("password_hash", "")).strip()
+                if stored:
+                    return stored
+        except (json.JSONDecodeError, OSError):
+            pass
+    legacy = password_path(data_dir)
+    if legacy.is_file():
+        return legacy.read_text(encoding="utf-8").strip()
+    return None
+
+
 def set_password(data_dir: Path, password: str) -> None:
     if len(password) < 8:
         raise ValueError("password must be at least 8 characters")
-    path = password_path(data_dir)
+    path = auth_store_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(_hash_password(password) + "\n", encoding="utf-8")
+    hashed = _hash_password(password)
+    payload = {"username": GUI_USERNAME, "password_hash": hashed}
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     try:
         path.chmod(0o600)
     except (OSError, NotImplementedError):
         pass
+    legacy = password_path(data_dir)
+    if legacy.is_file():
+        try:
+            legacy.unlink()
+        except OSError:
+            pass
 
 
 def password_is_set(data_dir: Path) -> bool:
-    return password_path(data_dir).is_file()
+    return _read_stored_hash(data_dir) is not None
 
 
-def verify_password(data_dir: Path, password: str) -> bool:
-    path = password_path(data_dir)
-    if not path.is_file():
-        return False
-    stored = path.read_text(encoding="utf-8").strip()
+def _verify_hash(stored: str, password: str) -> bool:
     try:
         algo, salt_hex, digest_hex = stored.split("$", 2)
     except ValueError:
@@ -83,8 +125,64 @@ def verify_password(data_dir: Path, password: str) -> bool:
     return hmac.compare_digest(candidate, stored)
 
 
+def verify_password(data_dir: Path, password: str) -> bool:
+    stored = _read_stored_hash(data_dir)
+    if not stored:
+        return False
+    return _verify_hash(stored, password)
+
+
+def verify_username(username: str) -> bool:
+    candidate = (username or "").strip()
+    if len(candidate) != len(GUI_USERNAME):
+        hmac.compare_digest(GUI_USERNAME, GUI_USERNAME)
+        return False
+    return hmac.compare_digest(candidate, GUI_USERNAME)
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        return forwarded.split(",", 1)[0].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def is_login_locked(ip: str) -> bool:
+    entry = _login_failures.get(ip)
+    if not entry:
+        return False
+    _, locked_until = entry
+    if locked_until <= 0:
+        return False
+    now = time.monotonic()
+    if locked_until > now:
+        return True
+    _login_failures.pop(ip, None)
+    return False
+
+
+def record_login_failure(ip: str) -> None:
+    now = time.monotonic()
+    failures, locked_until = _login_failures.get(ip, (0, 0.0))
+    if locked_until > now:
+        return
+    failures += 1
+    if failures >= _MAX_FAILURES:
+        _login_failures[ip] = (failures, now + _LOCKOUT_SECONDS)
+    else:
+        _login_failures[ip] = (failures, 0.0)
+
+
+def clear_login_failures(ip: str) -> None:
+    _login_failures.pop(ip, None)
+
+
 def require_auth_for_bind(host: str) -> bool:
-    return not is_loopback_host(host)
+    """Dashboard login is always required (even on loopback)."""
+    _ = host
+    return True
 
 
 def is_authenticated(request: Request, *, auth_required: bool) -> bool:
@@ -99,6 +197,11 @@ def mark_authenticated(request: Request) -> None:
 
 def clear_authenticated(request: Request) -> None:
     request.session.pop(_AUTH_SESSION_KEY, None)
+    request.session.pop(_CSRF_SESSION_KEY, None)
+
+
+def clear_session(request: Request) -> None:
+    request.session.clear()
 
 
 def issue_csrf(request: Request) -> str:
@@ -112,3 +215,8 @@ def validate_csrf(request: Request, token: str | None) -> bool:
     if not expected or not token:
         return False
     return hmac.compare_digest(str(expected), str(token))
+
+
+def session_https_only() -> bool:
+    raw = os.environ.get("SIGNALPILOT_GUI_HTTPS", "").strip().lower()
+    return raw in ("1", "true", "yes", "on")

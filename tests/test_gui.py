@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 
 from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
 from signalpilot.gui.app import create_app
-from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE, set_password
+from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE, auth_store_path, set_password
+from tests.gui_login_helpers import ensure_gui_password_and_login, first_run_set_password
 from signalpilot.gui.botctl import BotController
 from signalpilot.gui.connection import probe_connections
 from signalpilot.secrets import Secrets
@@ -39,6 +40,7 @@ def client_loopback(gui_root: Path) -> Iterator[TestClient]:
         default_lang="en",
     )
     with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
         yield client
 
 
@@ -81,8 +83,8 @@ def test_upsert_env_keeps_blank_and_chmods(tmp_path: Path) -> None:
         assert (path.stat().st_mode & 0o777) == 0o600
 
 
-def test_status_page_loads_on_loopback(client_loopback: TestClient) -> None:
-    r = client_loopback.get("/")
+def test_status_page_loads_on_loopback(client_loopback: TestClient, gui_root: Path) -> None:
+    r = client_loopback.get("/", follow_redirects=False)
     assert r.status_code == 200
     assert "SignalPilot" in r.text or "سیگنال" in r.text
     assert "mtb_live_" not in r.text
@@ -130,21 +132,20 @@ def test_csrf_rejected(client_loopback: TestClient) -> None:
     assert "error=csrf" in r.headers["location"]
 
 
+def test_loopback_protected_without_password(client_public: TestClient) -> None:
+    r = client_public.get("/", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/login")
+
+
 def test_auth_required_when_not_localhost(client_public: TestClient, gui_root: Path) -> None:
     r = client_public.get("/", follow_redirects=False)
     assert r.status_code == 303
     assert "/login" in r.headers["location"]
 
     login = client_public.get("/login")
-    token = _csrf(login.text)
-    # first-run password
-    r2 = client_public.post(
-        "/login",
-        data={"csrf_token": token, "new_password": "correct-horse"},
-        follow_redirects=False,
-    )
-    assert r2.status_code == 303
-    assert (gui_root / "data" / ".gui_password").is_file()
+    first_run_set_password(client_public, "correct-horse")
+    assert auth_store_path(gui_root / "data").is_file()
     home = client_public.get("/")
     assert home.status_code == 200
 
@@ -155,7 +156,7 @@ def test_wrong_password_rejected(client_public: TestClient, gui_root: Path) -> N
     token = _csrf(login.text)
     r = client_public.post(
         "/login",
-        data={"csrf_token": token, "password": "wrong-password"},
+        data={"csrf_token": token, "username": "admin", "password": "wrong-password"},
         follow_redirects=False,
     )
     assert r.status_code == 303

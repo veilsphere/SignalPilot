@@ -48,7 +48,7 @@
   "filters_strategy_ids": "Ids de stratégie (séparés par des virgules)",
   "filters_symbol_allow": "Liste blanche de symboles",
   "filters_symbol_deny": "Liste noire de symboles",
-  "hint_bind": "Préférez un tunnel SSH pour l'accès distant. Lier 0.0.0.0 exige une connexion.",
+  "hint_bind": "Connectez-vous pour utiliser le tableau de bord. HTTPS ou tunnel SSH à distance.",
   "hint_live_keys": "Utilisez des clés trade-only. N'activez jamais le retrait.",
   "hint_paper_default": "Paper est le mode sûr par défaut. Aucun ordre réel tant que le mode n'est pas changé.",
   "hint_secrets": "Les secrets sont enregistrés une fois ; ensuite affichés masqués uniquement.",
@@ -144,7 +144,7 @@
   "wizard_step2": "Clés API",
   "wizard_step3": "Vérifier et enregistrer",
   "wizard_title": "Configuration guidée",
-  "wrong_password": "Mot de passe incorrect.",
+  "wrong_password": "Identifiant ou mot de passe invalide.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Les mots de passe ne correspondent pas.",
+  "label_password_confirm": "Confirmer le mot de passe",
+  "label_username": "Nom d'utilisateur",
+  "login_first_run_intro": "Choisissez un mot de passe pour le compte fixe admin avant d'ouvrir le tableau de bord.",
+  "login_first_run_title": "Définir le mot de passe du tableau de bord",
+  "login_lockout": "Trop d'échecs. Attendez environ une minute."
 }

@@ -1,16 +1,26 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="stack-lg pro-surface pro-login-wrap">
+  <header class="pro-login-brand" dir="ltr">
+    <img class="pro-login-mark" src="/static/brand/icon-256.png" width="72" height="72" alt="" aria-hidden="true" />
+    <img class="pro-login-wordmark" src="/static/brand/logo-wordmark.png" width="220" height="42" alt="SignalPilot" />
+  </header>
   {% set pro_kicker = t("pro_kicker_security") %}
-  {% set pro_title = t("nav_login") %}
-  {% set pro_intro = t("hint_bind") %}
+  {% set pro_title = t("nav_login") if password_set else t("login_first_run_title") %}
+  {% set pro_intro = t("login_first_run_intro") if not password_set else t("hint_bind") %}
   {% set pro_help_key = "pro_help_login" %}
   {% include "partials/pro_page_header.html" %}
   <form class="stack card pro-login-card" method="post" action="/login">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <label>{{ t("label_username") }}
+      <input type="text" name="username" value="{{ gui_username }}" readonly autocomplete="username" class="readonly-field" />
+    </label>
     {% if not password_set %}
     <label>{{ t("label_password_first") }}
       <input type="password" name="new_password" autocomplete="new-password" required minlength="8" />
+    </label>
+    <label>{{ t("label_password_confirm") }}
+      <input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" />
     </label>
     {% else %}
     <label>{{ t("label_password") }}

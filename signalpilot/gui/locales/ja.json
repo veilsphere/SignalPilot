@@ -48,7 +48,7 @@
   "filters_strategy_ids": "戦略ID（カンマ区切り）",
   "filters_symbol_allow": "銘柄許可リスト",
   "filters_symbol_deny": "銘柄拒否リスト",
-  "hint_bind": "リモートはSSHトンネル推奨。0.0.0.0 バインドにはログインが必要です。",
+  "hint_bind": "ダッシュボードを使うにはサインインしてください。リモートでは HTTPS または SSH トンネルを推奨。",
   "hint_live_keys": "取引専用キーを使用。出金権限は絶対に有効化しないでください。",
   "hint_paper_default": "Paper が安全な既定です。モード変更まで実注文はありません。",
   "hint_secrets": "秘密情報は一度だけ保存され、以降はマスク表示のみです。",
@@ -144,7 +144,7 @@
   "wizard_step2": "APIキー",
   "wizard_step3": "確認して保存",
   "wizard_title": "ガイド付きセットアップ",
-  "wrong_password": "パスワードが違います。",
+  "wrong_password": "ユーザー名またはパスワードが正しくありません。",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "パスワードが一致しません。",
+  "label_password_confirm": "パスワード確認",
+  "label_username": "ユーザー名",
+  "login_first_run_intro": "ダッシュボードを使う前に、固定の admin アカウントのパスワードを設定してください。",
+  "login_first_run_title": "ダッシュボードのパスワード設定",
+  "login_lockout": "試行回数が多すぎます。約1分待ってから再試行してください。"
 }

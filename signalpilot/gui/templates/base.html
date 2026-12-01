@@ -4,6 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{{ t("app_title") }}</title>
+  <link rel="icon" href="/static/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="/static/favicon-32.png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css" />
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/vendor/chart.umd.min.js" defer></script>
@@ -15,8 +18,7 @@
   <div class="shell">
     <aside class="sidebar sp-sidebar" aria-label="{{ t('nav_main') }}">
       <a class="brand sp-brand" href="/" dir="ltr">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <span class="brand-text">Signal<span class="brand-accent">Pilot</span></span>
+        <img class="sp-brand-wordmark" src="/static/brand/logo-wordmark.png" width="168" height="32" alt="SignalPilot" />
       </a>
       {% set path = request.url.path %}
       <nav class="side-nav sp-side-nav sp-nav-accordion" data-nav-mode="{{ ui_view }}">
@@ -133,7 +135,7 @@
         </div>
         {% endif %}
       </nav>
-      {% if auth_required and authenticated %}
+      {% if authenticated %}
       <div class="side-footer sp-side-footer">
         <form method="post" action="/logout" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf }}" />

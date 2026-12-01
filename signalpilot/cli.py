@@ -406,12 +406,46 @@ def status(
         conn.close()
 
 
+@app.command("set-gui-password")
+def set_gui_password_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config path."),
+    data_dir: Path | None = typer.Option(
+        None,
+        "--data-dir",
+        help="Data directory for gui_auth.json (default: config data_dir or ./data).",
+    ),
+) -> None:
+    """Set or reset the dashboard admin password (prompted; never pass on argv)."""
+    import getpass
+
+    from signalpilot.gui.auth import auth_store_path, set_password
+
+    if data_dir is not None:
+        resolved_data = data_dir.resolve()
+    elif config is not None:
+        resolved_data = _load_cfg(config).data_dir.resolve()
+    else:
+        resolved_data = (Path.cwd() / "data").resolve()
+    resolved_data.mkdir(parents=True, exist_ok=True)
+    pwd1 = getpass.getpass("New dashboard password (min 8 characters): ")
+    pwd2 = getpass.getpass("Confirm password: ")
+    if pwd1 != pwd2:
+        typer.echo("Passwords do not match.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        set_password(resolved_data, pwd1)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Dashboard password saved to {auth_store_path(resolved_data)} (mode 600).")
+
+
 @app.command("gui")
 def gui_cmd(
     host: str = typer.Option(
         "127.0.0.1",
         "--host",
-        help="Bind address. Non-loopback requires a dashboard login password.",
+        help="Bind address. Dashboard login is always required.",
     ),
     port: int = typer.Option(8765, "--port", min=1, max=65535),
     open_browser: bool = typer.Option(

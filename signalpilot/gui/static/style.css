@@ -981,10 +981,13 @@ pre.log {
 }
 
 /* Mockup quick-start layout */
-.sp-brand { direction: ltr; text-align: center; text-decoration: none; margin: 8px 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--fg); }
+.sp-brand { direction: ltr; text-align: center; text-decoration: none; margin: 8px 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--fg); padding: 4px 8px; }
 .sp-brand:hover { text-decoration: none; color: var(--fg); }
-.brand-mark { display: inline-grid; grid-auto-flow: column; gap: 2px; align-items: end; height: 22px; }
-.brand-mark::before { content: ""; display: block; width: 4px; height: 10px; background: var(--sp-green, #00e4ac); border-radius: 1px; box-shadow: 6px 4px 0 var(--sp-green, #00e4ac), 12px -2px 0 var(--sp-green, #00e4ac), 18px 6px 0 var(--sp-green, #00e4ac); }
+.sp-brand-wordmark { display: block; width: auto; height: 28px; max-width: 100%; object-fit: contain; }
+.pro-login-brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 4px; }
+.pro-login-mark { width: 64px; height: 64px; object-fit: contain; }
+.pro-login-wordmark { width: auto; height: 36px; max-width: 100%; object-fit: contain; }
+.readonly-field { opacity: 0.92; cursor: default; }
 .brand-text { font: 700 1.35rem Arial, sans-serif; }
 .brand-accent { color: var(--sp-green, #00e4ac); }
 .sp-side-nav { display: grid; gap: 10px; }

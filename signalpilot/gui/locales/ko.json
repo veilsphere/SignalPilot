@@ -48,7 +48,7 @@
   "filters_strategy_ids": "전략 ID(쉼표 구분)",
   "filters_symbol_allow": "심볼 허용 목록",
   "filters_symbol_deny": "심볼 차단 목록",
-  "hint_bind": "원격 접속은 SSH 터널을 권장합니다. 0.0.0.0 바인딩에는 로그인이 필요합니다.",
+  "hint_bind": "대시보드를 사용하려면 로그인하세요. 원격에서는 HTTPS 또는 SSH 터널을 권장합니다.",
   "hint_live_keys": "거래 전용 API 키만 사용하세요. 출금 권한은 절대 켜지 마세요.",
   "hint_paper_default": "Paper가 안전한 기본값입니다. 모드를 바꾸기 전까지 실주문은 없습니다.",
   "hint_secrets": "비밀값은 한 번만 저장되며, 이후에는 마스킹만 표시됩니다.",
@@ -144,7 +144,7 @@
   "wizard_step2": "API 키",
   "wizard_step3": "검토 및 저장",
   "wizard_title": "안내 설정",
-  "wrong_password": "잘못된 비밀번호.",
+  "wrong_password": "사용자 이름 또는 비밀번호가 올바르지 않습니다.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "비밀번호가 일치하지 않습니다.",
+  "label_password_confirm": "비밀번호 확인",
+  "label_username": "사용자 이름",
+  "login_first_run_intro": "대시보드를 사용하기 전 고정 admin 계정의 비밀번호를 설정하세요.",
+  "login_first_run_title": "대시보드 비밀번호 설정",
+  "login_lockout": "실패가 너무 많습니다. 약 1분 후 다시 시도하세요."
 }

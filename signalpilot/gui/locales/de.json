@@ -48,7 +48,7 @@
   "filters_strategy_ids": "Strategie-IDs (kommagetrennt)",
   "filters_symbol_allow": "Symbol-Allowlist",
   "filters_symbol_deny": "Symbol-Denylist",
-  "hint_bind": "Für Fernzugriff SSH-Tunnel bevorzugen. Bindung an 0.0.0.0 erfordert Login.",
+  "hint_bind": "Melden Sie sich an, um das Dashboard zu nutzen. HTTPS oder SSH-Tunnel für Remote-Host.",
   "hint_live_keys": "Nur Trade-API-Keys. Niemals Auszahlungsrechte aktivieren.",
   "hint_paper_default": "Paper ist der sichere Standard. Keine echten Orders bis zum Moduswechsel.",
   "hint_secrets": "Geheimnisse werden einmal gespeichert; danach nur maskiert angezeigt.",
@@ -144,7 +144,7 @@
   "wizard_step2": "API-Schlüssel",
   "wizard_step3": "Prüfen & speichern",
   "wizard_title": "Geführte Einrichtung",
-  "wrong_password": "Falsches Passwort.",
+  "wrong_password": "Ungültiger Benutzername oder Passwort.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Passwörter stimmen nicht überein.",
+  "label_password_confirm": "Passwort bestätigen",
+  "label_username": "Benutzername",
+  "login_first_run_intro": "Legen Sie ein Passwort für das feste Konto admin fest, bevor das Dashboard verfügbar ist.",
+  "login_first_run_title": "Dashboard-Passwort festlegen",
+  "login_lockout": "Zu viele Fehlversuche. Warten Sie etwa eine Minute."
 }

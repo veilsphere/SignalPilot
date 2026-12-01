@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from signalpilot import __version__
 from signalpilot.gui.app import create_app
+from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import t
 from signalpilot.gui.updates import (
     UPDATE_APPLY_PHRASE,
@@ -82,7 +83,9 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         data_dir=tmp_path / "data",
         default_lang="en",
     )
-    return TestClient(app)
+    client = TestClient(app)
+    ensure_gui_password_and_login(client, tmp_path / "data")
+    return client
 
 
 def test_updates_partial_route_200(gui_client: TestClient) -> None:

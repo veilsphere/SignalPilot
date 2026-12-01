@@ -16,6 +16,7 @@ from signalpilot.storage import db as storage
 from signalpilot.envfile import upsert_env_keys
 from signalpilot.gui.app import create_app
 from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE
+from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import clear_catalog_cache, t
 from signalpilot.gui.presets import PRESETS_DIR, apply_preset, list_preset_ids
 from signalpilot.secrets import (
@@ -45,7 +46,9 @@ def client(gui_root: Path) -> TestClient:
         data_dir=gui_root / "data",
         default_lang="en",
     )
-    return TestClient(app)
+    client = TestClient(app)
+    ensure_gui_password_and_login(client, gui_root / "data")
+    return client
 
 
 def _csrf(html: str) -> str:

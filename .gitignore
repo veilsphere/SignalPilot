@@ -66,3 +66,7 @@ graphify-out/
 # GUI session material
 .gui_session_secret
 **/.gui_session_secret
+.gui_password
+**/.gui_password
+gui_auth.json
+**/gui_auth.json

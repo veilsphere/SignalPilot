@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.gui.app import create_app
+from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     RTL_LOCALES,
@@ -42,6 +43,7 @@ def client(gui_root: Path) -> Iterator[TestClient]:
         default_lang="en",
     )
     with TestClient(app) as c:
+        ensure_gui_password_and_login(c, gui_root / "data")
         yield c
 
 
@@ -107,12 +109,14 @@ def test_language_switcher_sets_cookie_and_rtl(client: TestClient) -> None:
 
 
 def test_arabic_rtl_and_english_default(client: TestClient) -> None:
-    page = client.get("/", headers={"Cookie": "lang=ar"})
+    client.cookies.set("lang", "ar")
+    page = client.get("/")
     assert page.status_code == 200
     assert 'dir="rtl"' in page.text
     assert 'lang="ar"' in page.text
 
-    en = client.get("/", headers={"Cookie": "lang=en"})
+    client.cookies.set("lang", "en")
+    en = client.get("/")
     assert en.status_code == 200
     assert 'dir="ltr"' in en.text
     assert t("nav_dashboard", "en") in en.text
@@ -128,10 +132,13 @@ def test_accept_language_sets_cookie_on_first_visit(gui_root: Path) -> None:
         default_lang="en",
     )
     with TestClient(app) as fresh:
-        r = fresh.get("/", headers={"Accept-Language": "tr-TR,tr;q=0.9"})
-        assert r.status_code == 200
+        r = fresh.get(
+            "/", headers={"Accept-Language": "tr-TR,tr;q=0.9"}, follow_redirects=False
+        )
+        assert r.status_code == 303
         assert fresh.cookies.get("lang") == "tr"
-        assert "Durum" in r.text or 'lang="tr"' in r.text
+        login = fresh.get("/login")
+        assert 'lang="tr"' in login.text
 
 
 def test_translations_fallback_and_trading_terms() -> None:
@@ -184,8 +191,9 @@ def test_setup_shows_optional_keys_hint(client: TestClient) -> None:
 
 
 def test_fa_user_panel_nav_strings(client: TestClient) -> None:
-    client.get("/view/pro", follow_redirects=False)
-    page = client.get("/", headers={"Cookie": "lang=fa; ui_view=pro"})
+    client.get("/view/pro", follow_redirects=True)
+    client.cookies.set("lang", "fa")
+    page = client.get("/")
     assert page.status_code == 200
     assert t("nav_positions", "fa") in page.text
     assert t("nav_reports", "fa") in page.text

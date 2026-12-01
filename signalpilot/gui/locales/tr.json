@@ -48,7 +48,7 @@
   "filters_strategy_ids": "Strateji id’leri (virgülle)",
   "filters_symbol_allow": "Sembol izin listesi",
   "filters_symbol_deny": "Sembol engel listesi",
-  "hint_bind": "Uzaktan erişim için SSH tüneli tercih edin. 0.0.0.0 bağlama giriş gerektirir.",
+  "hint_bind": "Paneli kullanmak için giriş yapın. Uzak sunucuda HTTPS veya SSH tüneli tercih edin.",
   "hint_live_keys": "Yalnızca trade yetkili anahtar kullanın. Çekim izni vermeyin.",
   "hint_paper_default": "Paper güvenli varsayılandır. Mod değiştirene kadar gerçek emir yok.",
   "hint_secrets": "Gizli anahtarlar bir kez kaydedilir; sonra yalnızca maskeli gösterilir.",
@@ -144,7 +144,7 @@
   "wizard_step2": "API anahtarları",
   "wizard_step3": "Gözden geçir ve kaydet",
   "wizard_title": "Rehberli kurulum",
-  "wrong_password": "Yanlış şifre.",
+  "wrong_password": "Geçersiz kullanıcı adı veya parola.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Parolalar eşleşmiyor.",
+  "label_password_confirm": "Parolayı onayla",
+  "label_username": "Kullanıcı adı",
+  "login_first_run_intro": "Panele erişmeden önce sabit admin hesabı için parola seçin.",
+  "login_first_run_title": "Panel parolası belirle",
+  "login_lockout": "Çok fazla başarısız deneme. Yaklaşık bir dakika bekleyin."
 }

@@ -48,7 +48,7 @@
   "filters_strategy_ids": "شناسه استراتژی‌ها (با ویرگول)",
   "filters_symbol_allow": "لیست مجاز نماد",
   "filters_symbol_deny": "لیست ممنوع نماد",
-  "hint_bind": "برای دسترسی از راه دور از تونل SSH استفاده کنید. روی ۰.۰.۰.۰ ورود اجباری است.",
+  "hint_bind": "برای استفاده از داشبورد وارد شوید. روی سرورهای دور از HTTPS یا تونل SSH استفاده کنید.",
   "hint_live_keys": "فقط کلید معامله‌گری بدهید. هرگز مجوز برداشت را فعال نکنید.",
   "hint_paper_default": "حالت کاغذی پیش‌فرض امن است. تا تغییر حالت، سفارش واقعی زده نمی‌شود.",
   "hint_secrets": "کلیدها فقط یک‌بار وارد می‌شوند؛ بعداً فقط به‌صورت ماسک نمایش داده می‌شوند.",
@@ -144,7 +144,7 @@
   "wizard_step2": "کلیدهای API",
   "wizard_step3": "بازبینی و ذخیره",
   "wizard_title": "راه‌اندازی راهنما",
-  "wrong_password": "رمز عبور اشتباه است.",
+  "wrong_password": "نام کاربری یا رمز عبور نادرست است.",
   "nav_overview": "نمای کلی",
   "nav_positions": "پوزیشن‌ها",
   "nav_orders": "سفارش‌ها",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "شاخه upstream برای git پیکربندی نشده است.",
   "updates_status_apply_failed": "ادغام fast-forward ناموفق بود.",
   "updates_status_apply_ok": "به‌روزرسانی با موفقیت اعمال شد.",
-  "updates_error_confirm": "عبارت تأیید مطابقت نداشت."
+  "updates_error_confirm": "عبارت تأیید مطابقت نداشت.",
+  "error_password_confirm": "رمزهای عبور یکسان نیستند.",
+  "label_password_confirm": "تأیید رمز عبور",
+  "label_username": "نام کاربری",
+  "login_first_run_intro": "قبل از دسترسی به داشبورد، برای حساب ثابت admin یک رمز عبور انتخاب کنید.",
+  "login_first_run_title": "تنظیم رمز داشبورد",
+  "login_lockout": "تلاش‌های ناموفق زیاد بود. حدود یک دقیقه صبر کنید و دوباره تلاش کنید."
 }

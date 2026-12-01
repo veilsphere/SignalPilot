@@ -48,7 +48,7 @@
   "filters_strategy_ids": "Id стратегий (через запятую)",
   "filters_symbol_allow": "Белый список символов",
   "filters_symbol_deny": "Чёрный список символов",
-  "hint_bind": "Для удалённого доступа предпочтителен SSH-туннель. Привязка к 0.0.0.0 требует входа.",
+  "hint_bind": "Войдите, чтобы использовать панель. На удалённых хостах — HTTPS или SSH-туннель.",
   "hint_live_keys": "Используйте ключи только для торговли. Никогда не включайте вывод средств.",
   "hint_paper_default": "Paper — безопасный режим по умолчанию. Реальных ордеров нет, пока не смените режим.",
   "hint_secrets": "Секреты сохраняются один раз; далее только маска.",
@@ -144,7 +144,7 @@
   "wizard_step2": "API-ключи",
   "wizard_step3": "Проверка и сохранение",
   "wizard_title": "Мастер настройки",
-  "wrong_password": "Неверный пароль.",
+  "wrong_password": "Неверное имя пользователя или пароль.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Пароли не совпадают.",
+  "label_password_confirm": "Подтвердите пароль",
+  "label_username": "Имя пользователя",
+  "login_first_run_intro": "Задайте пароль для фиксированной учётной записи admin до доступа к панели.",
+  "login_first_run_title": "Задать пароль панели",
+  "login_lockout": "Слишком много неудачных попыток. Подождите около минуты."
 }

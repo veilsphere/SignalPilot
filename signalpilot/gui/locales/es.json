@@ -48,7 +48,7 @@
   "filters_strategy_ids": "Ids de estrategia (separados por comas)",
   "filters_symbol_allow": "Lista de símbolos permitidos",
   "filters_symbol_deny": "Lista de símbolos denegados",
-  "hint_bind": "Prefiera un túnel SSH para acceso remoto. Enlazar 0.0.0.0 requiere login.",
+  "hint_bind": "Inicie sesión para usar el panel. Prefiera HTTPS o túnel SSH en hosts remotos.",
   "hint_live_keys": "Use claves solo de trading. Nunca active permiso de retiro.",
   "hint_paper_default": "Paper es el modo seguro por defecto. Sin órdenes reales hasta cambiar el modo.",
   "hint_secrets": "Los secretos se guardan una vez; luego solo se muestran enmascarados.",
@@ -144,7 +144,7 @@
   "wizard_step2": "Claves API",
   "wizard_step3": "Revisar y guardar",
   "wizard_title": "Configuración guiada",
-  "wrong_password": "Contraseña incorrecta.",
+  "wrong_password": "Usuario o contraseña no válidos.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Las contraseñas no coinciden.",
+  "label_password_confirm": "Confirmar contraseña",
+  "label_username": "Usuario",
+  "login_first_run_intro": "Elija una contraseña para la cuenta fija admin antes de usar el panel.",
+  "login_first_run_title": "Establecer contraseña del panel",
+  "login_lockout": "Demasiados intentos fallidos. Espere un minuto."
 }

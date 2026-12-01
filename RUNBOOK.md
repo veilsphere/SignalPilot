@@ -20,6 +20,15 @@ Copy `.env.example` → `.env` (never commit). Set permissions `chmod 600 .env`.
 
 Dashboard: `http://127.0.0.1:8765/` (see README for SSH tunnel and Docker).
 
+### Dashboard login (required)
+
+- First visit redirects to `/login` until you set the **admin** password (min 8 characters, with confirm).
+- Or from the shell: `signalpilot set-gui-password` (prompted; never pass the password on the command line).
+- Forgotten password: run `set-gui-password` again on the server (overwrites the hash in `data/gui_auth.json`, mode `600`, gitignored).
+- Optional: pre-set `SIGNALPILOT_GUI_PASSWORD_HASH` (scrypt string) for unattended installs.
+- For HTTPS reverse proxies, set `SIGNALPILOT_GUI_HTTPS=1` so the session cookie is `Secure`.
+- **Public bind without login is not supported.** Login does not replace TLS, firewall rules, or SSH tunnels.
+
 CLI dry paths:
 
 ```bash

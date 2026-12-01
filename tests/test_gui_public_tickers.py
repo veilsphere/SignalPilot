@@ -10,6 +10,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from signalpilot.gui.app import create_app
+from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui import public_tickers as pt
 from signalpilot.gui.public_tickers import (
     _KUCOIN_ALL,
@@ -98,7 +99,9 @@ def gui_client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         data_dir=root / "data",
         default_lang="en",
     )
-    return TestClient(app)
+    client = TestClient(app)
+    ensure_gui_password_and_login(client, root / "data")
+    return client
 
 
 @respx.mock

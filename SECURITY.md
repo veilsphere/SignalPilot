@@ -23,6 +23,9 @@
 | Single instance | `InstanceLock` + stale PID break reduces DB corruption |
 | Optional `.env` encryption | Fernet when `SIGNALPILOT_SECRETS_KEY` set (`security/at_rest.py`) |
 | Default paper | `Mode.paper` in config defaults |
+| Dashboard login wall | Always on: `LoginGuardMiddleware` allowlists `/healthz`, `/login`, `/static/*`, `/lang/*`, `/theme/*` only |
+| GUI password storage | scrypt hash in `data/gui_auth.json` (legacy `data/.gui_password` read-only); never in YAML |
+| Login rate limit | 5 failures / IP → ~60s lockout (in-memory) |
 
 ## Gaps vs master prompt
 
@@ -30,7 +33,8 @@
 - No RBAC roles (admin/operator/viewer).
 - No webhook rate limiting / IP allowlist in core (may exist at reverse proxy).
 - No credential rotation workflow.
-- No TLS termination docs for production (use reverse proxy — see RUNBOOK).
+- TLS termination is operator responsibility (reverse proxy). Set `SIGNALPILOT_GUI_HTTPS=1` behind HTTPS.
+- Dashboard login alone does **not** make a `0.0.0.0` bind safe on the public internet.
 - Telegram sensitive commands: partial implementation.
 - No dependency vulnerability gate in documented CI step (verify `.github/workflows` separately).
 

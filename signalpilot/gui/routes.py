@@ -15,15 +15,21 @@ from signalpilot.envfile import load_env_file, read_env_map
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
 from signalpilot.exchange.factory import create_adapter
 from signalpilot.gui.auth import (
+    GUI_USERNAME,
     LIVE_CONFIRM_PHRASE,
-    clear_authenticated,
+    clear_login_failures,
+    clear_session,
+    client_ip,
     is_authenticated,
+    is_login_locked,
     issue_csrf,
     mark_authenticated,
     password_is_set,
+    record_login_failure,
     set_password,
     validate_csrf,
     verify_password,
+    verify_username,
 )
 from signalpilot.gui.botctl import BotController
 from signalpilot.gui.account_feed import (
@@ -107,6 +113,8 @@ _ERROR_KEYS = {
     "market": "error_market",
     "mode": "error_mode",
     "password": "error_password_short",
+    "lockout": "login_lockout",
+    "confirm": "error_password_confirm",
     "emergency_confirm": "emergency_confirm_rejected",
     "preset": "error_preset_missing",
     "keys_live": "error_keys_live",
@@ -388,12 +396,20 @@ def set_theme(request: Request, name: str) -> RedirectResponse:
 
 
 @router.get("/login", response_class=HTMLResponse, response_model=None)
-def login_page(request: Request) -> HTMLResponse:
+def login_page(request: Request) -> Any:
     data_dir = request.app.state.data_dir
+    auth_required = bool(request.app.state.auth_required)
+    if password_is_set(data_dir) and is_authenticated(request, auth_required=auth_required):
+        return RedirectResponse("/", status_code=303)
     return templates.TemplateResponse(
         request,
         "login.html",
-        _ctx(request, password_set=password_is_set(data_dir)),
+        _ctx(
+            request,
+            password_set=password_is_set(data_dir),
+            gui_username=GUI_USERNAME,
+            ui_view="pro",
+        ),
     )
 
 
@@ -401,23 +417,41 @@ def login_page(request: Request) -> HTMLResponse:
 def login_submit(
     request: Request,
     csrf_token: str = Form(...),
+    username: str = Form(""),
     password: str = Form(""),
     new_password: str = Form(""),
+    confirm_password: str = Form(""),
 ) -> RedirectResponse:
     bad = _check_csrf(request, csrf_token)
     if bad:
         return bad
     data_dir: Path = request.app.state.data_dir
+    ip = client_ip(request)
+    if is_login_locked(ip):
+        return RedirectResponse("/login?error=lockout", status_code=303)
     if not password_is_set(data_dir):
+        if not verify_username(username):
+            record_login_failure(ip)
+            return RedirectResponse("/login?error=wrong", status_code=303)
+        chosen = (new_password or password).strip()
+        confirm = (confirm_password or new_password or password).strip()
+        if chosen != confirm:
+            return RedirectResponse("/login?error=confirm", status_code=303)
         try:
-            set_password(data_dir, new_password or password)
+            set_password(data_dir, chosen)
         except ValueError:
             return RedirectResponse("/login?error=password", status_code=303)
+        clear_login_failures(ip)
         mark_authenticated(request)
         return RedirectResponse("/?flash=saved", status_code=303)
+    if not verify_username(username):
+        record_login_failure(ip)
+        return RedirectResponse("/login?error=wrong", status_code=303)
     if verify_password(data_dir, password):
+        clear_login_failures(ip)
         mark_authenticated(request)
         return RedirectResponse("/", status_code=303)
+    record_login_failure(ip)
     return RedirectResponse("/login?error=wrong", status_code=303)
 
 
@@ -426,12 +460,15 @@ def logout(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
     bad = _check_csrf(request, csrf_token)
     if bad:
         return bad
-    clear_authenticated(request)
+    clear_session(request)
     return RedirectResponse("/login", status_code=303)
 
 
 @router.get("/view/{name}")
-def set_ui_view(request: Request, name: str) -> RedirectResponse:
+def set_ui_view(request: Request, name: str) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
     view = "pro" if name == "pro" else "simple"
     resp = RedirectResponse(_safe_return_path(request), status_code=303)
     resp.set_cookie(

@@ -14,6 +14,7 @@ from signalpilot.emergency.engine import EmergencyLevel
 from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.gui.app import create_app
+from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import english_keys, t
 from signalpilot.notify.telegram import CONFIRM_TTL_SEC, TelegramNotifier
 from signalpilot.notify.telegram_bridge import execution_control_for
@@ -34,7 +35,9 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         data_dir=tmp_path / "data",
         default_lang="en",
     )
-    return TestClient(app)
+    client = TestClient(app)
+    ensure_gui_password_and_login(client, tmp_path / "data")
+    return client
 
 
 def test_system_positions_returns_200(gui_client: TestClient) -> None:

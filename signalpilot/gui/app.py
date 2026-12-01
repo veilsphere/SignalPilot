@@ -14,7 +14,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
 from signalpilot.envfile import load_env_file
-from signalpilot.gui.auth import ensure_session_secret, require_auth_for_bind
+from signalpilot.gui.auth import ensure_session_secret, require_auth_for_bind, session_https_only
+from signalpilot.gui.login_guard import LoginGuardMiddleware
 from signalpilot.gui.configio import default_config_path, load_app_config
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
@@ -54,11 +55,12 @@ def create_app(
     secret = ensure_session_secret(resolved_data)
 
     app = FastAPI(title="SignalPilot", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LoginGuardMiddleware)
     app.add_middleware(
         SessionMiddleware,
         secret_key=secret,
         same_site="lax",
-        https_only=False,
+        https_only=session_https_only(),
         max_age=60 * 60 * 12,
     )
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -102,13 +104,11 @@ def create_app(
             )
         return response
 
-    if auth_required:
-        logger.warning(
-            "GUI bound to %s — login password required. Prefer HTTPS or an SSH tunnel.",
-            host,
-        )
-    else:
-        logger.info("GUI bound to loopback %s — no login required", host)
+    logger.warning(
+        "GUI bound to %s — dashboard login required. Set password on first visit or "
+        "`signalpilot set-gui-password`. Prefer HTTPS or an SSH tunnel.",
+        host,
+    )
 
     return app
 

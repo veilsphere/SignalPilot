@@ -159,7 +159,10 @@ def test_system_routes_smoke(tmp_path: Path) -> None:
         data_dir=root / "data",
         default_lang="en",
     )
+    from tests.gui_login_helpers import ensure_gui_password_and_login
+
     client = TestClient(app)
+    ensure_gui_password_and_login(client, root / "data")
     for path in ("/system/unknown", "/system/transitions", "/system/queue"):
         r = client.get(path)
         assert r.status_code == 200

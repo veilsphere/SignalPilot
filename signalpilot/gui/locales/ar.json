@@ -48,7 +48,7 @@
   "filters_strategy_ids": "معرّفات الاستراتيجيات (مفصولة بفواصل)",
   "filters_symbol_allow": "قائمة الرموز المسموحة",
   "filters_symbol_deny": "قائمة الرموز الممنوعة",
-  "hint_bind": "فضّل نفق SSH للوصول عن بُعد. الربط على 0.0.0.0 يتطلب تسجيل الدخول.",
+  "hint_bind": "سجّل الدخول لاستخدام لوحة التحكم. استخدم HTTPS أو نفق SSH على المضيفات البعيدة.",
   "hint_live_keys": "استخدم مفاتيح تداول فقط. لا تفعّل صلاحية السحب أبدًا.",
   "hint_paper_default": "الوضع الورقي هو الافتراضي الآمن. لا أوامر حقيقية حتى تغيّر الوضع.",
   "hint_secrets": "تُحفظ المفاتيح مرة واحدة؛ لاحقًا تظهر مقنّعة فقط.",
@@ -144,7 +144,7 @@
   "wizard_step2": "مفاتيح API",
   "wizard_step3": "مراجعة وحفظ",
   "wizard_title": "إعداد موجّه",
-  "wrong_password": "كلمة مرور خاطئة.",
+  "wrong_password": "اسم المستخدم أو كلمة المرور غير صحيحة.",
   "nav_overview": "Overview",
   "nav_positions": "Positions",
   "nav_orders": "Orders",
@@ -536,5 +536,11 @@
   "updates_status_no_upstream": "No upstream branch configured for git.",
   "updates_status_apply_failed": "Fast-forward merge failed.",
   "updates_status_apply_ok": "Update applied successfully.",
-  "updates_error_confirm": "Confirmation phrase did not match."
+  "updates_error_confirm": "Confirmation phrase did not match.",
+  "error_password_confirm": "Passwords do not match.",
+  "label_password_confirm": "Confirm password",
+  "label_username": "اسم المستخدم",
+  "login_first_run_intro": "Choose a password for the fixed admin account before the dashboard is available.",
+  "login_first_run_title": "Set dashboard password",
+  "login_lockout": "Too many failed attempts. Wait about a minute and try again."
 }
