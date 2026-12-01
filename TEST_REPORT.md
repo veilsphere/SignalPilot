@@ -1,10 +1,10 @@
 # Test Report
 
-## Latest gate — 2026-12-01 (Phase A + B after 924155f)
+## Latest gate — 2026-12-01 (capital hardening)
 
 ```
 Command: .venv/bin/pytest -q --tb=no
-Passed: 327 | Failed: 0 | Skipped: 0
+Passed: 356 | Failed: 0 | Skipped: 0
 Gate: PASS
 ```
 
@@ -30,9 +30,19 @@ Branch: `upgrade/mtb-execution-engine`
 | Invalid `CLOSED→OPEN` position transition silent | Empty terminal set for `closed` state |
 | (Prior 924155f) UNKNOWN/crash/telegram | See prior bug-hunt table |
 
+## Capital hardening (2026-12-01)
+
+| Item | Coverage |
+|------|----------|
+| Fernet `.env` encrypt/decrypt | `test_capital_hardening.py` |
+| Stale instance PID | `test_stale_pid_allows_acquire_after_crash` |
+| Shadow 12 venues (incl. no-sandbox) | `test_shadow_factory_wraps_every_venue` + factory fix |
+| L3 Decimal reduce | `test_l3_partial_reduction_decimal` |
+| KuCoin WS disconnect reconcile | `test_kucoin_ws_disconnect_invokes_reconcile` |
+
 ## Still remaining (honest)
 
-Live fault injection on all adapters, multi-host HA, KuCoin **live** private WS, KMS/DB encryption, cross-venue capital transfer, master §22 sign-off, full user-panel UI (next handoff).
+Live fault injection on all adapters, multi-host HA, KuCoin **live** private WS, KMS, cross-venue capital transfer, master §22 sign-off, full user-panel UI (next handoff).
 
 ## Historical
 

@@ -20,12 +20,13 @@
 | Timestamp replay window | ±300s webhook |
 | Log redaction helpers | CLI + `tests/test_redaction.py` |
 | Withdrawal acknowledgement | CCXT adapter config flag |
-| Single instance | `InstanceLock` reduces DB corruption |
+| Single instance | `InstanceLock` + stale PID break reduces DB corruption |
+| Optional `.env` encryption | Fernet when `SIGNALPILOT_SECRETS_KEY` set (`security/at_rest.py`) |
 | Default paper | `Mode.paper` in config defaults |
 
 ## Gaps vs master prompt
 
-- API keys **not** encrypted at rest in SQLite (only filesystem `.env` hygiene).
+- API keys **not** in SQLite; `.env` values may be Fernet-encrypted locally when `SIGNALPILOT_SECRETS_KEY` is set (not KMS).
 - No RBAC roles (admin/operator/viewer).
 - No webhook rate limiting / IP allowlist in core (may exist at reverse proxy).
 - No credential rotation workflow.

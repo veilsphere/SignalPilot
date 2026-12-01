@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Capital hardening (2026-12-01)
+
+- Optional Fernet encryption for secret keys in `.env` (`SIGNALPILOT_SECRETS_KEY`, `cryptography`).
+- Instance lock stale-PID break; shadow mode uses paper inner when venue has no sandbox (e.g. Bitunix).
+- L3 emergency reduction qty via `Decimal`; tests `test_capital_hardening.py`; pytest **356** passed.
+
 ### Phase A + B complete (2026-12-01)
 
 - GUI `/system/unknown`, `/system/transitions`; analytics `/api/analytics/portfolio`.
