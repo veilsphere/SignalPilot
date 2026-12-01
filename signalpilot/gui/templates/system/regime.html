@@ -3,15 +3,19 @@
 <section class="stack-lg">
   <div class="page-head">
     <h1>{{ t("panel_heading_regime") }}</h1>
+    <p class="page-intro">{{ t("intro_regime") }}</p>
   </div>
   <div class="card-row">
     <div class="card metric">
       <span class="metric-label">{{ t("regime_state") }}</span>
-      <strong>{{ regime.state }}</strong>
+      <strong>{% if regime.state|upper == 'UNKNOWN' %}{{ t("regime_unknown_label") }}{% else %}{{ regime.state }}{% endif %}</strong>
+      {% if regime.state|upper == 'UNKNOWN' %}
+      <p class="muted small">{{ t("regime_unknown_help") }}</p>
+      {% endif %}
     </div>
     <div class="card metric">
       <span class="metric-label">{{ t("regime_expires") }}</span>
-      <strong>{{ regime.expires_at or "—" }}</strong>
+      <strong>{{ regime.expires_at or t("state_unavailable") }}</strong>
     </div>
   </div>
 </section>

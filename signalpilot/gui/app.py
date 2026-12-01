@@ -72,6 +72,7 @@ def create_app(
     app.state.data_dir = resolved_data
     app.state.auth_required = auth_required
     app.state.default_lang = default_lang
+    app.state.probe_cache = {}
 
     @app.middleware("http")
     async def ensure_lang_cookie(request: Request, call_next: Any) -> Response:

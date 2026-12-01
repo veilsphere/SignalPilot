@@ -36,6 +36,13 @@ from signalpilot.gui.configio import (
 )
 from signalpilot.gui.connection import probe_connections
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.gui.overview_data import (
+    balance_summary,
+    beginner_stats,
+    connection_summaries,
+    probe_cached,
+    venue_setup_tip_key,
+)
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.exchange.factory import create_adapter
 from signalpilot.secrets import Secrets
@@ -169,8 +176,15 @@ def _status_payload(request: Request) -> dict[str, Any]:
         killed = risk.killed
         kill_reason = risk.reason
         glance = operator_glance(conn, cfg=cfg, bot=bot, killed=killed)
+        stats = beginner_stats(conn, session_pnl=pnl)
     finally:
         conn.close()
+    try:
+        probe = probe_cached(request, cfg, request.app.state.env_path)
+    except Exception:  # noqa: BLE001
+        probe = None
+    balance = balance_summary(cfg, probe)
+    connections = connection_summaries(probe)
     return {
         "cfg": cfg,
         "bot": bot,
@@ -182,6 +196,9 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "killed": killed,
         "kill_reason": kill_reason,
         "glance": glance,
+        "stats": stats,
+        "balance": balance,
+        "connections": connections,
     }
 
 
@@ -324,7 +341,15 @@ def setup_page(request: Request) -> Any:
     _, config_path, _ = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
     caps = get_capabilities(cfg.exchange.name)
-    venue_notes = {v: get_capabilities(v).notes for v in SUPPORTED_VENUES}
+    lang = _lang(request)
+    setup_tip_key = venue_setup_tip_key(cfg)
+    from signalpilot.gui.overview_data import setup_tip_key as tip_key_for
+
+    venue_tip_texts: dict[str, str] = {}
+    for v in SUPPORTED_VENUES:
+        key = tip_key_for(v, cfg.exchange.market_type)
+        venue_tip_texts[v] = t(key, lang) if key else ""
+    venue_tip_text = t(setup_tip_key, lang) if setup_tip_key else ""
     return templates.TemplateResponse(
         request,
         "setup.html",
@@ -333,7 +358,10 @@ def setup_page(request: Request) -> Any:
             cfg=cfg,
             venues=SUPPORTED_VENUES,
             caps=caps,
-            venue_notes=venue_notes,
+            venue_tip_text=venue_tip_text,
+            venue_tip_texts=venue_tip_texts,
+            kucoin_spot_tip=t("tip_kucoin_spot", lang),
+            kucoin_swap_tip=t("tip_kucoin_swap", lang),
             masks=secret_masks(request.app.state.env_path),
         ),
     )
@@ -600,12 +628,11 @@ def logs_page(request: Request) -> Any:
     if denied:
         return denied
     _, _, data_dir = _paths(request)
-    log_text = BotController(data_dir).read_log_tail()
-    lang = _lang(request)
+    log_text = BotController(data_dir).read_log_tail() or ""
     return templates.TemplateResponse(
         request,
         "logs.html",
-        _ctx(request, log_text=log_text or t("logs_empty", lang)),
+        _ctx(request, log_text=log_text, log_has_content=bool(log_text.strip())),
     )
 
 
@@ -737,15 +764,7 @@ def system_regime(request: Request) -> Any:
 
 @router.get("/system/positions", response_class=HTMLResponse, response_model=None)
 def system_positions(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
-    payload = _status_payload(request)
-    return templates.TemplateResponse(
-        request,
-        "system/positions.html",
-        _ctx(request, **payload, positions=payload["positions"]),
-    )
+    return _system_template(request, "system/positions.html")
 
 
 @router.get("/system/performance", response_class=HTMLResponse, response_model=None)

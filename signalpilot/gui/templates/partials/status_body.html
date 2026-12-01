@@ -1,8 +1,9 @@
 <div class="page-head">
   <h1>{{ t("status_heading") }}</h1>
-  <p class="muted">{{ t("hint_paper_default") }}</p>
+  <p class="muted page-intro">{{ t("intro_overview") }}</p>
 </div>
 
+{% include "partials/overview_beginner.html" %}
 {% include "partials/overview_incidents.html" %}
 {% include "partials/panel_glance.html" %}
 

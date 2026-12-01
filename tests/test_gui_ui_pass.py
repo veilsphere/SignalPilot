@@ -37,6 +37,12 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
+def test_system_positions_returns_200(gui_client: TestClient) -> None:
+    r = gui_client.get("/system/positions")
+    assert r.status_code == 200
+    assert t("intro_positions", "en") in r.text
+
+
 def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     r = gui_client.get("/")
     assert r.status_code == 200

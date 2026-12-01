@@ -157,6 +157,23 @@ a:hover { text-decoration: underline; }
 .empty { color: var(--muted); margin: 0.35rem 0; padding: 0.65rem 0.75rem; border-radius: var(--radius); border: 1px dashed color-mix(in srgb, var(--muted) 35%, var(--line)); background: color-mix(in srgb, var(--bg-elevated) 60%, transparent); }
 .brand, .page-head h1, h1, h2 { font-weight: 700; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
+.page-intro { max-width: 42rem; line-height: 1.5; margin-bottom: 0.5rem; }
+.small { font-size: 0.85rem; }
+.empty-state { padding: 1rem; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); background: var(--bg-elevated); }
+.tip-banner { padding: 0.65rem 0.9rem; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg-elevated); margin: 0; }
+.conn-grid, .results-grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.conn-tile, .result-tile { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; display: grid; gap: 0.25rem; }
+.conn-tile.status-ok { border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.conn-tile.status-down { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.kpi-balance { font-size: 1.75rem; margin: 0.25rem 0 0; }
+.log-card { overflow: hidden; }
+.log-view {
+  margin: 0; max-height: min(70vh, 640px); overflow: auto;
+  font-family: var(--mono); font-size: 12px; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-word;
+  padding: 0.85rem 1rem; background: var(--bg-elevated);
+  border-radius: var(--radius); border: 1px solid var(--line);
+}
 
 .topbar {
   display: flex;

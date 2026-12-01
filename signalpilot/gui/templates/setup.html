@@ -7,9 +7,7 @@
     <p class="muted">{{ t("hint_secrets") }}</p>
   </div>
 
-  {% if caps.notes %}
-  <div class="warn" role="status"><strong>{{ t("warnings") }} ({{ caps.venue }}):</strong> {{ caps.notes }}</div>
-  {% endif %}
+  <p class="tip-banner" id="venue-tip" role="note" {% if not venue_tip_text %}hidden{% endif %}>{{ venue_tip_text }}</p>
 
   <div class="wizard card" data-wizard>
     <ol class="wizard-steps" aria-label="{{ t('wizard_title') }}">
@@ -30,7 +28,6 @@
             {% endfor %}
           </select>
         </label>
-        <div class="warn" id="venue-note" role="status">{{ venue_notes.get(cfg.exchange.name, "") }}</div>
         <label>{{ t("label_market") }}
           <select name="market_type" id="market_type" required>
             <option value="spot" {% if cfg.exchange.market_type == "spot" %}selected{% endif %}>{{ t("market_spot") }}</option>
@@ -97,9 +94,9 @@
   </div>
 </section>
 <script>
-  const notes = {{ venue_notes | tojson }};
+  const notes = {{ venue_tip_texts | tojson }};
   const sel = document.getElementById("exchange");
-  const box = document.getElementById("venue-note");
+  const box = document.getElementById("venue-tip");
   const market = document.getElementById("market_type");
   const revEx = document.getElementById("review-exchange");
   const revMkt = document.getElementById("review-market");
@@ -107,10 +104,19 @@
     if (revEx) revEx.textContent = sel.value;
     if (revMkt) revMkt.textContent = market.value;
   }
-  sel.addEventListener("change", () => {
-    box.textContent = notes[sel.value] || "";
-    syncReview();
-  });
-  market.addEventListener("change", syncReview);
+  const kucoinSpot = {{ kucoin_spot_tip | tojson }};
+  const kucoinSwap = {{ kucoin_swap_tip | tojson }};
+  function syncTip() {
+    let text = notes[sel.value] || "";
+    if (sel.value === "kucoin") {
+      text = market.value === "usdt_swap" ? kucoinSwap : kucoinSpot;
+    }
+    if (box) {
+      box.textContent = text;
+      box.hidden = !text;
+    }
+  }
+  sel.addEventListener("change", () => { syncTip(); syncReview(); });
+  market.addEventListener("change", () => { syncTip(); syncReview(); });
 </script>
 {% endblock %}
