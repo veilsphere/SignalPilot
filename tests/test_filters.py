@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from signalpilot.config import SignalsFilterConfig
+from signalpilot.config import Mode, SignalsFilterConfig
 from signalpilot.signals.filters import apply_filters
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 
@@ -108,6 +108,32 @@ def test_drop_paper_or_inactive() -> None:
     paper = _sig(raw={"id": "s1", "source": "paper_scan"})
     inactive = _sig(raw={"id": "s1", "source": "library_signal_inactive"})
     active = _sig(raw={"id": "s1", "source": "library_signal_active"})
+    # Default operator mode is live — paper-channel site rows are dropped.
     assert apply_filters(paper, cfg).reason == "paper_or_inactive"
     assert apply_filters(inactive, cfg).reason == "paper_or_inactive"
     assert apply_filters(active, cfg).accepted is True
+
+
+def test_paper_operator_accepts_paper_channel() -> None:
+    cfg = SignalsFilterConfig(drop_paper_or_inactive=True)
+    paper = _sig(channel="paper", raw={"id": "s1", "channel": "paper"})
+    assert apply_filters(paper, cfg, operator_mode=Mode.paper).accepted is True
+
+
+def test_paper_operator_accepts_paper_source() -> None:
+    cfg = SignalsFilterConfig(drop_paper_or_inactive=True)
+    paper = _sig(raw={"id": "s1", "source": "paper_scan"})
+    assert apply_filters(paper, cfg, operator_mode=Mode.paper).accepted is True
+
+
+def test_live_still_drops_paper_channel() -> None:
+    cfg = SignalsFilterConfig(drop_paper_or_inactive=True)
+    paper = _sig(channel="paper", raw={"id": "s1", "channel": "paper"})
+    assert apply_filters(paper, cfg, operator_mode=Mode.live).reason == "paper_or_inactive"
+    assert apply_filters(paper, cfg, operator_mode=Mode.testnet).reason == "paper_or_inactive"
+
+
+def test_inactive_dropped_in_paper_mode() -> None:
+    cfg = SignalsFilterConfig(drop_paper_or_inactive=True)
+    inactive = _sig(raw={"id": "s1", "source": "library_signal_inactive"})
+    assert apply_filters(inactive, cfg, operator_mode=Mode.paper).reason == "paper_or_inactive"

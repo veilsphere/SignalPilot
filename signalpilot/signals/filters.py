@@ -6,8 +6,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from signalpilot.config import SignalsFilterConfig
+from signalpilot.config import Mode, SignalsFilterConfig
 from signalpilot.signals.models import NormalizedSignal
+
+# Operator modes that accept MyTraderBot paper-channel signals when drop flag is on.
+_ACCEPTS_SITE_PAPER_CHANNELS = frozenset({Mode.paper, Mode.backtest, Mode.shadow})
 
 
 @dataclass(frozen=True)
@@ -48,12 +51,8 @@ def _as_int(value: Any) -> int | None:
         return None
 
 
-def _is_paper_or_inactive(signal: NormalizedSignal) -> bool:
-    """Drop site-marked paper / inactive rows when those fields exist on the payload.
-
-    Canonical v2 uses ``channel`` (``live`` | ``paper``); legacy payloads may use
-    ``source`` / boolean paper flags.
-    """
+def _is_site_paper(signal: NormalizedSignal) -> bool:
+    """True when the site marks this row as paper-only (not inactive)."""
     if signal.channel == "paper":
         return True
     raw = signal.raw or {}
@@ -61,12 +60,20 @@ def _is_paper_or_inactive(signal: NormalizedSignal) -> bool:
     if channel == "paper":
         return True
     source = str(raw.get("source") or "").strip().lower()
-    if source:
-        if "paper" in source or "inactive" in source or source.endswith("_inactive"):
-            return True
+    if source and "paper" in source and "inactive" not in source:
+        return True
     for key in ("paper", "is_paper", "isPaper"):
         if key in raw and raw[key] is True:
             return True
+    return False
+
+
+def _is_inactive(signal: NormalizedSignal) -> bool:
+    """True when the site marks the signal inactive / disabled."""
+    raw = signal.raw or {}
+    source = str(raw.get("source") or "").strip().lower()
+    if source and ("inactive" in source or source.endswith("_inactive")):
+        return True
     for key in ("active", "is_active", "isActive"):
         if key in raw and raw[key] is False:
             return True
@@ -84,14 +91,19 @@ def apply_filters(
     config: SignalsFilterConfig,
     *,
     now: datetime | None = None,
+    operator_mode: Mode | str | None = Mode.live,
 ) -> FilterResult:
     """Return whether a signal passes metadata filters.
 
     Score / site-stat gates apply only when the field is present on the signal.
     Missing ``created_at`` skips the age filter (first-seen handling is elsewhere).
     """
-    if config.drop_paper_or_inactive and _is_paper_or_inactive(signal):
-        return FilterResult(False, "paper_or_inactive")
+    mode = Mode(operator_mode) if isinstance(operator_mode, str) else (operator_mode or Mode.live)
+    if config.drop_paper_or_inactive:
+        if _is_inactive(signal):
+            return FilterResult(False, "paper_or_inactive")
+        if mode not in _ACCEPTS_SITE_PAPER_CHANNELS and _is_site_paper(signal):
+            return FilterResult(False, "paper_or_inactive")
 
     if config.require_known_side and signal.side is None:
         return FilterResult(False, "side_unknown")

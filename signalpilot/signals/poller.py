@@ -118,7 +118,8 @@ class SignalPoller:
                 self._emit(event)
             return events
 
-        result = apply_filters(signal, self.filters, now=now)
+        op_mode = self.app_config.mode if self.app_config is not None else None
+        result = apply_filters(signal, self.filters, now=now, operator_mode=op_mode)
         if not result.accepted:
             is_new, changed = storage.upsert_processed(
                 self.conn,
