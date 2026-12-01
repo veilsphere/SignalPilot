@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Dashboard + Telegram UX (2026-12-01)
+
+- Ops-console visual system (light default), sticky operator bar, reorganized nav, wired `/system/*` templates.
+- Emergency page with spelled-out L1/L2/L3 + typed confirmation; Telegram restricted command set and 30s L2 confirm.
+- `tests/test_gui_ui_pass.py`; pytest **367** passed. Production still **NOT** ready.
+
 ### Capital hardening (2026-12-01)
 
 - Optional Fernet encryption for secret keys in `.env` (`SIGNALPILOT_SECRETS_KEY`, `cryptography`).

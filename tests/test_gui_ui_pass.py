@@ -1,0 +1,117 @@
+"""UI/UX pass: routes, operator bar, Telegram confirm protocol."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from signalpilot.config import load_config
+from signalpilot.emergency.engine import EmergencyLevel
+from signalpilot.exchange.paper import PaperBroker
+from signalpilot.execution.manager import ExecutionManager
+from signalpilot.gui.app import create_app
+from signalpilot.gui.i18n import english_keys, t
+from signalpilot.notify.telegram import CONFIRM_TTL_SEC, TelegramNotifier
+from signalpilot.notify.telegram_bridge import execution_control_for
+from signalpilot.storage import db as storage
+
+
+@pytest.fixture
+def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNALPILOT_ENV_FILE", "")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "data").mkdir()
+    app = create_app(
+        host="127.0.0.1",
+        root=tmp_path,
+        config_path=tmp_path / "configs" / "local.yaml",
+        env_path=tmp_path / ".env",
+        data_dir=tmp_path / "data",
+        default_lang="en",
+    )
+    return TestClient(app)
+
+
+def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
+    r = gui_client.get("/")
+    assert r.status_code == 200
+    html = r.text
+    assert "operator-bar" in html
+    assert "nav_overview" not in html
+    assert t("nav_overview", "en") in html
+    assert "pulse-live" not in html
+    assert t("emergency_confirm_l2_phrase", "en") not in html
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/system/emergency",
+        "/system/unknown",
+        "/system/guardian",
+        "/system/orders",
+        "/system/health",
+    ],
+)
+def test_system_pages_extend_base(gui_client: TestClient, path: str) -> None:
+    r = gui_client.get(path)
+    assert r.status_code == 200
+    assert t("app_title", "en") in r.text
+    assert "operator-bar" in r.text
+
+
+def test_ui_i18n_keys_in_catalog() -> None:
+    needed = {
+        "operator_pause_l1",
+        "emergency_confirm_l2_phrase",
+        "telegram_resume_blocked",
+        "nav_overview",
+    }
+    keys = english_keys()
+    assert needed <= keys
+
+
+def test_telegram_emergency_confirm_expires() -> None:
+    bot = TelegramNotifier(token=None)
+    out = bot.handle_command("/emergency", chat_id=42)
+    assert "confirm" in out.lower() or "/confirm" in out
+    bot._pending_confirm[42]["expires"] = time.monotonic() - 1
+    assert bot.consume_confirm(42, bot._pending_confirm.get(42, {}).get("token", "x")) == ""
+
+
+def test_telegram_emergency_double_confirm_idempotent(tmp_path: Path) -> None:
+    cfg = load_config(overrides={"mode": "paper"})
+    conn = storage.connect(tmp_path / "tg.db")
+    storage.init_schema(conn)
+    mgr = ExecutionManager(cfg, PaperBroker(), conn)
+    mgr.start()
+    bot = TelegramNotifier(token=None, execution_control=execution_control_for(mgr))
+    import re
+
+    first = bot.handle_command("/emergency", chat_id=1)
+    assert "/confirm" in first
+    token = re.search(r"/confirm (\w+)", first).group(1)  # type: ignore[union-attr]
+    msg1 = bot.handle_command(f"/confirm {token}", chat_id=1)
+    assert "emergency" in msg1.lower()
+    second = bot.handle_command("/emergency", chat_id=1)
+    token2 = re.search(r"/confirm (\w+)", second).group(1)  # type: ignore[union-attr]
+    msg2 = bot.handle_command(f"/confirm {token2}", chat_id=1)
+    assert "noop" in msg2.lower() or "not upgraded" in msg2.lower()
+    conn.close()
+
+
+def test_telegram_resume_blocked_on_l2(tmp_path: Path) -> None:
+    cfg = load_config(overrides={"mode": "paper"})
+    conn = storage.connect(tmp_path / "l2.db")
+    storage.init_schema(conn)
+    mgr = ExecutionManager(cfg, PaperBroker(), conn)
+    mgr.emergency.trigger(EmergencyLevel.level_2, reason="t", trigger_key="test:l2")
+    bot = TelegramNotifier(token=None, execution_control=execution_control_for(mgr))
+    assert t("telegram_resume_blocked", "en") == bot.handle_command("/resume", chat_id=1)
+    conn.close()

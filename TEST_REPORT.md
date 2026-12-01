@@ -1,10 +1,10 @@
 # Test Report
 
-## Latest gate — 2026-12-01 (capital hardening)
+## Latest gate — 2026-12-01 (UI/UX pass)
 
 ```
 Command: .venv/bin/pytest -q --tb=no
-Passed: 356 | Failed: 0 | Skipped: 0
+Passed: 367 | Failed: 0 | Skipped: 0
 Gate: PASS
 ```
 
@@ -29,6 +29,17 @@ Branch: `upgrade/mtb-execution-engine`
 | SHADOW `adapter.exchange.create_order` bypass | `_ShadowCcxtGuard` |
 | Invalid `CLOSED→OPEN` position transition silent | Empty terminal set for `closed` state |
 | (Prior 924155f) UNKNOWN/crash/telegram | See prior bug-hunt table |
+
+## UI/UX pass (2026-12-01)
+
+| Item | Coverage |
+|------|----------|
+| Operator bar + nav | `test_gui_ui_pass.py`, system route smoke |
+| Emergency confirm (GUI + TG) | L2/L3 phrases; Telegram 30s confirm + idempotent L2 |
+| i18n | New keys in all locales; fa partial terminology |
+| No LIVE in header | `test_operator_bar_present_no_live_toggle` |
+
+**Deferred:** full ChatGPT mock pixel polish, self-hosted Inter/Vazirmatn fonts, per-venue emergency progress UI (needs live worker IPC).
 
 ## Capital hardening (2026-12-01)
 

@@ -27,8 +27,10 @@ def test_telegram_pause_wires_manager(tmp_path: Path) -> None:
     mgr.start()
     ctl = execution_control_for(mgr)
     bot = TelegramNotifier(token=None, execution_control=ctl)
-    assert bot.handle_command("/pause", chat_id=1) == "paused"
+    from signalpilot.gui.i18n import t
+
+    assert bot.handle_command("/pause", chat_id=1) == t("telegram_paused", "en")
     assert mgr.state == ProcessState.paused
-    assert bot.handle_command("/resume", chat_id=1) == "resumed"
+    assert bot.handle_command("/resume", chat_id=1) == t("telegram_resumed", "en")
     assert mgr.state == ProcessState.running
     conn.close()
