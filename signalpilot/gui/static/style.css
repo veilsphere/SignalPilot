@@ -2321,3 +2321,80 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
 .audit-cat-changes { border-color: var(--warn, #d97706); color: var(--warn, #d97706); }
 .audit-cat-trading { border-color: var(--sp-green, #00e4ac); color: var(--sp-green, #00e4ac); }
 .audit-row-errors { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+
+/* /system/orders card list */
+.orders-filters { margin-bottom: 0.75rem; }
+.sp-order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.sp-order-row {
+  border: 1px solid color-mix(in srgb, var(--border, #334155) 80%, transparent);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--card, #0f172a) 94%, transparent);
+}
+.sp-order-row.is-leftover {
+  border-color: color-mix(in srgb, var(--warn, #d97706) 55%, var(--border, #334155));
+  background: color-mix(in srgb, var(--warn, #d97706) 5%, var(--card, #0f172a));
+}
+.sp-order-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 14px;
+}
+.sp-order-icon img { border-radius: 50%; display: block; }
+.sp-order-ident { flex: 1 1 12rem; min-width: 0; }
+.sp-order-symbol-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.sp-order-symbol { font-weight: 600; }
+.order-side.sp-side {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #334155);
+}
+.sp-order-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.sp-order-status-leftover,
+.sp-order-leftover-badge {
+  border-color: var(--warn, #d97706);
+  color: var(--warn, #d97706);
+}
+.sp-order-status-rejected {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.sp-order-status-working,
+.sp-order-status-open {
+  border-color: var(--ok, var(--sp-green, #00e4ac));
+  color: var(--ok, var(--sp-green, #00e4ac));
+}
+.sp-order-explain { margin: 8px 0 4px; line-height: 1.45; }
+.sp-order-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 6px 14px;
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+}
+.sp-order-facts dt { color: var(--muted); font-weight: 500; }
+.sp-order-facts dd { margin: 0; }
+.sp-order-signal-link { word-break: break-all; }
+@media (max-width: 520px) {
+  .sp-order-main { flex-direction: column; }
+  .sp-order-flags { width: 100%; }
+}

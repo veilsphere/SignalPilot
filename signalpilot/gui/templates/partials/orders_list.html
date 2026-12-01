@@ -1,0 +1,63 @@
+<ul class="sp-order-list">
+  {% for r in rows %}
+  <li class="sp-order-row bucket-{{ r.bucket }}{% if r.is_leftover %} is-leftover{% endif %}">
+    <div class="sp-order-main">
+      <span class="sp-order-icon" aria-hidden="true">
+        <img src="{{ r.icon_url }}" width="32" height="32" alt="" />
+      </span>
+      <div class="sp-order-ident">
+        <div class="sp-order-symbol-row">
+          <span class="sp-order-symbol tabular-nums" dir="ltr">{{ r.symbol or "—" }}</span>
+          {% if r.side_key %}
+          <span class="sp-side order-side">{{ t(r.side_key) }}</span>
+          {% endif %}
+          <span class="sp-order-leg muted small">{{ t(r.leg_key) }}{% if r.leg %} <span class="tabular-nums" dir="ltr">({{ r.leg }})</span>{% endif %}</span>
+        </div>
+        <p class="sp-order-meta muted small tabular-nums" dir="ltr">
+          {% if r.qty_display %}<span>{{ t("col_qty") }} {{ r.qty_display }}</span>{% endif %}
+          {% if r.filled_display is not none %}<span>{{ t("col_filled") }} {{ r.filled_display }}</span>{% endif %}
+          {% if r.price_display %}<span>{{ t("col_price") }} {{ r.price_display }}</span>{% endif %}
+        </p>
+      </div>
+      <div class="sp-order-flags">
+        <span class="sp-status-chip sp-order-status sp-order-status-{{ r.bucket }}">{{ t(r.status_chip_key) }}</span>
+        {% if r.is_leftover %}
+        <span class="sp-status-chip sp-order-leftover-badge">{{ t("order_badge_leftover") }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% set ns = namespace(line=t(r.explain_key)) %}
+    {% for k, v in r.explain_vars.items() %}
+      {% set ns.line = ns.line.replace("{" + k + "}", v) %}
+    {% endfor %}
+    <p class="sp-order-explain">{{ ns.line }}</p>
+    {% if r.stored_detail %}
+    <p class="sp-order-raw muted small" dir="ltr">{{ t("order_raw_detail") }}: {{ r.stored_detail }}</p>
+    {% endif %}
+    {% if not r.has_exchange_id %}
+    <p class="muted small">{{ t("order_no_exchange_id") }}</p>
+    {% elif r.exchange_order_id %}
+    <p class="muted small tabular-nums" dir="ltr">{{ t("col_exchange_id") }}: {{ r.exchange_order_id }}</p>
+    {% endif %}
+
+    <dl class="sp-order-facts">
+      {% if r.created_at %}
+      <div><dt>{{ t("order_field_created") }}</dt><dd class="tabular-nums" dir="ltr">{{ r.created_at | format_feed_timestamp }}</dd></div>
+      {% endif %}
+      {% if r.updated_at %}
+      <div><dt>{{ t("order_field_updated") }}</dt><dd class="tabular-nums" dir="ltr">{{ r.updated_at | format_feed_timestamp }}</dd></div>
+      {% endif %}
+      {% if r.signal_id %}
+      <div>
+        <dt>{{ t("col_signal") }}</dt>
+        <dd dir="ltr">
+          <a href="/system/signals" class="sp-order-signal-link">{{ r.signal_id }}</a>
+        </dd>
+      </div>
+      {% endif %}
+      <div><dt>{{ t("col_client_id") }}</dt><dd class="muted small tabular-nums" dir="ltr">{{ r.client_order_id }}</dd></div>
+    </dl>
+  </li>
+  {% endfor %}
+</ul>

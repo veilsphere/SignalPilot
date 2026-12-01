@@ -42,6 +42,7 @@ from signalpilot.gui.account_feed import (
     format_feed_timestamp,
     skip_reason_i18n_key,
 )
+from signalpilot.gui.orders_view import build_orders_page
 from signalpilot.gui.performance_view import build_performance_view
 from signalpilot.gui.regime_view import build_regime_view
 from signalpilot.gui.configio import (
@@ -1388,8 +1389,15 @@ def system_performance(request: Request) -> Any:
 
 @router.get("/system/orders", response_class=HTMLResponse, response_model=None)
 def system_orders(request: Request) -> Any:
-    payload = _status_payload(request)
-    return _system_template(request, "system/orders.html", rows=payload["orders"])
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    raw_filter = (request.query_params.get("filter") or "all").strip().lower()
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        page = build_orders_page(conn, raw_filter)
+    finally:
+        conn.close()
+    return _system_template(request, "system/orders.html", **page)
 
 
 @router.get("/system/signals", response_class=HTMLResponse, response_model=None)

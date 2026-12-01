@@ -7,33 +7,26 @@
   {% set pro_help_key = "pro_help_orders" %}
   {% include "partials/pro_page_header.html" %}
 
-  {% set pro_chips = [{"label": t("pro_summary_total"), "value": rows|length}] %}
+  <p class="muted small audit-tz-note">{{ t("audit_tz_note") }}</p>
+
+  {% set pro_chips = [
+    {"label": t("pro_summary_total"), "value": order_counts.all},
+    {"label": t("orders_summary_working"), "value": order_counts.working, "modifier": "chip-ok" if order_counts.working else ""},
+    {"label": t("orders_summary_leftover"), "value": order_counts.leftover, "modifier": "chip-warn" if order_counts.leftover else ""},
+    {"label": t("orders_summary_rejected"), "value": order_counts.rejected, "modifier": "chip-danger" if order_counts.rejected else ""},
+  ] %}
   {% include "partials/pro_summary_strip.html" %}
 
-  <div class="card table-card pro-table-panel">
+  <nav class="audit-filters orders-filters" aria-label="{{ t('orders_filters_aria') }}">
+    {% for cat in order_filters %}
+      <a class="audit-filter{% if order_filter == cat %} is-active{% endif %}"
+         href="/system/orders{% if cat != 'all' %}?filter={{ cat }}{% endif %}">{{ t("orders_filter_" + cat) }}</a>
+    {% endfor %}
+  </nav>
+
+  <div class="card pro-table-panel">
     {% if rows %}
-    <div class="table-wrap">
-      <table class="data-table" data-sortable>
-        <thead>
-          <tr>
-            <th data-sort>{{ t("col_client_id") }}</th>
-            <th data-sort>{{ t("col_leg") }}</th>
-            <th data-sort>{{ t("col_status") }}</th>
-            <th data-sort>{{ t("col_signal") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-        {% for r in rows %}
-          <tr>
-            <td>{{ r.client_order_id }}</td>
-            <td>{{ r.leg or "—" }}</td>
-            <td><span class="sp-status-chip">{{ r.status or "—" }}</span></td>
-            <td>{{ r.signal_id or "—" }}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    {% include "partials/orders_list.html" %}
     {% else %}
     {% with empty_title_key="empty_orders_title", empty_body_key="empty_orders", empty_hint_key="empty_orders_hint" %}
     {% include "partials/pro_empty.html" %}
