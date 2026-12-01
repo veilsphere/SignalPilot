@@ -277,10 +277,14 @@ def start(
                 context_from_db,
                 execution_control_for,
             )
-            from signalpilot.notify.telegram_poll import TelegramPollService, telegram_token_from_env
+            from signalpilot.notify.telegram_poll import (
+                TelegramPollService,
+                telegram_poll_owned_by_gui,
+                telegram_token_from_env,
+            )
 
             tg_token = telegram_token_from_env()
-            if tg_token:
+            if tg_token and not telegram_poll_owned_by_gui():
                 ctl = execution_control_for(manager)
                 _db_path = cfg.db_path
 
@@ -305,6 +309,8 @@ def start(
                     tg_stop, interval_seconds=cfg.notifications.telegram_poll_seconds
                 )
                 typer.echo("Telegram control poll enabled (background)")
+            elif tg_token and telegram_poll_owned_by_gui():
+                typer.echo("Telegram poll owned by GUI (skipping worker poll)")
             else:
                 typer.echo(
                     "notifications.telegram set but no bot token "

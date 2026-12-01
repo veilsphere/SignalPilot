@@ -26,11 +26,20 @@ def test_telegram_pause_wires_manager(tmp_path: Path) -> None:
     mgr = ExecutionManager(cfg, PaperBroker(), conn)
     mgr.start()
     ctl = execution_control_for(mgr)
-    bot = TelegramNotifier(token=None, execution_control=ctl)
+    admin = 1
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[admin], execution_control=ctl)
     from signalpilot.gui.i18n import t
 
-    assert bot.handle_command("/pause", chat_id=1) == t("telegram_paused", "en")
+    pause_intro = bot.handle_command("/pause", chat_id=admin)
+    assert pause_intro.reply_markup is not None
+    token = bot.issue_confirm_token(admin, "/pause")
+    applied = bot.handle_command(f"/confirm {token}", chat_id=admin)
+    assert applied.text == t("telegram_paused", "en")
     assert mgr.state == ProcessState.paused
-    assert bot.handle_command("/resume", chat_id=1) == t("telegram_resumed", "en")
+    resume_intro = bot.handle_command("/resume", chat_id=admin)
+    assert resume_intro.reply_markup is not None
+    token2 = bot.issue_confirm_token(admin, "/resume")
+    applied2 = bot.handle_command(f"/confirm {token2}", chat_id=admin)
+    assert applied2.text == t("telegram_resumed", "en")
     assert mgr.state == ProcessState.running
     conn.close()

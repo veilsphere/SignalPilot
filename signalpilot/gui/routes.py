@@ -51,9 +51,11 @@ from signalpilot.gui.configio import (
     mark_setup_complete,
     merge_mode_into_config,
     merge_setup_into_config,
+    merge_telegram_notifications,
     parse_csv_list,
     save_app_config,
     save_secrets_from_form,
+    save_telegram_token_from_form,
     secret_masks,
     trading_keys_ready,
 )
@@ -71,6 +73,11 @@ from signalpilot.gui.i18n import (
 )
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
 from signalpilot.gui.public_tickers import fetch_header_tickers, format_change, format_last
+from signalpilot.gui.telegram_view import (
+    build_telegram_page_state,
+    validate_chat_id,
+    validate_telegram_token,
+)
 from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
 from signalpilot import __version__
 from signalpilot.gui.overview_data import (
@@ -232,6 +239,8 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/control/emergency/l3": "/system/emergency",
     "/system/updates/check": "/system/updates",
     "/system/updates/apply": "/system/updates",
+    "/system/telegram/save": "/system/telegram",
+    "/system/telegram/test": "/system/telegram",
 }
 
 
@@ -1346,6 +1355,90 @@ def session_pnl_partial(request: Request) -> Any:
         "partials/session_pnl_chart.html",
         _ctx(request, perf_view=view),
     )
+
+@router.get("/system/telegram", response_class=HTMLResponse, response_model=None)
+def system_telegram(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    state = build_telegram_page_state(
+        cfg=cfg,
+        env_path=request.app.state.env_path,
+        data_dir=data_dir,
+    )
+    return _system_template(request, "system/telegram.html", telegram=state)
+
+
+@router.post("/system/telegram/save")
+def system_telegram_save(
+    request: Request,
+    csrf_token: str | None = Form(None),
+    bot_token: str = Form(""),
+    chat_id: str = Form(""),
+    enabled: str | None = Form(None),
+    telegram_on: str | None = Form(None),
+    reporting_on: str | None = Form(None),
+    digest_hour: str = Form("8"),
+    poll_seconds: str = Form("2"),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    token_clean = (bot_token or "").strip()
+    if token_clean and not validate_telegram_token(token_clean):
+        return RedirectResponse("/system/telegram?error=telegram_token", status_code=303)
+    admin_id = validate_chat_id(chat_id)
+    if admin_id is None:
+        return RedirectResponse("/system/telegram?error=telegram_chat", status_code=303)
+    try:
+        digest = int(digest_hour.strip())
+        poll = float(poll_seconds.strip())
+    except ValueError:
+        return RedirectResponse("/system/telegram?error=telegram_token", status_code=303)
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    merged = merge_telegram_notifications(
+        cfg,
+        enabled=enabled is not None,
+        telegram=telegram_on is not None,
+        telegram_reporting=reporting_on is not None,
+        telegram_chat_id=admin_id,
+        telegram_digest_hour=digest,
+        telegram_poll_seconds=poll,
+    )
+    failed = _save_config_or_redirect(merged, config_path, error_target="/system/telegram")
+    if failed:
+        return failed
+    load_env_file(request.app.state.env_path)
+    save_telegram_token_from_form(bot_token=token_clean or None, env_path=request.app.state.env_path)
+    load_env_file(request.app.state.env_path)
+    svc = getattr(request.app.state, "telegram_operator", None)
+    if svc is not None:
+        svc.reload()
+    return RedirectResponse("/system/telegram?flash=telegram_saved", status_code=303)
+
+
+@router.post("/system/telegram/test")
+def system_telegram_test(
+    request: Request,
+    csrf_token: str | None = Form(None),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    svc = getattr(request.app.state, "telegram_operator", None)
+    if svc is None or not svc.send_test_report():
+        return RedirectResponse("/system/telegram?error=telegram_test", status_code=303)
+    return RedirectResponse("/system/telegram?flash=telegram_test", status_code=303)
+
 
 @router.get("/system/updates", response_class=HTMLResponse, response_model=None)
 def system_updates(request: Request) -> Any:

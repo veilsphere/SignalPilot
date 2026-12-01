@@ -95,6 +95,10 @@ recovery:
 notifications:
   enabled: false
   telegram: false
+  telegram_reporting: false
+  telegram_digest_hour: 8
+  telegram_poll_seconds: 2
+  telegram_chat_ids: []
 
 paper:
   starting_balance_usdt: 10000

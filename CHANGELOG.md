@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Telegram reporting and operator page (2026-12-01)
+
+- `/system/telegram` dashboard: masked token, admin chat id, digest settings, getMe probe; GUI-owned single `getUpdates` poller and daily digest.
+- Strict allowlist (empty list denies all); confirmed pause/resume/start/stop/emergency; `/report` `/digest` from sqlite; callback keyboards; 12-locale bot strings.
+- `tests/test_telegram_operator.py`, `tests/test_gui_telegram.py`.
+
 ### Performance page UX (2026-12-01)
 
 - Redesign `/system/performance` with a session hero, activity counts, and plain-language explanations. Missing fields stay omitted; no invented balances, PnL, or win rates.

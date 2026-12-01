@@ -105,6 +105,28 @@ def create_app(
     app.state.auth_required = auth_required
     app.state.default_lang = default_lang
     app.state.probe_cache = {}
+    app.state.telegram_operator = None
+
+    @app.on_event("startup")
+    def _telegram_operator_start() -> None:
+        from signalpilot.notify.telegram_operator import TelegramOperatorService
+
+        svc = TelegramOperatorService(
+            root=root_path,
+            config_path=cfg_path,
+            data_dir=resolved_data,
+        )
+        app.state.telegram_operator = svc
+        try:
+            svc.reload()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("telegram operator start failed: %s", exc)
+
+    @app.on_event("shutdown")
+    def _telegram_operator_stop() -> None:
+        svc = getattr(app.state, "telegram_operator", None)
+        if svc is not None:
+            svc.shutdown()
 
     @app.middleware("http")
     async def ensure_lang_cookie(request: Request, call_next: Any) -> Response:

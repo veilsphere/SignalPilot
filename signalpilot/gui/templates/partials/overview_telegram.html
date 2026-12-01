@@ -1,0 +1,67 @@
+<div class="pro-panel card stack-lg">
+  <div class="stack-md">
+    <div class="grid-2 gap-md">
+      <div>
+        <p class="muted text-sm">{{ t("telegram_page_status_connected") if telegram.connected else t("telegram_page_status_disconnected") }}</p>
+        {% if telegram.bot_username %}
+        <p class="text-sm">@{{ telegram.bot_username }}</p>
+        {% endif %}
+        {% if telegram.last_report_at %}
+        <p class="text-sm">{{ t("telegram_page_last_report") }}: {{ telegram.last_report_at }}</p>
+        {% endif %}
+      </div>
+      <div class="stack-sm">
+        <details class="pro-details">
+          <summary>{{ t("telegram_page_botfather_title") }}</summary>
+          <p class="text-sm muted">{{ t("telegram_page_botfather_body") }}</p>
+        </details>
+        <details class="pro-details">
+          <summary>{{ t("telegram_page_chat_id_title") }}</summary>
+          <p class="text-sm muted">{{ t("telegram_page_chat_id_body") }}</p>
+        </details>
+      </div>
+    </div>
+
+    <form method="post" action="/system/telegram/save" class="stack-md">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <label class="stack-xs">
+        <span>{{ t("telegram_page_token_label") }}</span>
+        <input type="password" name="bot_token" autocomplete="off" placeholder="{{ t('telegram_page_token_placeholder') }}" class="input" />
+        <span class="text-sm muted">{{ t("telegram_page_token_hint") }}{% if telegram.has_token %} · {{ telegram.token_masked }}{% endif %}</span>
+      </label>
+      <label class="stack-xs">
+        <span>{{ t("telegram_page_chat_id_label") }}</span>
+        <input type="text" name="chat_id" value="{{ telegram.admin_chat_id }}" inputmode="numeric" pattern="[0-9]+" required class="input" />
+        <span class="text-sm muted">{{ t("telegram_page_chat_id_hint") }}</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="enabled" {% if telegram.enabled %}checked{% endif %} />
+        <span>{{ t("telegram_page_enable") }}</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="telegram_on" {% if telegram.telegram_on %}checked{% endif %} />
+        <span>{{ t("telegram_page_telegram_on") }}</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" name="reporting_on" {% if telegram.reporting_on %}checked{% endif %} />
+        <span>{{ t("telegram_page_reporting_on") }}</span>
+      </label>
+      <div class="grid-2 gap-md">
+        <label class="stack-xs">
+          <span>{{ t("telegram_page_digest_hour") }}</span>
+          <input type="number" name="digest_hour" min="0" max="23" value="{{ telegram.digest_hour }}" class="input" />
+        </label>
+        <label class="stack-xs">
+          <span>{{ t("telegram_page_poll_seconds") }}</span>
+          <input type="number" name="poll_seconds" min="0.5" max="60" step="0.5" value="{{ telegram.poll_seconds }}" class="input" />
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ t("btn_save") }}</button>
+    </form>
+
+    <form method="post" action="/system/telegram/test" class="stack-sm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+      <button type="submit" class="btn btn-secondary">{{ t("telegram_page_btn_test") }}</button>
+    </form>
+  </div>
+</div>

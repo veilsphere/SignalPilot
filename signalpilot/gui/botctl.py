@@ -57,6 +57,9 @@ class BotController:
         if mode == Mode.live:
             cmd.append("--i-understand-the-risks")
 
+        env = os.environ.copy()
+        env["SIGNALPILOT_TELEGRAM_POLL_OWNER"] = "gui"
+
         log_fh = self.log_path.open("a", encoding="utf-8")
         try:
             proc = subprocess.Popen(
@@ -65,6 +68,7 @@ class BotController:
                 stdout=log_fh,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                env=env,
             )
         finally:
             log_fh.close()

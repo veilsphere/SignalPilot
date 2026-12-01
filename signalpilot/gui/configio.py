@@ -8,6 +8,9 @@ import yaml
 
 from signalpilot.config import AppConfig, load_config
 from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
+
+ENV_TELEGRAM_BOT_TOKEN = "SIGNALPILOT_TELEGRAM_BOT_TOKEN"
+
 from signalpilot.secrets import (
     ENV_EXCHANGE_API_KEY,
     ENV_EXCHANGE_API_SECRET,
@@ -55,6 +58,7 @@ def secret_masks(env_path: Path | None = None) -> dict[str, str]:
         ENV_EXCHANGE_API_SECRET,
         ENV_EXCHANGE_PASSPHRASE,
         ENV_EXCHANGE_UID,
+        ENV_TELEGRAM_BOT_TOKEN,
     )
     return {k: mask_secret(values.get(k)) for k in keys}
 
@@ -80,6 +84,38 @@ def save_secrets_from_form(
         env_path,
         skip_empty=True,
     )
+
+
+def save_telegram_token_from_form(
+    *,
+    bot_token: str | None,
+    env_path: Path | None = None,
+) -> Path:
+    return upsert_env_keys({ENV_TELEGRAM_BOT_TOKEN: bot_token}, env_path, skip_empty=True)
+
+
+def merge_telegram_notifications(
+    cfg: AppConfig,
+    *,
+    enabled: bool,
+    telegram: bool,
+    telegram_reporting: bool,
+    telegram_chat_id: int | None,
+    telegram_digest_hour: int,
+    telegram_poll_seconds: float,
+) -> AppConfig:
+    data = cfg.model_dump(mode="json")
+    chat_ids = [int(telegram_chat_id)] if telegram_chat_id is not None else []
+    data["notifications"] = {
+        **data.get("notifications", {}),
+        "enabled": enabled,
+        "telegram": telegram,
+        "telegram_reporting": telegram_reporting,
+        "telegram_chat_ids": chat_ids,
+        "telegram_digest_hour": int(telegram_digest_hour),
+        "telegram_poll_seconds": float(telegram_poll_seconds),
+    }
+    return AppConfig.model_validate(data)
 
 
 def trading_keys_ready(env_path: Path | None, cfg: AppConfig) -> bool:
