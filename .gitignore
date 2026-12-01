@@ -8,6 +8,9 @@ configs/*.local.yaml
 *.key
 *secret*
 *credentials*
+# Keep the env/keyring loader and at-rest docs trackable (names contain "secret").
+!signalpilot/secrets.py
+!docs/SECRETS_AT_REST.md
 
 # Runtime data
 *.db

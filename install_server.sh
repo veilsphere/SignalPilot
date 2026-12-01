@@ -5,6 +5,7 @@ set -euo pipefail
 
 APP_DIR="${SIGNALPILOT_APP_DIR:-/opt/signalpilot}"
 APP_USER="${SIGNALPILOT_USER:-signalpilot}"
+# Public repo: https://github.com/veilsphere/SignalPilot
 REPO_URL="${SIGNALPILOT_REPO:-}"
 
 if [[ "$(id -u)" -ne 0 ]]; then

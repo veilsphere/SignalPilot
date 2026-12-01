@@ -9,6 +9,10 @@ only when you enable `testnet` or `live` (default is **paper**).
 
 > Not financial advice. You can lose money. See [DISCLAIMER.md](DISCLAIMER.md).
 
+Source: [github.com/veilsphere/SignalPilot](https://github.com/veilsphere/SignalPilot)
+([MIT](LICENSE) license). This is not a production-ready or unattended live
+trading system. The default mode is **paper**.
+
 ## Quick start (no coding)
 
 Local web dashboard — default **paper** mode (no real orders until you change mode).
@@ -18,6 +22,13 @@ UI language defaults to **English**; the header switcher also supports
 fa, ar, tr, ru, de, es, fr, zh, pt, ja, ko (same set as mytraderbot.online).
 Persian/Arabic use RTL layout. Choice is remembered in a cookie; first visit
 follows `Accept-Language`, then falls back to English.
+
+### Get the code
+
+```bash
+git clone https://github.com/veilsphere/SignalPilot.git
+cd SignalPilot
+```
 
 ### Linux / macOS desktop
 
@@ -51,8 +62,19 @@ ssh -L 8765:127.0.0.1:8765 USER@SERVER
 # then http://127.0.0.1:8765/
 ```
 
-If the GUI binds `0.0.0.0`, set a dashboard password on first login; prefer an
-SSH tunnel.
+### Dashboard login
+
+The dashboard always requires a login, including on `127.0.0.1`. There is **no
+default password**.
+
+- Username is `admin`.
+- On first visit, set the admin password (at least 8 characters, confirmed).
+- To change or reset it later, run `signalpilot set-gui-password` on the
+  machine (you will be prompted; do not pass the password on the command line).
+- The GUI binds **127.0.0.1** by default. Do **not** expose it on `0.0.0.0`
+  (or otherwise on the public internet) without HTTPS and a hardened reverse
+  proxy, plus firewall rules. Prefer an SSH tunnel. A login page alone does
+  **not** make a public bind safe.
 
 CLI equivalent: `signalpilot gui` · optional one-file binary:
 `packaging/signalpilot-gui.spec` (build on the same OS you will run).
@@ -72,6 +94,13 @@ alongside the product; still welcome corrections via PR.
 داشبورد وب محلی — پیش‌فرض **کاغذی (paper)**، بدون سفارش واقعی تا خودتان حالت را عوض کنید.
 زبان پیش‌فرض **انگلیسی** است؛ از منوی زبان می‌توانید فارسی و زبان‌های دیگر را انتخاب کنید
 (راست‌به‌چپ برای فارسی و عربی).
+
+### دریافت کد
+
+```bash
+git clone https://github.com/veilsphere/SignalPilot.git
+cd SignalPilot
+```
 
 ### دسکتاپ لینوکس / مک
 
@@ -105,7 +134,17 @@ ssh -L 8765:127.0.0.1:8765 USER@SERVER
 # سپس http://127.0.0.1:8765/
 ```
 
-اگر GUI روی `0.0.0.0` باشد، در اولین ورود باید رمز داشبورد بگذارید؛ ترجیحاً فقط تونل SSH.
+### ورود به داشبورد
+
+داشبورد همیشه صفحهٔ ورود دارد، حتی روی `127.0.0.1`. **رمز پیش‌فرض وجود ندارد.**
+
+- نام کاربری `admin` است.
+- در اولین بازدید، رمز ادمین را بسازید (حداقل ۸ نویسه، با تکرار برای تأیید).
+- برای تغییر یا بازنشانی رمز، روی همان سیستم `signalpilot set-gui-password` را
+  اجرا کنید (رمز را در خط فرمان ننویسید؛ برنامه آن را می‌پرسد).
+- پیش‌فرض اتصال GUI روی **127.0.0.1** است. داشبورد را بدون HTTPS و یک پروکسی معکوس امن
+  (و فایروال) روی `0.0.0.0` یا اینترنت عمومی باز نکنید. تونل SSH
+  را ترجیح بدهید. صفحهٔ ورود به‌تنهایی برای bind عمومی کافی نیست.
 
 دستور معادل: `signalpilot gui` · ساخت باینری تک‌فایل: `packaging/signalpilot-gui.spec` (فقط روی همان سیستم‌عامل بسازید).
 

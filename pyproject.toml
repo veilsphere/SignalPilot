@@ -57,8 +57,9 @@ gui = [
 signalpilot = "signalpilot.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/example/SignalPilot"
-Documentation = "https://github.com/example/SignalPilot#readme"
+Homepage = "https://github.com/veilsphere/SignalPilot"
+Documentation = "https://github.com/veilsphere/SignalPilot#readme"
+Issues = "https://github.com/veilsphere/SignalPilot/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["signalpilot"]
