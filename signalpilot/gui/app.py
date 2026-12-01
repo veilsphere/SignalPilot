@@ -8,10 +8,11 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
-from starlette.responses import Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from signalpilot.envfile import load_env_file
 from signalpilot.gui.auth import ensure_session_secret, load_login_failures, require_auth_for_bind
@@ -25,7 +26,7 @@ from signalpilot.gui.i18n import (
     resolve_lang,
 )
 from signalpilot.analytics.api import router as analytics_router
-from signalpilot.gui.routes import router
+from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS, router, safe_get_for_post_form
 from signalpilot.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -70,6 +71,31 @@ def create_app(
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
     app.include_router(analytics_router)
+
+    def _redirect_post_only_405(request: Request) -> RedirectResponse | None:
+        path = request.url.path.rstrip("/") or "/"
+        if path not in POST_ONLY_FORM_TARGETS:
+            return None
+        return RedirectResponse(
+            safe_get_for_post_form(path, error=request.query_params.get("error")),
+            status_code=303,
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _starlette_http_error(request: Request, exc: StarletteHTTPException) -> Response:
+        if exc.status_code == 405:
+            redirected = _redirect_post_only_405(request)
+            if redirected is not None:
+                return redirected
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+
+    @app.exception_handler(HTTPException)
+    async def _fastapi_http_error(request: Request, exc: HTTPException) -> Response:
+        if exc.status_code == 405:
+            redirected = _redirect_post_only_405(request)
+            if redirected is not None:
+                return redirected
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
     app.state.host = host
     app.state.root = root_path

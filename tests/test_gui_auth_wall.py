@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.gui.app import create_app
+from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS
 from starlette.requests import Request
 
 from signalpilot.gui.auth import (
@@ -145,6 +146,86 @@ def test_header_ticker_partial_does_not_invalidate_logout_csrf(gui_root: Path) -
         assert out.headers["location"] == "/login"
         denied = client.get("/", follow_redirects=False)
         assert denied.status_code == 303
+
+
+def _assert_not_json_405(response, path: str) -> None:
+    assert response.status_code != 405, path
+    body = response.text or ""
+    assert "Method Not Allowed" not in body
+    assert "application/json" not in response.headers.get("content-type", "")
+    assert response.status_code == 303, path
+
+
+def test_get_post_only_forms_redirect_instead_of_405_json(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        assert "/simple/start" in POST_ONLY_FORM_TARGETS
+        for action, target in POST_ONLY_FORM_TARGETS.items():
+            for path in (action, f"{action}?error=csrf"):
+                r = client.get(path, follow_redirects=False)
+                _assert_not_json_405(r, path)
+                location = r.headers["location"]
+                assert location.startswith(target), (path, location)
+                if path.endswith("error=csrf"):
+                    assert "error=csrf" in location
+        # The simple-start case Ali hit on the server.
+        r = client.get("/simple/start?error=csrf", follow_redirects=False)
+        _assert_not_json_405(r, "/simple/start?error=csrf")
+        assert r.headers["location"] == "/?error=csrf"
+        # Session is unchanged by these GETs.
+        home = client.get("/", follow_redirects=False)
+        assert home.status_code == 200
+
+
+def test_simple_start_csrf_failure_redirects_to_dashboard(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        r = client.post(
+            "/simple/start",
+            data={"csrf_token": "bogus", "preset_id": "paper_balanced"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == "/?error=csrf"
+        assert r.headers["location"] != "/simple/start?error=csrf"
+
+
+def test_ticker_partial_does_not_invalidate_simple_start_csrf(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        home = client.get("/")
+        token = csrf_from_html(home.text)
+        assert client.get("/partials/tickers").status_code == 200
+        # Empty preset fails after CSRF, proving the reused token was accepted.
+        r = client.post(
+            "/simple/start",
+            data={"csrf_token": token, "preset_id": ""},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == "/?error=preset"
+
+
+def test_valid_csrf_post_on_plain_http_public_host(gui_root: Path) -> None:
+    app = create_app(host="0.0.0.0", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app, base_url="http://203.0.113.9:8765") as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        home = client.get("/")
+        assert home.status_code == 200
+        for header in home.headers.get_list("set-cookie"):
+            if header.lower().startswith("session="):
+                assert "secure" not in header.lower()
+        token = csrf_from_html(home.text)
+        assert client.get("/partials/tickers").status_code == 200
+        out = client.post("/logout", data={"csrf_token": token}, follow_redirects=False)
+        assert out.status_code == 303
+        assert out.headers["location"] == "/login"
+        denied = client.get("/", follow_redirects=False)
+        assert denied.status_code == 303
+        assert "/login" in denied.headers["location"]
 
 
 def test_logout_control_lives_in_header_not_sidebar(gui_root: Path) -> None:
