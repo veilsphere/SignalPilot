@@ -11,6 +11,8 @@ Environment=SIGNALPILOT_DATA_DIR=/opt/signalpilot/data
 Environment=SIGNALPILOT_ENV_FILE=/opt/signalpilot/.env
 Environment=SIGNALPILOT_GUI_HOST=127.0.0.1
 Environment=SIGNALPILOT_GUI_PORT=8765
+Environment=SIGNALPILOT_TELEGRAM_POLL_OWNER=worker
+Environment=SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service
 ExecStart=/opt/signalpilot/.venv/bin/signalpilot gui --host 127.0.0.1 --port 8765 --no-open-browser
 Restart=on-failure
 RestartSec=5

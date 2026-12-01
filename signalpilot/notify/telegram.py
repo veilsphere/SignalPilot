@@ -16,16 +16,22 @@ CONFIRM_TTL_SEC = 30.0
 RATE_LIMIT_PER_MIN = 24
 CALLBACK_CONFIRM_PREFIX = "sp:confirm:"
 CALLBACK_CANCEL = "sp:cancel"
+CALLBACK_PANEL_PREFIX = "sp:panel:"
+CALLBACK_LANG_PREFIX = "sp:lang:"
+CMD_WORKER_START = "/worker_start"
 
-SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", "/start", "/stop"})
+SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop"})
 PUBLIC_COMMANDS = frozenset(
     {
+        "/start",
+        "/menu",
+        "/home",
         "/status",
         "/positions",
         "/health",
         "/pause",
         "/resume",
-        "/start",
+        CMD_WORKER_START,
         "/stop",
         "/emergency",
         "/confirm",
@@ -39,10 +45,28 @@ PUBLIC_COMMANDS = frozenset(
 _PENDING_COMMAND_MAP = {
     "/pause": "_do_pause",
     "/resume": "_do_resume",
-    "/start": "_do_start",
+    CMD_WORKER_START: "_do_start",
     "/stop": "_do_stop",
     "/emergency": "_do_emergency",
 }
+
+_PANEL_ACTIONS = frozenset(
+    {
+        "status",
+        "report",
+        "digest",
+        "positions",
+        "health",
+        "help",
+        "pause",
+        "resume",
+        "stop",
+        "emergency",
+        "worker_start",
+        "language",
+        "home",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -205,6 +229,22 @@ class TelegramNotifier:
         if data == CALLBACK_CANCEL:
             self._pending_confirm.pop(chat_id, None)
             return CommandResponse(self._tr(chat_id, "telegram_confirm_cancelled"))
+        if data.startswith(CALLBACK_LANG_PREFIX):
+            code = data[len(CALLBACK_LANG_PREFIX) :].lower().split("-", 1)[0]
+            from signalpilot.gui.i18n import SUPPORTED_LOCALES
+
+            if code not in SUPPORTED_LOCALES:
+                return CommandResponse(self._tr(chat_id, "telegram_language_usage"))
+            self._chat_lang[chat_id] = code
+            if self._lang_persist:
+                self._lang_persist(chat_id, code)
+            text = self._tr(chat_id, "telegram_language_set").format(lang=code)
+            return CommandResponse(text, reply_markup=self._admin_panel_keyboard(chat_id))
+        if data.startswith(CALLBACK_PANEL_PREFIX):
+            action = data[len(CALLBACK_PANEL_PREFIX) :]
+            if action not in _PANEL_ACTIONS:
+                return CommandResponse("")
+            return self._panel_action(action, chat_id)
         if not data.startswith(CALLBACK_CONFIRM_PREFIX):
             return CommandResponse("")
         token = data[len(CALLBACK_CONFIRM_PREFIX) :]
@@ -224,12 +264,16 @@ class TelegramNotifier:
         cmd = parts[0].lower() if parts else ""
         if cmd not in PUBLIC_COMMANDS:
             return CommandResponse(self._tr(chat_id, "telegram_unknown_cmd"))
+        if cmd in ("/start", "/menu", "/home"):
+            return self._welcome_panel(chat_id)
+        if cmd == CMD_WORKER_START and self._mode_is_live():
+            return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
         if cmd in SENSITIVE_COMMANDS:
             tok = self.issue_confirm_token(chat_id, cmd)
             key = {
                 "/pause": "telegram_confirm_pause",
                 "/resume": "telegram_confirm_resume",
-                "/start": "telegram_confirm_start",
+                CMD_WORKER_START: "telegram_confirm_start",
                 "/stop": "telegram_confirm_stop",
                 "/emergency": "telegram_emergency_confirm",
             }[cmd]
@@ -239,7 +283,7 @@ class TelegramNotifier:
             return CommandResponse(msg, reply_markup=self._confirm_keyboard(tok))
         if cmd == "/confirm":
             if len(parts) < 2:
-                return CommandResponse(self._tr(chat_id, "telegram_confirm_invalid"))
+                return CommandResponse(self._tr(chat_id, "telegram_confirm_usage"))
             pending_cmd = self.consume_confirm(chat_id, parts[1])
             if not pending_cmd:
                 return CommandResponse(self._tr(chat_id, "telegram_confirm_invalid"))
@@ -248,7 +292,10 @@ class TelegramNotifier:
             return CommandResponse(self._tr(chat_id, "telegram_help_text"))
         if cmd == "/language":
             if len(parts) < 2:
-                return CommandResponse(self._tr(chat_id, "telegram_language_usage"))
+                return CommandResponse(
+                    self._tr(chat_id, "telegram_language_usage"),
+                    reply_markup=self._language_picker_keyboard(),
+                )
             code = parts[1].lower().split("-", 1)[0]
             from signalpilot.gui.i18n import SUPPORTED_LOCALES
 
@@ -289,6 +336,99 @@ class TelegramNotifier:
                 )
             )
         return CommandResponse("ok")
+
+    def _mode_is_live(self) -> bool:
+        mode = str(self._ctx().get("mode", "paper")).lower()
+        return mode == "live"
+
+    def _welcome_panel(self, chat_id: int) -> CommandResponse:
+        ctx = self._ctx()
+        extra = self._status_extra() if self._status_extra else {}
+        short = self._tr(chat_id, "telegram_welcome_short").format(
+            mode=ctx.get("mode", "paper"),
+            worker="on" if ctx.get("bot_running") else "off",
+            reporting="on" if extra.get("reporting_enabled") else "off",
+        )
+        markup = self._admin_panel_keyboard(chat_id)
+        menu_row = [
+            {"text": self._tr(chat_id, "telegram_reply_menu"), "callback_data": "sp:panel:home"},
+        ]
+        markup["inline_keyboard"].append(menu_row)
+        return CommandResponse(short, reply_markup=markup)
+
+    def _admin_panel_keyboard(self, chat_id: int) -> dict[str, Any]:
+        tr = lambda k: self._tr(chat_id, k)
+        return {
+            "inline_keyboard": [
+                [
+                    {"text": tr("telegram_panel_status"), "callback_data": "sp:panel:status"},
+                    {"text": tr("telegram_panel_report"), "callback_data": "sp:panel:report"},
+                ],
+                [
+                    {"text": tr("telegram_panel_positions"), "callback_data": "sp:panel:positions"},
+                    {"text": tr("telegram_panel_health"), "callback_data": "sp:panel:health"},
+                ],
+                [
+                    {"text": tr("telegram_panel_language"), "callback_data": "sp:panel:language"},
+                    {"text": tr("telegram_panel_help"), "callback_data": "sp:panel:help"},
+                ],
+                [
+                    {"text": tr("telegram_panel_pause"), "callback_data": "sp:panel:pause"},
+                    {"text": tr("telegram_panel_resume"), "callback_data": "sp:panel:resume"},
+                ],
+                [
+                    {"text": tr("telegram_panel_worker_start"), "callback_data": "sp:panel:worker_start"},
+                    {"text": tr("telegram_panel_stop"), "callback_data": "sp:panel:stop"},
+                ],
+                [
+                    {"text": tr("telegram_panel_emergency"), "callback_data": "sp:panel:emergency"},
+                    {"text": tr("telegram_panel_home"), "callback_data": "sp:panel:home"},
+                ],
+            ]
+        }
+
+    def _language_picker_keyboard(self) -> dict[str, Any]:
+        from signalpilot.gui.i18n import LANG_NATIVE, SUPPORTED_LOCALES
+
+        rows: list[list[dict[str, str]]] = []
+        row: list[dict[str, str]] = []
+        for code in SUPPORTED_LOCALES:
+            label = LANG_NATIVE.get(code, code)
+            row.append({"text": label, "callback_data": f"{CALLBACK_LANG_PREFIX}{code}"})
+            if len(row) == 3:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        return {"inline_keyboard": rows}
+
+    def _panel_action(self, action: str, chat_id: int) -> CommandResponse:
+        if action == "language":
+            return CommandResponse(
+                self._tr(chat_id, "telegram_language_usage"),
+                reply_markup=self._language_picker_keyboard(),
+            )
+        if action == "home":
+            return self._welcome_panel(chat_id)
+        if action == "worker_start" and self._mode_is_live():
+            return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
+        cmd_map = {
+            "status": "/status",
+            "report": "/report",
+            "digest": "/digest",
+            "positions": "/positions",
+            "health": "/health",
+            "help": "/help",
+            "pause": "/pause",
+            "resume": "/resume",
+            "stop": "/stop",
+            "emergency": "/emergency",
+            "worker_start": CMD_WORKER_START,
+        }
+        mapped = cmd_map.get(action)
+        if not mapped:
+            return CommandResponse("")
+        return self.handle_command(mapped, chat_id=chat_id)
 
     def _execute_confirmed(self, cmd: str, chat_id: int) -> CommandResponse:
         method = _PENDING_COMMAND_MAP.get(cmd)

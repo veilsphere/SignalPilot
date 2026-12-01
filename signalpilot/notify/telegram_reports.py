@@ -44,6 +44,25 @@ def _fetch_transitions_since(conn: sqlite3.Connection, since_iso: str) -> list[d
     return [dict(row) for row in cur.fetchall()]
 
 
+def _collapse_consecutive_lines(lines: list[str]) -> list[str]:
+    if not lines:
+        return []
+    out: list[str] = []
+    prev: str | None = None
+    count = 0
+    for line in lines:
+        if line == prev:
+            count += 1
+            continue
+        if prev is not None:
+            out.append(f"{prev} × {count}" if count > 1 else prev)
+        prev = line
+        count = 1
+    if prev is not None:
+        out.append(f"{prev} × {count}" if count > 1 else prev)
+    return out
+
+
 def _classify_signal_row(row: dict[str, Any]) -> str:
     status = str(row.get("last_status") or "").lower()
     skip = (row.get("skip_reason") or "").strip()
@@ -173,6 +192,8 @@ def build_report_bundle(
         t("telegram_report_stops", lang).format(n=len(stops)),
         *(stops or [none]),
     ]
+    regime_lines = _collapse_consecutive_lines(regime_lines)
+    emerg_lines = _collapse_consecutive_lines(emerg_lines)
     if regime_lines:
         report_sections.extend(["", t("telegram_report_heading_regime", lang), *regime_lines])
     if emerg_lines:

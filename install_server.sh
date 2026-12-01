@@ -61,11 +61,30 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 chmod 600 "$APP_DIR/.env" || true
 
 install -m 644 "$APP_DIR/packaging/signalpilot.service" /etc/systemd/system/signalpilot.service
+install -m 644 "$APP_DIR/packaging/signalpilot-telegram.service" /etc/systemd/system/signalpilot-telegram.service
+install -m 644 "$APP_DIR/packaging/signalpilot-trader.service" /etc/systemd/system/signalpilot-trader.service
+install -m 755 "$APP_DIR/packaging/signalpilot-trader-ctl.sh" /usr/local/bin/signalpilot-trader-ctl
+
+SUDOERS="/etc/sudoers.d/signalpilot-trader"
+cat >"$SUDOERS" <<EOF
+# SignalPilot: allow $APP_USER to control only signalpilot-trader.service via the wrapper.
+$APP_USER ALL=(root) NOPASSWD: /usr/local/bin/signalpilot-trader-ctl *
+EOF
+chmod 440 "$SUDOERS"
+
 systemctl daemon-reload
 systemctl enable --now signalpilot.service
+systemctl enable --now signalpilot-telegram.service
+# Trader unit is installed but must NOT start live trading on boot.
+systemctl disable signalpilot-trader.service || true
+systemctl stop signalpilot-trader.service 2>/dev/null || true
 
 echo
 echo "SignalPilot GUI listening on 127.0.0.1:8765"
+echo "Telegram worker: signalpilot-telegram.service (enabled)"
+echo "Trading worker: signalpilot-trader.service (installed, disabled — start manually only)"
+echo "WARNING: configs/local.yaml on the server may already be mode: live."
+echo "         Do NOT enable signalpilot-trader on boot; arm LIVE only via dashboard/CLI gate."
 echo "From your laptop:  ssh -L 8765:127.0.0.1:8765 USER@SERVER"
 echo "Then open:         http://127.0.0.1:8765/"
 echo "Default mode is paper. No withdrawal keys. See DISCLAIMER.md."

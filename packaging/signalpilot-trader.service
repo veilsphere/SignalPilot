@@ -1,0 +1,19 @@
+[Unit]
+Description=SignalPilot trading worker (not enabled on boot by default)
+After=network.target signalpilot.service
+
+[Service]
+Type=simple
+User=signalpilot
+Group=signalpilot
+WorkingDirectory=/opt/signalpilot
+Environment=SIGNALPILOT_DATA_DIR=/opt/signalpilot/data
+Environment=SIGNALPILOT_ENV_FILE=/opt/signalpilot/.env
+ExecStart=/opt/signalpilot/.venv/bin/signalpilot trader-service --config configs/local.yaml
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

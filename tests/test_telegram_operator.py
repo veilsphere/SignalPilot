@@ -13,8 +13,13 @@ from signalpilot.config import load_config
 from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.gui.i18n import t
-from signalpilot.notify.telegram import TelegramNotifier
-from signalpilot.notify.telegram_poll import TelegramPollService, telegram_poll_owned_by_gui
+from signalpilot.notify.telegram import CMD_WORKER_START, TelegramNotifier
+from signalpilot.notify.telegram_poll import (
+    TelegramPollService,
+    telegram_poll_blocks_cli,
+    telegram_poll_owned_by_gui,
+    telegram_poll_owned_by_worker,
+)
 from signalpilot.notify.telegram_reports import build_report_bundle
 from signalpilot.notify.telegram_lang import load_chat_languages, save_chat_language
 from signalpilot.storage import db as storage
@@ -168,17 +173,70 @@ def test_callback_confirm_executes(tmp_path: Path) -> None:
 def test_poll_owner_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SIGNALPILOT_TELEGRAM_POLL_OWNER", raising=False)
     assert not telegram_poll_owned_by_gui()
+    assert not telegram_poll_owned_by_worker()
+    assert not telegram_poll_blocks_cli()
     monkeypatch.setenv("SIGNALPILOT_TELEGRAM_POLL_OWNER", "gui")
     assert telegram_poll_owned_by_gui()
+    assert telegram_poll_blocks_cli()
+    monkeypatch.setenv("SIGNALPILOT_TELEGRAM_POLL_OWNER", "worker")
+    assert telegram_poll_owned_by_worker()
+    assert telegram_poll_blocks_cli()
+
+
+def test_start_shows_panel_not_worker_confirm() -> None:
+    bot = TelegramNotifier(
+        token=None,
+        allowed_chat_ids=[1],
+        context_provider=lambda: {"mode": "paper", "bot_running": False},
+        status_extra=lambda: {"reporting_enabled": True},
+    )
+    out = bot.handle_command("/start", chat_id=1)
+    assert out.reply_markup
+    assert "inline_keyboard" in out.reply_markup
+    assert 1 not in bot._pending_confirm
+
+
+def test_live_worker_start_refused_without_confirm() -> None:
+    bot = TelegramNotifier(
+        token=None,
+        allowed_chat_ids=[1],
+        context_provider=lambda: {"mode": "live", "bot_running": False},
+    )
+    out = bot.handle_command(CMD_WORKER_START, chat_id=1)
+    assert t("telegram_live_start_refused", "en") in out.text
+    assert 1 not in bot._pending_confirm
+    panel = bot.handle_callback("sp:panel:worker_start", chat_id=1)
+    assert t("telegram_live_start_refused", "en") in panel.text
+
+
+def test_confirm_usage_without_token() -> None:
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[1])
+    out = bot.handle_command("/confirm", chat_id=1)
+    assert t("telegram_confirm_usage", "en") in out.text
+
+
+def test_language_picker_from_panel() -> None:
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[2])
+    out = bot.handle_callback("sp:panel:language", chat_id=2)
+    assert out.reply_markup
+    buttons = [
+        btn
+        for row in out.reply_markup.get("inline_keyboard", [])
+        for btn in row
+    ]
+    assert any(b.get("callback_data") == "sp:lang:fa" for b in buttons)
 
 
 def test_live_start_refused() -> None:
     ctl = MagicMock()
     ctl.start_worker.return_value = (False, "live_refused")
-    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=ctl)
-    bot.handle_command("/start", chat_id=1)
-    tok = bot._pending_confirm[1]["token"]
-    out = bot.handle_command(f"/confirm {tok}", chat_id=1)
+    bot = TelegramNotifier(
+        token=None,
+        allowed_chat_ids=[1],
+        execution_control=ctl,
+        context_provider=lambda: {"mode": "live"},
+    )
+    out = bot.handle_command(CMD_WORKER_START, chat_id=1)
     assert t("telegram_live_start_refused", "en") in out.text
 
 def test_digest_language_and_empty_day(tmp_path: Path) -> None:

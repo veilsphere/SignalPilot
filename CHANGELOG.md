@@ -2,6 +2,13 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Telegram admin panel, workers, and reports (2026-12-01)
+
+- `/start` `/menu` `/home` open a welcome admin panel (not start-worker); worker start is `/worker_start` with confirm; LIVE refuses immediately from Telegram.
+- `/confirm` without a token shows usage text; panel callbacks (`sp:panel:*`, `sp:lang:*`); regime/emergency report lines collapse consecutive duplicates.
+- Dedicated `signalpilot telegram-worker` + `signalpilot-telegram.service` (poll owner); `signalpilot-trader.service` installed disabled with live arm file gate via `trader-service`.
+- Tests extended (`test_telegram_operator`, regime collapse, poll owner, botctl systemd); pytest **552** passed.
+
 ### Bug hunt (2026-12-01)
 
 - Transient entry failures (`process_*`, `awaiting_reconcile`, emergency/regime blocks, `create_order:` / `leverage:` errors) no longer become sticky skips or rejected queue rows, so a later poll can retry and keep the real reason instead of looking like `too_old`. Permanent rejects such as `max_portfolio_risk_pct` stay sticky. A successful retry clears the transient skip. A second `handle_signal_opened` for a trade already in the book is idempotent success (`already_open`), not a false skip.

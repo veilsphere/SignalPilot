@@ -1,4 +1,4 @@
-"""Start/stop the SignalPilot bot as a supervised subprocess for the GUI."""
+"""Start/stop the SignalPilot bot (subprocess or optional systemd trader unit)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from signalpilot.config import Mode
+from signalpilot.gui.live_arm import arm_live_start, disarm_live_start
+from signalpilot.gui.trader_systemd import (
+    unit_is_running,
+    unit_journal_tail,
+    unit_start,
+    unit_stop,
+)
 
 logger = logging.getLogger(__name__)
 
 PID_NAME = "gui_bot.pid"
 LOG_NAME = "bot.log"
+ENV_TRADER_UNIT = "SIGNALPILOT_TRADER_UNIT"
 
 
 @dataclass
@@ -32,8 +40,16 @@ class BotController:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.pid_path = self.data_dir / PID_NAME
         self.log_path = self.data_dir / LOG_NAME
+        self._unit = (os.environ.get(ENV_TRADER_UNIT) or "").strip() or None
 
     def status(self) -> BotStatus:
+        if self._unit:
+            probe = unit_is_running(self._unit)
+            return BotStatus(
+                running=probe.running,
+                pid=None,
+                log_path=self.log_path,
+            )
         pid = self._read_pid()
         if pid is None:
             return BotStatus(running=False, log_path=self.log_path)
@@ -53,12 +69,23 @@ class BotController:
         if current.running:
             return current
 
+        if self._unit:
+            if mode == Mode.live:
+                arm_live_start(self.data_dir)
+            else:
+                disarm_live_start(self.data_dir)
+            unit_start(self._unit)
+            time.sleep(0.3)
+            return self.status()
+
         cmd = [sys.executable, "-m", "signalpilot", "start", "--config", str(config_path)]
         if mode == Mode.live:
+            arm_live_start(self.data_dir)
             cmd.append("--i-understand-the-risks")
+        else:
+            disarm_live_start(self.data_dir)
 
         env = os.environ.copy()
-        env["SIGNALPILOT_TELEGRAM_POLL_OWNER"] = "gui"
 
         log_fh = self.log_path.open("a", encoding="utf-8")
         try:
@@ -75,11 +102,16 @@ class BotController:
 
         self.pid_path.write_text(str(proc.pid) + "\n", encoding="utf-8")
         logger.info("gui started bot pid=%s", proc.pid)
-        # Brief settle so callers can report accurate status.
         time.sleep(0.2)
         return self.status()
 
     def stop(self, *, timeout: float = 8.0) -> BotStatus:
+        disarm_live_start(self.data_dir)
+        if self._unit:
+            unit_stop(self._unit)
+            time.sleep(0.2)
+            return self.status()
+
         pid = self._read_pid()
         if pid is None:
             return self.status()
@@ -107,6 +139,10 @@ class BotController:
         return self.status()
 
     def read_log_tail(self, *, max_lines: int = 200) -> str:
+        if self._unit:
+            tail = unit_journal_tail(self._unit, max_lines=max_lines)
+            if tail:
+                return tail
         if not self.log_path.is_file():
             return ""
         try:

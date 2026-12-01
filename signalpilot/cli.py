@@ -279,12 +279,12 @@ def start(
             )
             from signalpilot.notify.telegram_poll import (
                 TelegramPollService,
-                telegram_poll_owned_by_gui,
+                telegram_poll_blocks_cli,
                 telegram_token_from_env,
             )
 
             tg_token = telegram_token_from_env()
-            if tg_token and not telegram_poll_owned_by_gui():
+            if tg_token and not telegram_poll_blocks_cli():
                 ctl = execution_control_for(manager)
                 _db_path = cfg.db_path
 
@@ -309,8 +309,8 @@ def start(
                     tg_stop, interval_seconds=cfg.notifications.telegram_poll_seconds
                 )
                 typer.echo("Telegram control poll enabled (background)")
-            elif tg_token and telegram_poll_owned_by_gui():
-                typer.echo("Telegram poll owned by GUI (skipping worker poll)")
+            elif tg_token and telegram_poll_blocks_cli():
+                typer.echo("Telegram poll owned elsewhere (skipping worker poll)")
             else:
                 typer.echo(
                     "notifications.telegram set but no bot token "
@@ -444,6 +444,56 @@ def set_gui_password_cmd(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=2) from exc
     typer.echo(f"Dashboard password saved to {auth_store_path(resolved_data)} (mode 600).")
+
+
+@app.command("telegram-worker")
+def telegram_worker_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config path."),
+    root: Path | None = typer.Option(None, "--root", help="Project root (default: cwd)."),
+    data_dir: Path | None = typer.Option(None, "--data-dir", help="Override data directory."),
+    env_file: Path | None = typer.Option(
+        None,
+        "--env-file",
+        help="Env file path (default: SIGNALPILOT_ENV_FILE or ./.env).",
+    ),
+) -> None:
+    """Dedicated getUpdates owner (use with signalpilot-telegram.service)."""
+    import os
+
+    from signalpilot.notify.telegram_worker_app import run_telegram_worker
+
+    cfg = _load_cfg(config)
+    root_p = (root or Path.cwd()).resolve()
+    data = (data_dir or cfg.data_dir).resolve()
+    env_raw = os.environ.get("SIGNALPILOT_ENV_FILE")
+    env_p = (env_file or (Path(env_raw) if env_raw else root_p / ".env")).resolve()
+    config_path = (config or Path("configs/local.yaml")).resolve()
+    run_telegram_worker(
+        root=root_p,
+        config_path=config_path,
+        data_dir=data,
+        env_path=env_p,
+    )
+
+
+@app.command("trader-service")
+def trader_service_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config path."),
+    once: bool = typer.Option(
+        False,
+        "--once",
+        help="Run a single poll+execute cycle then exit (paper smoke).",
+    ),
+) -> None:
+    """Systemd trader unit entry — live only when dashboard armed live_start_armed."""
+    from signalpilot.gui.live_arm import is_live_armed
+
+    cfg = _load_cfg(config)
+    armed = is_live_armed(cfg.data_dir)
+    risks = bool(cfg.mode == Mode.live and armed)
+    if cfg.mode == Mode.live and not armed:
+        _refuse_live_without_flag(cfg.mode, False)
+    start(config=config, i_understand_the_risks=risks, once=once)
 
 
 @app.command("gui")

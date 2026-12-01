@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 ENV_TELEGRAM_BOT_TOKEN = "SIGNALPILOT_TELEGRAM_BOT_TOKEN"
 ENV_TELEGRAM_POLL_OWNER = "SIGNALPILOT_TELEGRAM_POLL_OWNER"
+LONG_POLL_TIMEOUT_SEC = 25
 
 
 def telegram_token_from_env() -> str | None:
@@ -22,8 +23,20 @@ def telegram_token_from_env() -> str | None:
     return val.strip() if val else None
 
 
+def telegram_poll_owner() -> str:
+    return (os.environ.get(ENV_TELEGRAM_POLL_OWNER) or "").strip().lower()
+
+
 def telegram_poll_owned_by_gui() -> bool:
-    return (os.environ.get(ENV_TELEGRAM_POLL_OWNER) or "").strip().lower() == "gui"
+    return telegram_poll_owner() == "gui"
+
+
+def telegram_poll_owned_by_worker() -> bool:
+    return telegram_poll_owner() in ("worker", "telegram")
+
+
+def telegram_poll_blocks_cli() -> bool:
+    return telegram_poll_owner() in ("gui", "worker", "telegram")
 
 
 class TelegramPollService:
@@ -35,12 +48,14 @@ class TelegramPollService:
         token: str,
         notifier: TelegramNotifier,
         transport: httpx.BaseTransport | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 30.0,
         interval_seconds: float = 2.0,
+        long_poll: bool = False,
     ) -> None:
         self._notifier = notifier
         self._offset = 0
         self._interval = interval_seconds
+        self._long_poll = long_poll
         self._client = httpx.Client(
             base_url=f"https://api.telegram.org/bot{token}",
             transport=transport,
@@ -52,10 +67,11 @@ class TelegramPollService:
 
     def poll_once(self) -> int:
         """Return number of updates handled."""
+        poll_timeout = LONG_POLL_TIMEOUT_SEC if self._long_poll else 0
         try:
             resp = self._client.get(
                 "/getUpdates",
-                params={"timeout": 0, "offset": self._offset},
+                params={"timeout": poll_timeout, "offset": self._offset},
             )
         except httpx.HTTPError as exc:
             logger.debug("telegram poll failed: %s", exc)
@@ -132,7 +148,11 @@ class TelegramPollService:
         def _loop() -> None:
             while not stop_event.is_set():
                 self.poll_once()
-                stop_event.wait(wait)
+                if self._long_poll:
+                    if stop_event.wait(0.05):
+                        break
+                elif stop_event.wait(wait):
+                    break
 
         thread = threading.Thread(target=_loop, name="telegram-poll", daemon=True)
         thread.start()

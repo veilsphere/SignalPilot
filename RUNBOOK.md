@@ -27,10 +27,29 @@ rsync -a --exclude .venv --exclude data --exclude .git \
 chown -R signalpilot:signalpilot /opt/signalpilot
 chmod 600 /opt/signalpilot/.env
 systemctl restart signalpilot.service   # GUI only; leave paper/live mode unchanged
+systemctl restart signalpilot-telegram.service   # getUpdates owner (when enabled)
 ```
 
 `install_server.sh` already performs this chown/chmod after its rsync. Default
 mode stays paper; do not start live from a deploy.
+
+### Systemd units (server)
+
+| Unit | Role | Boot default |
+|------|------|----------------|
+| `signalpilot.service` | GUI dashboard (`127.0.0.1:8765`); sets `SIGNALPILOT_TRADER_UNIT` and `SIGNALPILOT_TELEGRAM_POLL_OWNER=worker` | enabled |
+| `signalpilot-telegram.service` | Sole Telegram `getUpdates` + digest (`signalpilot telegram-worker`) | enabled by install script |
+| `signalpilot-trader.service` | Trading worker (`signalpilot trader-service`); **not** enabled on boot | installed, **disabled/stopped** |
+
+The GUI does **not** poll Telegram when `SIGNALPILOT_TELEGRAM_POLL_OWNER=worker`. Saving Telegram
+settings in the dashboard sends `SIGHUP` to the telegram worker (pid file under `data/`).
+
+Starting LIVE trading from the dashboard arms `data/live_start_armed` (gitignored tree) for
+`trader-service` only. A raw `systemctl start signalpilot-trader` without that arm file refuses
+live mode (same CLI gate). Use `signalpilot-trader-ctl` via sudoers for start/stop from the GUI user.
+
+**Warning:** `configs/local.yaml` on a server may already be `mode: live`. Never
+`systemctl enable signalpilot-trader` on deploy.
 
 ## Run (paper — default)
 
