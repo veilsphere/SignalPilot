@@ -2,7 +2,9 @@
 <div class="pro-overview-grid">
   <section class="card pro-panel">
     <h2>{{ nav_ico('chart') }} {{ t("equity_chart") }}</h2>
-    <canvas id="pnl-chart" height="140" aria-label="{{ t('equity_chart') }}"></canvas>
+    <div class="sp-chart-wrap pro-equity-chart">
+      <canvas id="pnl-chart" height="140" aria-label="{{ t('equity_chart') }}"></canvas>
+    </div>
     {% if not stats.has_history %}<p class="muted small">{{ t("chart_no_data") }}</p>{% endif %}
   </section>
   <section class="card pro-panel">

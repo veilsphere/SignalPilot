@@ -1382,3 +1382,73 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
 .pro-updates-actions { align-items: flex-end; gap: 14px; }
 .pro-updates-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
 .pro-updates-apply { gap: 8px; max-width: 320px; }
+
+.sp-sidebar-tools {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  padding: 10px 4px 4px;
+  margin-top: 4px;
+}
+.sp-tool-pill,
+.sp-lang-pill select,
+.sp-theme-pill {
+  border: 1px solid var(--line);
+  background: #121a2e;
+  color: var(--fg);
+  border-radius: 14px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sp-lang-pill {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+}
+.sp-lang-pill select {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 8px 32px 8px 12px;
+  background-image: linear-gradient(45deg, transparent 50%, #a1aec5 50%), linear-gradient(135deg, #a1aec5 50%, transparent 50%);
+  background-position: calc(100% - 16px) calc(50% - 3px), calc(100% - 10px) calc(50% - 3px);
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+[dir="rtl"] .sp-lang-pill select {
+  padding: 8px 12px 8px 32px;
+  background-position: 10px calc(50% - 3px), 16px calc(50% - 3px);
+}
+.sp-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.sp-theme-pill:hover,
+.sp-lang-pill select:hover {
+  border-color: color-mix(in srgb, #00e4ac 35%, var(--line));
+  text-decoration: none;
+  filter: brightness(1.08);
+}
+.pro-equity-chart {
+  height: 180px;
+  max-height: 180px;
+  overflow: hidden;
+}
+.pro-equity-chart canvas,
+.chart-card canvas,
+#pnl-chart {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: 180px !important;
+}

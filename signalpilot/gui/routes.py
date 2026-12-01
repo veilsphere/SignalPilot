@@ -59,6 +59,7 @@ from signalpilot.gui.i18n import (
     t,
 )
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.gui.public_tickers import fetch_header_tickers, format_change, format_last
 from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
 from signalpilot import __version__
 from signalpilot.gui.overview_data import (
@@ -86,6 +87,8 @@ from signalpilot.storage import db as storage
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 templates.env.filters["format_feed_timestamp"] = format_feed_timestamp
+templates.env.filters["ticker_last"] = format_last
+templates.env.filters["ticker_chg"] = format_change
 
 router = APIRouter()
 
@@ -1156,6 +1159,18 @@ def _update_response(request: Request, *, do_fetch: bool) -> Any:
         _ctx(request, update=snap),
     )
 
+
+
+@router.get("/partials/tickers", response_class=HTMLResponse, response_model=None)
+def tickers_partial(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return templates.TemplateResponse(
+        request,
+        "partials/header_tickers.html",
+        _ctx(request, header_tickers=fetch_header_tickers()),
+    )
 
 @router.get("/partials/updates", response_class=HTMLResponse, response_model=None)
 def updates_partial(request: Request) -> Any:

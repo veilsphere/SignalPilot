@@ -1,0 +1,17 @@
+{% if header_tickers is defined and header_tickers %}
+  {% for row in header_tickers %}
+  <span class="sp-ticker-pill">
+    <span class="sp-ticker-sym">{{ row.symbol }}</span>
+    <span class="sp-ticker-price{% if not row.ok %} muted{% elif row.change_pct is not none and row.change_pct < 0 %} pnl-neg{% elif row.ok %} pnl-pos{% endif %}">
+      {% if row.ok %}{{ row.last | ticker_last }}{% else %}—{% endif %}
+      {% if row.ok and row.change_pct is not none %}
+      <small class="sp-ticker-chg">{{ row.change_pct | ticker_chg }}</small>
+      {% endif %}
+    </span>
+  </span>
+  {% endfor %}
+{% else %}
+  {% for sym in ('BTC/USDT', 'ETH/USDT', 'BNB/USDT') %}
+  <span class="sp-ticker-pill"><span class="sp-ticker-sym">{{ sym }}</span> <span class="sp-ticker-price muted">—</span></span>
+  {% endfor %}
+{% endif %}
