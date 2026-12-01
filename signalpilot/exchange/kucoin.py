@@ -482,6 +482,17 @@ class KuCoinAdapter:
                     return float(acc.get("available") or 0)
             return 0.0
         data = self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
+        # Risk/drawdown equity is accountEquity (includes isolated margin and UPNL).
+        # availableBalance shrinks as margin is locked and must not be treated as equity.
+        if data.get("accountEquity") is None:
+            raise ExchangeError("futures accountEquity missing")
+        return float(data["accountEquity"])
+
+    def fetch_available_quote(self, quote: str = "USDT") -> float:
+        """Isolated/transferable available funds (not total equity)."""
+        if self.market_type == "spot":
+            return self.fetch_balance_quote(quote)
+        data = self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
         if data.get("availableBalance") is None:
             raise ExchangeError("futures availableBalance missing")
         return float(data["availableBalance"])

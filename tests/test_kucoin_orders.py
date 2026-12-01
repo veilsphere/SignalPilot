@@ -596,7 +596,7 @@ def test_futures_base_to_lots_fails_without_multiplier() -> None:
 
 
 @respx.mock
-def test_fetch_balance_futures_uses_available_balance_only() -> None:
+def test_fetch_balance_futures_uses_account_equity() -> None:
     _mock_futures_guards()
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/account-overview").mock(
         return_value=httpx.Response(
@@ -608,20 +608,21 @@ def test_fetch_balance_futures_uses_available_balance_only() -> None:
         )
     )
     ad = _futures_adapter()
-    assert ad.fetch_balance_quote() == pytest.approx(42.5)
+    assert ad.fetch_balance_quote() == pytest.approx(999)
+    assert ad.fetch_available_quote() == pytest.approx(42.5)
 
 
 @respx.mock
-def test_fetch_balance_futures_missing_available_balance() -> None:
+def test_fetch_balance_futures_missing_account_equity() -> None:
     _mock_futures_guards()
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/account-overview").mock(
         return_value=httpx.Response(
             200,
-            json={"code": "200000", "data": {"accountEquity": "999"}},
+            json={"code": "200000", "data": {"availableBalance": "42.5"}},
         )
     )
     ad = _futures_adapter()
-    with pytest.raises(ExchangeError, match="availableBalance"):
+    with pytest.raises(ExchangeError, match="accountEquity"):
         ad.fetch_balance_quote("USDT")
 
 
