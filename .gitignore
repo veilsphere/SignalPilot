@@ -59,3 +59,10 @@ id_ed25519*
 
 # Local editor-agent state and debug logs
 .cursor/
+
+# Local analysis output (never commit)
+graphify-out/
+
+# GUI session material
+.gui_session_secret
+**/.gui_session_secret
