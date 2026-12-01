@@ -878,5 +878,10 @@
   "signal_field_rank": "Rank",
   "signal_field_account_risk_pct": "Account risk",
   "signal_field_account_risk_frac": "Account risk (fraction)",
-  "signal_field_position_notional_pct": "Position notional"
+  "signal_field_position_notional_pct": "Position notional",
+  "pager_aria": "分页",
+  "pager_prev": "上一页",
+  "pager_next": "下一页",
+  "pager_status": "第 {page} 页，共 {pages} 页",
+  "pager_range": "{start}–{end}，共 {total} 条"
 }

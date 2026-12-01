@@ -216,9 +216,9 @@ def _qty_value(row: dict[str, Any]) -> Any:
     return _as_number(row.get("order_qty"))
 
 
-def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
+def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
-    for row in storage.fetch_signal_feed_rows(conn, limit=limit):
+    for row in storage.fetch_signal_feed_rows(conn, limit=limit, offset=offset):
         payload = _payload_info(row.get("payload_json"))
         dlq = _payload_info(row.get("dlq_payload_json"))
         symbol = _pick(
@@ -316,6 +316,34 @@ def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
             }
         )
     return cards
+
+
+SIGNALS_PAGE_SIZE = 25
+
+
+def build_signals_inbox_page(
+    conn,
+    *,
+    page: int = 1,
+    page_size: int = SIGNALS_PAGE_SIZE,
+) -> dict[str, Any]:
+    from signalpilot.gui.pagination import build_pager_context, page_bounds
+
+    total = storage.count_processed_signals(conn)
+    page, _pages, offset = page_bounds(page=page, page_size=page_size, total=total)
+    cards = build_signal_cards(conn, limit=page_size, offset=offset)
+    outcome_counts = storage.count_signal_feed_outcomes(conn)
+    pager = build_pager_context(
+        base_path="/system/signals",
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+    return {
+        "signal_cards": cards,
+        "signal_outcome_counts": outcome_counts,
+        **pager,
+    }
 
 
 def skip_reason_i18n_key(code: str | None) -> str:

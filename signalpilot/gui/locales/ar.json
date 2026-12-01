@@ -878,5 +878,10 @@
   "signal_field_rank": "Rank",
   "signal_field_account_risk_pct": "Account risk",
   "signal_field_account_risk_frac": "Account risk (fraction)",
-  "signal_field_position_notional_pct": "Position notional"
+  "signal_field_position_notional_pct": "Position notional",
+  "pager_aria": "ترقيم الصفحات",
+  "pager_prev": "السابق",
+  "pager_next": "التالي",
+  "pager_status": "صفحة {page} من {pages}",
+  "pager_range": "{start}–{end} من {total}"
 }

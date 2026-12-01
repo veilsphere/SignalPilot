@@ -1,0 +1,39 @@
+{% if pager_total is defined and pager_total > 0 %}
+<nav class="audit-pager sp-pager" aria-label="{{ t('pager_aria') }}">
+  <div class="sp-pager-range muted small" dir="auto">
+    {% if pager_total > 0 %}
+    {{ t("pager_range").replace("{start}", pager_range_start|string).replace("{end}", pager_range_end|string).replace("{total}", pager_total|string) }}
+    {% else %}
+    {{ t("pager_range").replace("{start}", "0").replace("{end}", "0").replace("{total}", "0") }}
+    {% endif %}
+  </div>
+  {% if pager_show_nav %}
+  <div class="sp-pager-controls">
+    {% if pager_href_prev %}
+    <a class="btn sp-btn-outline sp-pager-btn" href="{{ pager_href_prev }}">{{ t(pager_prev_key) }}</a>
+    {% else %}
+    <span class="btn sp-btn-outline sp-pager-btn is-disabled" aria-disabled="true">{{ t(pager_prev_key) }}</span>
+    {% endif %}
+    <ol class="sp-pager-nums" dir="ltr">
+      {% for item in pager_slot_items %}
+        {% if item.ellipsis %}
+        <li class="sp-pager-ellipsis" aria-hidden="true">…</li>
+        {% elif item.current %}
+        <li><span class="sp-pager-num is-current" aria-current="page">{{ item.n }}</span></li>
+        {% else %}
+        <li><a class="sp-pager-num" href="{{ item.href }}">{{ item.n }}</a></li>
+        {% endif %}
+      {% endfor %}
+    </ol>
+    <span class="muted small sp-pager-status">{{ t("pager_status").replace("{page}", pager_page|string).replace("{pages}", pager_pages|string) }}</span>
+    {% if pager_href_next %}
+    <a class="btn sp-btn-outline sp-pager-btn" href="{{ pager_href_next }}">{{ t(pager_next_key) }}</a>
+    {% else %}
+    <span class="btn sp-btn-outline sp-pager-btn is-disabled" aria-disabled="true">{{ t(pager_next_key) }}</span>
+    {% endif %}
+  </div>
+  {% elif pager_pages == 1 and pager_total > 0 %}
+  <span class="muted small sp-pager-status">{{ t("pager_status").replace("{page}", "1").replace("{pages}", "1") }}</span>
+  {% endif %}
+</nav>
+{% endif %}

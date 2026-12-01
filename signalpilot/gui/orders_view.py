@@ -9,7 +9,7 @@ from typing import Any
 from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
 from signalpilot.storage import db as storage
 
-_HISTORY_LIMIT = 150
+ORDERS_PAGE_SIZE = 25
 
 _OPEN_STATUSES = frozenset({"open", "partial", "new", "created"})
 _WORKING_STATUSES = _OPEN_STATUSES | frozenset(
@@ -20,8 +20,6 @@ _WORKING_STATUSES = _OPEN_STATUSES | frozenset(
         "cancel_pending",
     }
 )
-_TERMINAL_FOR_HISTORY = frozenset({"closed", "rejected", "cancelled", "filled", "unknown"})
-
 _FILTER_KEYS = ("all", "working", "leftover", "rejected", "unknown", "closed")
 
 _REQUIRED_RE = re.compile(
@@ -218,36 +216,83 @@ def side_i18n_key(side: Any) -> str | None:
     return None
 
 
-def _fetch_order_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    by_id: dict[str, dict[str, Any]] = {}
+_WORKING_STATUSES_SQL = (
+    "'open', 'partial', 'new', 'created', 'submitting', 'acknowledged', "
+    "'partially_filled', 'cancel_pending', 'unknown'"
+)
 
-    for row in storage.list_open_orders(conn):
-        cid = str(row["client_order_id"])
-        by_id[cid] = dict(row)
 
-    for status in sorted(_TERMINAL_FOR_HISTORY):
-        for row in storage.list_orders_with_status(conn, status):
-            cid = str(row["client_order_id"])
-            if cid not in by_id:
-                by_id[cid] = dict(row)
+def _order_bucket_expr() -> str:
+    working = _WORKING_STATUSES_SQL
+    return f"""
+    CASE
+        WHEN LOWER(COALESCE(o.status, '')) IN ({working})
+             AND (pos.signal_id IS NULL
+                  OR LOWER(COALESCE(pos.status, '')) != 'open'
+                  OR COALESCE(pos.qty, 0) <= 0) THEN 'leftover'
+        WHEN LOWER(COALESCE(o.status, '')) = 'rejected' THEN 'rejected'
+        WHEN LOWER(COALESCE(o.status, '')) = 'unknown' THEN 'unknown'
+        WHEN LOWER(COALESCE(o.status, '')) IN ('closed', 'filled', 'cancelled') THEN 'closed'
+        WHEN LOWER(COALESCE(o.status, '')) IN ({working})
+             AND LOWER(COALESCE(o.status, '')) != 'unknown' THEN 'working'
+        ELSE 'closed'
+    END
+    """
 
-    cur = conn.execute(
+
+def _orders_subquery_sql() -> str:
+    bucket = _order_bucket_expr()
+    return f"""
+        SELECT o.*, {bucket} AS _bucket
+        FROM orders o
+        LEFT JOIN positions pos ON pos.signal_id = o.signal_id
+    """
+
+
+def _count_order_buckets(conn: sqlite3.Connection) -> dict[str, int]:
+    sql = f"""
+        SELECT _bucket AS bucket, COUNT(*) AS n FROM ({_orders_subquery_sql()})
+        GROUP BY _bucket
+    """
+    cur = conn.execute(sql)
+    counts = {k: 0 for k in _FILTER_KEYS if k != "all"}
+    for row in cur.fetchall():
+        b = str(row["bucket"])
+        if b in counts:
+            counts[b] = int(row["n"])
+    counts["all"] = sum(counts.values())
+    return counts
+
+
+def _fetch_orders_page(
+    conn: sqlite3.Connection,
+    *,
+    bucket_filter: str,
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
+    sub = _orders_subquery_sql()
+    if bucket_filter == "all":
+        sql = f"""
+            SELECT * FROM ({sub})
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT ? OFFSET ?
         """
-        SELECT * FROM orders
-        WHERE lower(status) NOT IN ('open', 'partial', 'new', 'created')
-        ORDER BY updated_at DESC, created_at DESC
-        LIMIT ?
-        """,
-        (_HISTORY_LIMIT,),
-    )
+        params: tuple[Any, ...] = (limit, offset)
+    else:
+        sql = f"""
+            SELECT * FROM ({sub})
+            WHERE _bucket = ?
+            ORDER BY updated_at DESC, created_at DESC
+            LIMIT ? OFFSET ?
+        """
+        params = (bucket_filter, limit, offset)
+    cur = conn.execute(sql, params)
+    rows: list[dict[str, Any]] = []
     for raw in cur.fetchall():
         row = dict(raw)
-        cid = str(row["client_order_id"])
-        if cid not in by_id:
-            by_id[cid] = row
-
-    rows = list(by_id.values())
-    rows.sort(key=lambda r: str(r.get("updated_at") or r.get("created_at") or ""), reverse=True)
+        row.pop("_bucket", None)
+        rows.append(row)
     return rows
 
 
@@ -262,15 +307,22 @@ def _positions_map(conn: sqlite3.Connection, signal_ids: set[str]) -> dict[str, 
     return {str(r["signal_id"]): dict(r) for r in cur.fetchall()}
 
 
+_UNSET = object()
+
+
 def enrich_order_row(
     conn: sqlite3.Connection,
     row: dict[str, Any],
     *,
     position: dict[str, Any] | None,
+    transition_detail: Any = _UNSET,
 ) -> dict[str, Any]:
     out = dict(row)
     cid = str(row.get("client_order_id") or "")
-    detail = storage.latest_order_transition_detail(conn, cid) if cid else None
+    if transition_detail is _UNSET:
+        detail = storage.latest_order_transition_detail(conn, cid) if cid else None
+    else:
+        detail = transition_detail
     if _detail_is_noise(detail, str(row.get("signal_id") or "") or None):
         detail = None
 
@@ -304,30 +356,49 @@ def enrich_order_row(
     return out
 
 
-def build_orders_page(conn: sqlite3.Connection, order_filter: str = "all") -> dict[str, Any]:
+def build_orders_page(
+    conn: sqlite3.Connection,
+    order_filter: str = "all",
+    *,
+    page: int = 1,
+    page_size: int = ORDERS_PAGE_SIZE,
+) -> dict[str, Any]:
+    from signalpilot.gui.pagination import build_pager_context, page_bounds
+
     filt = order_filter if order_filter in _FILTER_KEYS else "all"
-    raw_rows = _fetch_order_rows(conn)
+    counts = _count_order_buckets(conn)
+    total_filtered = counts["all"] if filt == "all" else counts.get(filt, 0)
+    page, _pages, offset = page_bounds(page=page, page_size=page_size, total=total_filtered)
+    raw_rows = _fetch_orders_page(conn, bucket_filter=filt, limit=page_size, offset=offset)
     signal_ids = {str(r.get("signal_id") or "") for r in raw_rows if r.get("signal_id")}
     positions = _positions_map(conn, signal_ids)
+    client_ids = [str(r.get("client_order_id") or "") for r in raw_rows if r.get("client_order_id")]
+    details = storage.latest_order_transition_details_batch(conn, client_ids)
 
     enriched: list[dict[str, Any]] = []
-    counts = {k: 0 for k in _FILTER_KEYS if k != "all"}
     for row in raw_rows:
         sid = str(row.get("signal_id") or "")
         pos = positions.get(sid)
-        card = enrich_order_row(conn, row, position=pos)
-        bucket = card["bucket"]
-        if bucket in counts:
-            counts[bucket] += 1
+        cid = str(row.get("client_order_id") or "")
+        card = enrich_order_row(
+            conn,
+            row,
+            position=pos,
+            transition_detail=details.get(cid),
+        )
         enriched.append(card)
 
-    counts["all"] = len(enriched)
-    if filt != "all":
-        enriched = [r for r in enriched if r["bucket"] == filt]
-
+    pager = build_pager_context(
+        base_path="/system/orders",
+        page=page,
+        page_size=page_size,
+        total=total_filtered,
+        query={"filter": filt} if filt != "all" else {},
+    )
     return {
         "rows": enriched,
         "order_filter": filt,
         "order_counts": counts,
         "order_filters": list(_FILTER_KEYS),
+        **pager,
     }

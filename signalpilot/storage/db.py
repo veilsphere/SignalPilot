@@ -483,11 +483,47 @@ def fetch_all_processed(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in cur.fetchall()]
 
 
-def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list[dict[str, Any]]:
-    """Recent processed signals enriched with queue, position, order, and DLQ hints."""
+def count_state_transitions(conn: sqlite3.Connection) -> int:
+    init_schema(conn)
+    row = conn.execute("SELECT COUNT(*) AS n FROM state_transitions").fetchone()
+    return int(row["n"] if row else 0)
+
+
+def list_state_transitions(
+    conn: sqlite3.Connection, *, limit: int, offset: int
+) -> list[dict[str, Any]]:
     init_schema(conn)
     cur = conn.execute(
         """
+        SELECT entity_type, entity_id, from_state, to_state, detail, created_at
+        FROM state_transitions
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (limit, offset),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def count_processed_signals(conn: sqlite3.Connection) -> int:
+    init_schema(conn)
+    row = conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()
+    return int(row["n"] if row else 0)
+
+
+_SIGNAL_FEED_FROM = """
+        FROM processed_signals ps
+        LEFT JOIN positions pos ON pos.signal_id = ps.id
+"""
+
+
+def fetch_signal_feed_rows(
+    conn: sqlite3.Connection, *, limit: int = 50, offset: int = 0
+) -> list[dict[str, Any]]:
+    """Recent processed signals enriched with queue, position, order, and DLQ hints."""
+    init_schema(conn)
+    cur = conn.execute(
+        f"""
         SELECT
             ps.id AS signal_id,
             ps.last_status,
@@ -537,14 +573,73 @@ def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list
                 SELECT filled FROM orders ord
                 WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
             ) AS order_filled
-        FROM processed_signals ps
-        LEFT JOIN positions pos ON pos.signal_id = ps.id
+        {_SIGNAL_FEED_FROM}
         ORDER BY ps.last_seen_at DESC
-        LIMIT ?
+        LIMIT ? OFFSET ?
         """,
-        (limit,),
+        (limit, offset),
     )
     return [dict(row) for row in cur.fetchall()]
+
+
+_SIGNAL_OUTCOME_CASE = """
+    CASE
+        WHEN ps.skip_reason IS NOT NULL AND TRIM(ps.skip_reason) != '' THEN 'skipped'
+        WHEN LOWER(COALESCE(ps.last_status, '')) IN ('closed', 'cancelled', 'expired') THEN
+            CASE
+                WHEN LOWER(COALESCE(pos.status, '')) = 'open'
+                     OR latest_order.status IN ('filled', 'partially_filled', 'open')
+                THEN 'entered'
+                ELSE 'closed'
+            END
+        WHEN latest_dlq.error_reason IS NOT NULL
+             AND TRIM(latest_dlq.error_reason) != '' THEN 'skipped'
+        WHEN LOWER(COALESCE(pos.status, '')) = 'open' THEN 'entered'
+        WHEN latest_order.status IN ('filled', 'partially_filled', 'open') THEN 'entered'
+        WHEN latest_queue.status IN ('pending', 'processing') THEN 'pending'
+        WHEN latest_queue.status = 'done'
+             AND (ps.skip_reason IS NULL OR TRIM(ps.skip_reason) = '') THEN 'entered'
+        WHEN latest_queue.status = 'expired' THEN 'skipped'
+        ELSE 'pending'
+    END
+"""
+
+
+def count_signal_feed_outcomes(conn: sqlite3.Connection) -> dict[str, int]:
+    """Outcome tallies matching classify_outcome() over all processed signals."""
+    init_schema(conn)
+    sql = f"""
+        SELECT outcome, COUNT(*) AS n FROM (
+            SELECT {_SIGNAL_OUTCOME_CASE} AS outcome
+            FROM processed_signals ps
+            LEFT JOIN positions pos ON pos.signal_id = ps.id
+            LEFT JOIN (
+                SELECT signal_id, status,
+                       ROW_NUMBER() OVER (PARTITION BY signal_id ORDER BY id DESC) AS rn
+                FROM signal_queue
+            ) latest_queue ON latest_queue.signal_id = ps.id AND latest_queue.rn = 1
+            LEFT JOIN (
+                SELECT signal_id, error_reason,
+                       ROW_NUMBER() OVER (PARTITION BY signal_id ORDER BY id DESC) AS rn
+                FROM signal_dlq
+            ) latest_dlq ON latest_dlq.signal_id = ps.id AND latest_dlq.rn = 1
+            LEFT JOIN (
+                SELECT signal_id, status,
+                       ROW_NUMBER() OVER (PARTITION BY signal_id ORDER BY updated_at DESC) AS rn
+                FROM orders
+            ) latest_order ON latest_order.signal_id = ps.id AND latest_order.rn = 1
+        ) grouped
+        GROUP BY outcome
+    """
+    cur = conn.execute(sql)
+    counts = {str(r["outcome"]): int(r["n"]) for r in cur.fetchall()}
+    total = sum(counts.values())
+    counts.setdefault("entered", 0)
+    counts.setdefault("skipped", 0)
+    counts.setdefault("pending", 0)
+    counts.setdefault("closed", 0)
+    counts["all"] = total
+    return counts
 
 
 # -- risk state -----------------------------------------------------------------
@@ -732,6 +827,33 @@ def list_open_positions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 def list_orders_with_status(conn: sqlite3.Connection, status: str) -> list[dict[str, Any]]:
     cur = conn.execute("SELECT * FROM orders WHERE status = ?", (status,))
     return [dict(r) for r in cur.fetchall()]
+
+
+def latest_order_transition_details_batch(
+    conn: sqlite3.Connection, client_order_ids: list[str]
+) -> dict[str, str]:
+    """Latest transition detail per client order id (one query, no N+1)."""
+    if not client_order_ids:
+        return {}
+    placeholders = ",".join("?" * len(client_order_ids))
+    cur = conn.execute(
+        f"""
+        SELECT entity_id, detail FROM state_transitions
+        WHERE entity_type = 'order' AND entity_id IN ({placeholders})
+        ORDER BY created_at DESC, rowid DESC
+        """,
+        tuple(client_order_ids),
+    )
+    out: dict[str, str] = {}
+    for row in cur.fetchall():
+        cid = str(row["entity_id"])
+        if cid in out:
+            continue
+        detail = row["detail"]
+        text = str(detail).strip() if detail is not None else ""
+        if text:
+            out[cid] = text
+    return out
 
 
 def latest_order_transition_detail(conn: sqlite3.Connection, client_order_id: str) -> str | None:

@@ -39,6 +39,7 @@ from signalpilot.gui.static_assets import asset_url
 from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
 from signalpilot.gui.account_feed import (
     build_signal_cards,
+    build_signals_inbox_page,
     format_feed_timestamp,
     skip_reason_i18n_key,
 )
@@ -360,7 +361,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
     bot = BotController(data_dir).status()
     positions: list[dict[str, Any]] = []
     orders: list[dict[str, Any]] = []
-    signals: list[dict[str, Any]] = []
+    processed_signals_count = 0
     pnl = 0.0
     equity_hw: float | None = None
     killed = False
@@ -372,7 +373,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         storage.init_schema(conn)
         positions = storage.list_open_positions(conn)
         orders = storage.list_open_orders(conn)
-        signals = storage.fetch_all_processed(conn)[:50]
+        processed_signals_count = storage.count_processed_signals(conn)
         risk = storage.load_risk_state(conn)
         pnl = risk.session_realized_pnl
         equity_hw = risk.equity_high_water
@@ -434,7 +435,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "bot": bot,
         "positions": positions,
         "orders": orders,
-        "signals": signals,
+        "processed_signals_count": processed_signals_count,
         "pnl": pnl,
         "equity_hw": equity_hw,
         "killed": killed,
@@ -1392,9 +1393,13 @@ def system_orders(request: Request) -> Any:
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
     raw_filter = (request.query_params.get("filter") or "all").strip().lower()
+    try:
+        page_num = int(request.query_params.get("page") or "1")
+    except ValueError:
+        page_num = 1
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        page = build_orders_page(conn, raw_filter)
+        page = build_orders_page(conn, raw_filter, page=page_num)
     finally:
         conn.close()
     return _system_template(request, "system/orders.html", **page)
@@ -1404,16 +1409,20 @@ def system_orders(request: Request) -> Any:
 def system_signals_inbox(request: Request) -> Any:
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
+    try:
+        page_num = int(request.query_params.get("page") or "1")
+    except ValueError:
+        page_num = 1
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        cards = build_signal_cards(conn, limit=80)
+        inbox = build_signals_inbox_page(conn, page=page_num)
     finally:
         conn.close()
     return _system_template(
         request,
         "system/signals.html",
-        signal_cards=cards,
         skip_reason_i18n_key=skip_reason_i18n_key,
+        **inbox,
     )
 
 
@@ -1543,20 +1552,37 @@ def system_unknown_review(
     return RedirectResponse(f"/system/unknown?flash={flash}", status_code=303)
 
 
+_TRANSITIONS_PAGE_SIZE = 50
+
+
 @router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
 def system_transitions(request: Request) -> Any:
+    from signalpilot.gui.pagination import build_pager_context, page_bounds
+
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
+    try:
+        page_num = int(request.query_params.get("page") or "1")
+    except ValueError:
+        page_num = 1
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        cur = conn.execute(
-            "SELECT entity_type, entity_id, from_state, to_state, detail, created_at "
-            "FROM state_transitions ORDER BY id DESC LIMIT 40"
+        total = storage.count_state_transitions(conn)
+        page_num, _pages, offset = page_bounds(
+            page=page_num, page_size=_TRANSITIONS_PAGE_SIZE, total=total
         )
-        rows = [dict(r) for r in cur.fetchall()]
+        rows = storage.list_state_transitions(
+            conn, limit=_TRANSITIONS_PAGE_SIZE, offset=offset
+        )
+        pager = build_pager_context(
+            base_path="/system/transitions",
+            page=page_num,
+            page_size=_TRANSITIONS_PAGE_SIZE,
+            total=total,
+        )
     finally:
         conn.close()
-    return _system_template(request, "system/transitions.html", rows=rows)
+    return _system_template(request, "system/transitions.html", rows=rows, **pager)
 
 
 @router.get("/system/audit", response_class=HTMLResponse, response_model=None)
@@ -1566,16 +1592,33 @@ def system_audit(request: Request) -> Any:
     raw_cat = (request.query_params.get("filter") or "").strip().lower()
     category = raw_cat if raw_cat in CATEGORIES else None
     try:
-        page = int(request.query_params.get("page") or "1")
+        raw_page = int(request.query_params.get("page") or "1")
     except ValueError:
-        page = 1
+        raw_page = 1
     conn = db_conn_for_cfg(cfg, data_dir)
+    from signalpilot.gui.pagination import build_pager_context, page_bounds
+
     try:
-        rows, total = list_operator_audit(conn, category=category, page=page, page_size=PAGE_SIZE)
+        rows, total = list_operator_audit(
+            conn, category=category, page=raw_page, page_size=PAGE_SIZE
+        )
+        page, pages, _ = page_bounds(page=raw_page, page_size=PAGE_SIZE, total=total)
+        if page != raw_page:
+            rows, total = list_operator_audit(
+                conn, category=category, page=page, page_size=PAGE_SIZE
+            )
     finally:
         conn.close()
-    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
-    page = min(max(1, page), pages)
+    filt = category or "all"
+    pager = build_pager_context(
+        base_path="/system/audit",
+        page=page,
+        page_size=PAGE_SIZE,
+        total=total,
+        query={"filter": filt} if filt != "all" else {},
+        prev_key="audit_page_prev",
+        next_key="audit_page_next",
+    )
     return _system_template(
         request,
         "system/audit.html",
@@ -1583,9 +1626,10 @@ def system_audit(request: Request) -> Any:
         audit_total=total,
         audit_page=page,
         audit_pages=pages,
-        audit_filter=category or "all",
+        audit_filter=filt,
         audit_categories=CATEGORIES,
         audit_page_size=PAGE_SIZE,
+        **pager,
     )
 
 

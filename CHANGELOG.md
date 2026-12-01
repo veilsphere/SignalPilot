@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Dashboard list pagination (signals, orders, transitions)
+
+- `/system/signals`, `/system/orders`, and `/system/transitions` use SQL `LIMIT`/`OFFSET` with
+  full-set summary counts; shared pager partial and locales; nav badge uses real processed-signal
+  total instead of loading the full table on every page.
+- Tests: `tests/test_gui_pagination.py` plus existing GUI tests; pytest **695** passed.
+
 ### MyTraderBot Subscriber API v2.2.0 capital fields (2026-12-02)
 
 - Parse and persist `account_risk_frac`, `position_notional_pct`, `initial_margin_pct`,

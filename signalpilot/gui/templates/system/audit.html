@@ -52,18 +52,7 @@
         </tbody>
       </table>
     </div>
-    {% if audit_pages and audit_pages > 1 %}
-    <nav class="audit-pager" aria-label="{{ t('audit_pager_aria') }}">
-      {% set q = "filter=" + audit_filter + "&" if audit_filter and audit_filter != "all" else "" %}
-      {% if audit_page > 1 %}
-      <a class="btn sp-btn-outline" href="/system/audit?{{ q }}page={{ audit_page - 1 }}">{{ t("audit_page_prev") }}</a>
-      {% endif %}
-      <span class="muted small">{{ t("audit_page_status").replace("{page}", audit_page|string).replace("{pages}", audit_pages|string) }}</span>
-      {% if audit_page < audit_pages %}
-      <a class="btn sp-btn-outline" href="/system/audit?{{ q }}page={{ audit_page + 1 }}">{{ t("audit_page_next") }}</a>
-      {% endif %}
-    </nav>
-    {% endif %}
+    {% include "partials/pager.html" %}
     {% else %}
     {% with empty_title_key="empty_audit_title", empty_body_key="empty_audit_hint", empty_hint_key="" %}
     {% include "partials/pro_empty.html" %}

@@ -7,7 +7,7 @@
   {% set pro_help_key = "pro_help_transitions" %}
   {% include "partials/pro_page_header.html" %}
 
-  {% set pro_chips = [{"label": t("pro_summary_total"), "value": rows|length}] %}
+  {% set pro_chips = [{"label": t("pro_summary_total"), "value": pager_total}] %}
   {% include "partials/pro_summary_strip.html" %}
 
   <div class="card table-card pro-table-panel">
@@ -41,6 +41,7 @@
     {% include "partials/pro_empty.html" %}
     {% endwith %}
     {% endif %}
+    {% include "partials/pager.html" %}
   </div>
 </section>
 {% endblock %}

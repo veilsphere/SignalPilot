@@ -100,7 +100,7 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-pro-signals" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-signals">
-            <a class="side-link sp-nav-link{% if path == '/system/signals' %} active{% endif %}" href="/system/signals" {% if path == "/system/signals" %}aria-current="page"{% endif %}>{{ nav_ico('signal') }} {{ t("nav_signals") }}{% if signals is defined and signals|length %} <span class="sp-nav-badge">{{ signals|length }}</span>{% endif %}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/signals' %} active{% endif %}" href="/system/signals" {% if path == "/system/signals" %}aria-current="page"{% endif %}>{{ nav_ico('signal') }} {{ t("nav_signals") }}{% if processed_signals_count is defined and processed_signals_count %} <span class="sp-nav-badge">{{ processed_signals_count }}</span>{% endif %}</a>
             <a class="side-link sp-nav-link side-sub{% if path == '/system/queue' %} active{% endif %}" href="/system/queue" {% if path == "/system/queue" %}aria-current="page"{% endif %}>{{ nav_ico('queue') }} {{ t("panel_heading_queue") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/regime' %} active{% endif %}" href="/system/regime" {% if path == "/system/regime" %}aria-current="page"{% endif %}>{{ nav_ico('regime') }} {{ t("nav_regime") }}</a>
           </div>
