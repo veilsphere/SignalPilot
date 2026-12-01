@@ -133,7 +133,11 @@ DEFAULT_CAPABILITIES: dict[VenueName, VenueCapabilities] = {
         set_leverage=True,
         set_margin_mode=True,
         fetch_positions=True,
-        notes="Requires passphrase; futures via separate ccxt class in some setups.",
+        reduce_only=True,
+        notes=(
+            "Requires passphrase. Native REST supports USDT-M; reduceOnly on add-order verified. "
+            "Classic accounts hold USDT in the futures wallet for USDT-M."
+        ),
     ),
     "gate": VenueCapabilities(
         venue="gate",

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### KuCoin USDT-M futures guards (code + tests) (2026-12-01)
+
+- Native `KuCoinAdapter` USDT-M: contract sizing in **base coins** with `lotSize × multiplier` increments; API `size` sent in lots; fills/positions normalized back to base and fail closed if the multiplier is missing.
+- `connect()` for `usdt_swap` requires verified **one-way** position mode (`GET /api/v2/position/getPositionMode`) and static `reduce_only`; hedge mode fails closed. Official `switchPositionMode` body fixed (no auto-switch in the trading loop).
+- Futures orders default `marginMode=ISOLATED`, `leverage=1`, `positionSide=BOTH`; exits/SL/TP require `reduceOnly=true`; protective calls with `reduce_only=False` are refused.
+- Futures equity uses `account-overview` **`availableBalance` only** (no silent fallback). Optional spot-host Flex Transfer helper `flex_transfer_trade_to_contract` (not invoked by the loop).
+- `VenueCapabilities` for `kucoin`: `reduce_only=True`. GUI tip `tip_kucoin_swap` mentions classic futures wallet USDT.
+- Tests: extended `tests/test_kucoin_orders.py`; pytest **660** passed.
+
 ## [0.2.0] — 2026-12-01
 
 ### Bug hunt (dashboard stop honesty, follow-API too_old, start --once) (2026-12-01)

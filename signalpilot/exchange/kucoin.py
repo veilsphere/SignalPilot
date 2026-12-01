@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import time
 import uuid
 from typing import Any, Literal
@@ -30,7 +31,11 @@ from signalpilot.exchange.adapter import (
     PrecisionResult,
     SandboxUnsupportedError,
 )
-from signalpilot.exchange.kucoin_capabilities import KuCoinAccountMode, KuCoinRuntimeCaps
+from signalpilot.exchange.kucoin_capabilities import (
+    KuCoinAccountMode,
+    KuCoinPositionMode,
+    KuCoinRuntimeCaps,
+)
 from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
 from signalpilot.exchange.precision import (
     format_increment,
@@ -179,6 +184,12 @@ class KuCoinAdapter:
             raise ExchangeError("KuCoin requires API key and secret")
         if not self.passphrase:
             raise ExchangeError("KuCoin requires API passphrase (SIGNALPILOT_EXCHANGE_PASSPHRASE)")
+        if self.market_type == "usdt_swap":
+            if not self.caps.reduce_only:
+                raise CapabilityError(
+                    f"{UNSUPPORTED}:reduce_only_unverified for kucoin usdt_swap"
+                )
+            self.verify_futures_trading_guards()
 
     def close(self) -> None:
         self._client.close()
@@ -240,6 +251,130 @@ class KuCoinAdapter:
             raise ExchangeError(f"KuCoin API {payload.get('code')}: {payload.get('msg')}")
         return payload.get("data") if isinstance(payload, dict) else payload
 
+    def _spot_private_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict[str, Any] | None = None,
+    ) -> Any:
+        """Authenticated request against the spot API host (e.g. Flex Transfer)."""
+        body_s = json.dumps(body) if body is not None else ""
+        endpoint = path
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if not self.api_key or not self.api_secret:
+            raise ExchangeError("KuCoin credentials missing")
+        self._rate.acquire("spot")
+        ts = str(int(time.time() * 1000))
+        sign = kucoin_sign(
+            self.api_secret,
+            timestamp=ts,
+            method=method,
+            endpoint=endpoint,
+            body=body_s,
+        )
+        headers.update(
+            {
+                "KC-API-KEY": self.api_key,
+                "KC-API-SIGN": sign,
+                "KC-API-TIMESTAMP": ts,
+                "KC-API-KEY-VERSION": "2",
+            }
+        )
+        if self.passphrase:
+            headers["KC-API-PASSPHRASE"] = kucoin_passphrase(self.api_secret, self.passphrase)
+        spot_base = KUCOIN_SANDBOX_URL if self.mode == "testnet" else KUCOIN_SPOT_URL
+        with httpx.Client(base_url=spot_base, timeout=30.0) as client:
+            resp = client.request(method, endpoint, content=body_s or None, headers=headers)
+        if resp.status_code >= 400:
+            raise ExchangeError(f"KuCoin HTTP {resp.status_code}: {resp.text[:200]}")
+        payload = resp.json()
+        if isinstance(payload, dict) and payload.get("code") not in ("200000", 200000, None):
+            raise ExchangeError(f"KuCoin API {payload.get('code')}: {payload.get('msg')}")
+        return payload.get("data") if isinstance(payload, dict) else payload
+
+    def _futures_multiplier(self, symbol: str) -> float:
+        meta = self._contract_meta.get(symbol)
+        if meta is None:
+            self.load_markets()
+            meta = self._contract_meta.get(symbol)
+        if not meta or meta.get("multiplier") is None:
+            raise ExchangeError("missing_contract_multiplier")
+        mult = float(meta["multiplier"])
+        if not math.isfinite(mult) or mult <= 0:
+            raise ExchangeError("invalid_contract_multiplier")
+        return abs(mult)
+
+    def _lots_to_base(self, symbol: str, lots: float) -> float:
+        return lots * self._futures_multiplier(symbol)
+
+    def _base_to_lots_payload(self, symbol: str, base_amount: float) -> str:
+        """Snap size in base coins, convert to integer lot count for the futures API."""
+        size_s = self._size_payload(symbol, base_amount)
+        base_snapped = float(size_s)
+        mult = self._futures_multiplier(symbol)
+        meta = self._contract_meta.get(symbol) or {}
+        lot = float(meta.get("lotSize") or 1)
+        lot_inc = increment_from_raw(str(int(lot)) if lot == int(lot) else str(lot)) or increment_from_raw("1")
+        assert lot_inc is not None
+        lots_raw = base_snapped / mult
+        lots_snapped = snap_to_increment(lots_raw, lot_inc, mode="floor")
+        if lots_snapped is None or float(lots_snapped) <= 0:
+            raise ExchangeError("below_min_amount")
+        lots_f = float(lots_snapped)
+        if lots_f == int(lots_f):
+            return str(int(lots_f))
+        return format_increment(lots_f, lot_inc) if lots_f is not None else format(lots_f, "f")
+
+    def get_position_mode(self) -> KuCoinPositionMode:
+        if self.market_type != "usdt_swap":
+            raise CapabilityError(f"{UNSUPPORTED}:position_mode_on_spot")
+        data = self._request("GET", "/api/v2/position/getPositionMode") or {}
+        raw = data.get("positionMode")
+        if raw is None:
+            raise ExchangeError("unverified_position_mode")
+        text = str(raw).strip()
+        if text == "0":
+            return KuCoinPositionMode.one_way
+        if text == "1":
+            return KuCoinPositionMode.hedge
+        raise ExchangeError(f"unexpected positionMode: {raw!r}")
+
+    def verify_futures_trading_guards(self) -> None:
+        mode = self.get_position_mode()
+        if mode != KuCoinPositionMode.one_way:
+            raise CapabilityError(f"{UNSUPPORTED}:hedge_position_mode")
+        self.caps = KuCoinRuntimeCaps(
+            account_mode=self.caps.account_mode,
+            position_mode=KuCoinPositionMode.one_way,
+            margin_mode=self.caps.margin_mode,
+            contract_multiplier=self.caps.contract_multiplier,
+            private_ws=self.caps.private_ws,
+            reduce_only=self.caps.reduce_only,
+        )
+
+    def flex_transfer_trade_to_contract(
+        self, amount: float, *, client_order_id: str | None = None
+    ) -> dict[str, Any]:
+        """Spot-host Flex Transfer TRADE→CONTRACT (operator-only; not used by the trading loop)."""
+        if self.market_type != "usdt_swap":
+            raise CapabilityError(f"{UNSUPPORTED}:flex_transfer_requires_futures_config")
+        if not math.isfinite(amount) or amount <= 0:
+            raise ExchangeError("invalid_transfer_amount")
+        cid = client_order_id or uuid.uuid4().hex[:24]
+        body = {
+            "clientOid": cid,
+            "type": "INTERNAL",
+            "currency": "USDT",
+            "fromAccountType": "TRADE",
+            "toAccountType": "CONTRACT",
+            "amount": format(amount, "f"),
+        }
+        data = self._spot_private_request(
+            "POST", "/api/v3/accounts/universal-transfer", body=body
+        )
+        return {"clientOid": cid, "data": data}
+
     def load_markets(self) -> dict[str, MarketInfo]:
         if self._markets:
             return dict(self._markets)
@@ -280,27 +415,40 @@ class KuCoinAdapter:
                 tick_inc = increment_from_raw(item.get("tickSize"))
                 lot = float(lot_inc)
                 tick = float(tick_inc) if tick_inc is not None else None
+                mult_raw = item.get("multiplier")
+                mult = float(mult_raw) if mult_raw is not None else None
+                base_step = (lot * abs(mult)) if mult is not None and mult > 0 else None
+                base_inc = (
+                    increment_from_raw(format(base_step, "f"))
+                    if base_step is not None
+                    else None
+                )
                 meta: dict[str, Any] = {
                     "venue_symbol": sym,
                     "lotSize": lot,
                     "tickSize": tick,
                 }
-                if item.get("multiplier") is not None:
-                    meta["multiplier"] = float(item["multiplier"])
+                if mult is not None:
+                    meta["multiplier"] = mult
                 for unified in {f"{display_base}/USDT", f"{venue_base}/USDT"}:
                     self._contract_meta[unified] = meta
                     self._markets[unified] = MarketInfo(
                         symbol=unified,
                         base=display_base,
                         quote="USDT",
-                        min_amount=lot,
-                        amount_step=lot,
+                        min_amount=base_step if base_step is not None else lot,
+                        amount_step=base_step,
                         price_step=tick,
-                        amount_increment=format_increment(lot_inc, lot_inc),
+                        amount_increment=(
+                            format_increment(base_inc, base_inc)
+                            if base_inc is not None
+                            else format_increment(lot_inc, lot_inc)
+                        ),
                         price_increment=(
                             format_increment(tick_inc, tick_inc) if tick_inc is not None else None
                         ),
                         active=bool(item.get("status") == "Open"),
+                        contract_multiplier=mult,
                     )
         return dict(self._markets)
 
@@ -319,7 +467,11 @@ class KuCoinAdapter:
         if not meta:
             return 0.0
         lot = float(meta.get("lotSize") or 1)
-        mult = abs(float(meta.get("multiplier") or 1))
+        if meta.get("multiplier") is None:
+            return 0.0
+        mult = abs(float(meta["multiplier"]))
+        if not math.isfinite(mult) or mult <= 0:
+            return 0.0
         return lot * mult * mark_price
 
     def fetch_balance_quote(self, quote: str = "USDT") -> float:
@@ -330,7 +482,9 @@ class KuCoinAdapter:
                     return float(acc.get("available") or 0)
             return 0.0
         data = self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
-        return float(data.get("availableBalance") or data.get("accountEquity") or 0)
+        if data.get("availableBalance") is None:
+            raise ExchangeError("futures availableBalance missing")
+        return float(data["availableBalance"])
 
     def fetch_ticker(self, symbol: str) -> dict[str, Any]:
         ks = kucoin_symbol(symbol, futures=self.market_type == "usdt_swap")
@@ -347,10 +501,11 @@ class KuCoinAdapter:
         data = self._request("GET", "/api/v1/position", params={"symbol": ks})
         if not data:
             return None
-        qty = float(data.get("currentQty") or 0)
-        if qty == 0:
+        lots = float(data.get("currentQty") or 0)
+        if lots == 0:
             return None
-        return {"symbol": symbol, "contracts": qty, "side": "long" if qty > 0 else "short"}
+        qty = self._lots_to_base(symbol, abs(lots)) * (1 if lots > 0 else -1)
+        return {"symbol": symbol, "contracts": qty, "side": "long" if lots > 0 else "short"}
 
     def _market_info(self, symbol: str) -> MarketInfo | None:
         markets = self.load_markets()
@@ -416,16 +571,23 @@ class KuCoinAdapter:
             data = self._request("POST", "/api/v1/orders", body=body)
             oid = (data or {}).get("orderId") if isinstance(data, dict) else data
             return self._create_order_result(oid, symbol=symbol, client_order_id=cid)
+        _ = size_s
+        if reduce_only and not self.caps.reduce_only:
+            raise CapabilityError(f"{UNSUPPORTED}:reduce_only")
+        lots_s = self._base_to_lots_payload(symbol, amount)
         from decimal import Decimal as _Dec
 
-        size_num = _Dec(size_s)
+        size_num = _Dec(lots_s)
+        margin_mode = _margin_mode_api((params or {}).get("marginMode") or "ISOLATED")
         body = {
             "clientOid": cid,
             "side": side,
             "symbol": ks,
             "type": order_type,
-            "size": int(size_num) if size_num == size_num.to_integral_value() else size_s,
+            "size": int(size_num) if size_num == size_num.to_integral_value() else lots_s,
             "leverage": 1,
+            "marginMode": margin_mode,
+            "positionSide": "BOTH",
             "reduceOnly": reduce_only,
         }
         if price is not None and order_type == "limit":
@@ -590,6 +752,8 @@ class KuCoinAdapter:
     ) -> dict[str, Any]:
         if self.market_type == "spot":
             return self._spot_stop(symbol, side, amount, stop_price, client_order_id, stop_type="loss")
+        if not reduce_only:
+            raise CapabilityError(f"{UNSUPPORTED}:protective_stop_without_reduce_only")
         return self._futures_stop(symbol, side, amount, stop_price, client_order_id, reduce_only)
 
     def place_take_profit(
@@ -604,6 +768,8 @@ class KuCoinAdapter:
     ) -> dict[str, Any]:
         if self.market_type == "spot":
             return self._spot_stop(symbol, side, amount, tp_price, client_order_id, stop_type="entry")
+        if not reduce_only:
+            raise CapabilityError(f"{UNSUPPORTED}:take_profit_without_reduce_only")
         return self._futures_stop(symbol, side, amount, tp_price, client_order_id, reduce_only, take_profit=True)
 
     def _spot_stop(
@@ -645,17 +811,22 @@ class KuCoinAdapter:
         ks = kucoin_symbol(symbol, futures=True)
         cid = client_order_id or uuid.uuid4().hex[:24]
         kind = "take_profit" if take_profit else "stop"
-        size_s = self._size_payload(symbol, amount)
+        if reduce_only and not self.caps.reduce_only:
+            raise CapabilityError(f"{UNSUPPORTED}:reduce_only")
+        lots_s = self._base_to_lots_payload(symbol, amount)
         from decimal import Decimal as _Dec
 
-        size_num = _Dec(size_s)
+        size_num = _Dec(lots_s)
         body: dict[str, Any] = {
             "clientOid": cid,
             "symbol": ks,
             "side": side,
             "type": "market",
-            "size": int(size_num) if size_num == size_num.to_integral_value() else size_s,
-            "reduceOnly": reduce_only,
+            "size": int(size_num) if size_num == size_num.to_integral_value() else lots_s,
+            "leverage": 1,
+            "marginMode": "ISOLATED",
+            "positionSide": "BOTH",
+            "reduceOnly": True,
             "stopPriceType": "MP",
             "stopPrice": self._price_payload(symbol, price, side=side, kind=kind),
         }
@@ -718,7 +889,11 @@ class KuCoinAdapter:
         elif status in ("cancel", "cancelled", "canceled"):
             status = "cancelled"
 
-        deal_size = float(data.get("dealSize") or data.get("filledSize") or 0)
+        deal_lots = float(data.get("dealSize") or data.get("filledSize") or 0)
+        deal_size = deal_lots
+        sym = _unify_kucoin_symbol(data.get("symbol"), futures=futures)
+        if futures and deal_lots > 0 and sym:
+            deal_size = self._lots_to_base(sym, deal_lots)
         average: float | None = None
         if deal_size > 0:
             deal_funds = data.get("dealFunds")
@@ -737,7 +912,6 @@ class KuCoinAdapter:
                         average = float(val)
                         break
 
-        sym = _unify_kucoin_symbol(data.get("symbol"), futures=futures)
         return {
             "id": data.get("id") or data.get("orderId"),
             "clientOrderId": data.get("clientOid"),
@@ -773,23 +947,28 @@ class KuCoinAdapter:
                     return KuCoinAccountMode.uta
         except ExchangeError:
             pass
-        self.caps = KuCoinRuntimeCaps(account_mode=KuCoinAccountMode.classic)
+        self.caps = KuCoinRuntimeCaps(
+            account_mode=KuCoinAccountMode.classic,
+            margin_mode=self.caps.margin_mode,
+            position_mode=self.caps.position_mode,
+            contract_multiplier=self.caps.contract_multiplier,
+            private_ws=self.caps.private_ws,
+            reduce_only=self.caps.reduce_only,
+        )
         return KuCoinAccountMode.classic
 
     def set_position_mode(self, *, hedge: bool) -> None:
-        from signalpilot.exchange.kucoin_capabilities import KuCoinPositionMode
-
         if self.market_type != "usdt_swap":
             raise CapabilityError(f"{UNSUPPORTED}:hedge_mode_on_spot")
-        if hedge:
-            try:
-                self._request(
-                    "POST",
-                    "/api/v2/position/switchPositionMode",
-                    body={"symbol": "XBTUSDTM", "mode": "1"},
-                )
-            except ExchangeError as exc:
-                raise CapabilityError(f"{UNSUPPORTED}:hedge_mode") from exc
+        target = "1" if hedge else "0"
+        try:
+            self._request(
+                "POST",
+                "/api/v2/position/switchPositionMode",
+                body={"positionMode": target},
+            )
+        except ExchangeError as exc:
+            raise CapabilityError(f"{UNSUPPORTED}:position_mode_switch") from exc
         mode = KuCoinPositionMode.hedge if hedge else KuCoinPositionMode.one_way
         self.caps = KuCoinRuntimeCaps(
             account_mode=self.caps.account_mode,
@@ -807,12 +986,17 @@ class KuCoinAdapter:
                 self.load_markets()
                 meta = self._contract_meta.get(symbol)
             if meta and meta.get("multiplier") is not None:
-                return float(meta["multiplier"])
+                mult = float(meta["multiplier"])
+                if math.isfinite(mult) and mult > 0:
+                    return abs(mult)
             data = self._request(
                 "GET", "/api/v1/contracts/" + kucoin_symbol(symbol, futures=True), private=False
             )
             if isinstance(data, dict) and data.get("multiplier") is not None:
-                return float(data["multiplier"])
+                mult = float(data["multiplier"])
+                if math.isfinite(mult) and mult > 0:
+                    return abs(mult)
+            raise ExchangeError("missing_contract_multiplier")
         return 1.0
 
     def reconcile(self) -> dict[str, Any]:

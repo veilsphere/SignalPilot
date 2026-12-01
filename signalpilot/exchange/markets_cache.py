@@ -239,6 +239,7 @@ class CachedMarket:
     min_amount: str | None = None
     min_cost: str | None = None
     quote_increment: str | None = None
+    contract_multiplier: str | None = None
     fetched_at: str = ""
     source: str = ""
 
@@ -266,6 +267,8 @@ class CachedMarket:
         base, quote = "", ""
         if "/" in self.symbol:
             base, quote = self.symbol.split("/", 1)
+        mult_raw = increment_from_raw(self.contract_multiplier)
+        mult_f = float(mult_raw) if mult_raw is not None else None
         return MarketInfo(
             symbol=self.symbol,
             base=base,
@@ -279,6 +282,7 @@ class CachedMarket:
             min_amount=float(min_amount) if min_amount else 0.0,
             min_cost=float(min_cost) if min_cost else 0.0,
             active=True,
+            contract_multiplier=mult_f,
         )
 
 
@@ -296,6 +300,7 @@ def _record_from_dict(raw: dict[str, Any]) -> CachedMarket:
         min_amount=raw.get("min_amount"),
         min_cost=raw.get("min_cost"),
         quote_increment=raw.get("quote_increment"),
+        contract_multiplier=raw.get("contract_multiplier"),
         fetched_at=str(raw.get("fetched_at") or ""),
         source=str(raw.get("source") or ""),
     )

@@ -363,7 +363,7 @@
   "results_total_profit": "Session profit (USDT)",
   "results_total_loss": "Session loss (USDT)",
   "tip_kucoin_spot": "KuCoin needs a trading passphrase in addition to API key and secret. Save it under Setup step 2.",
-  "tip_kucoin_swap": "KuCoin futures uses the same API keys and passphrase. Choose the correct market type below before saving.",
+  "tip_kucoin_swap": "KuCoin futures uses the same API keys and passphrase. Classic accounts need USDT in the futures wallet (not only spot Trade). Choose the correct market type below before saving.",
   "intro_unknown": "Orders listed here could not be confirmed with the exchange yet. That is a safety review list — not “the market is unknown.”",
   "unknown_count": "Needs review",
   "unknown_empty_safe": "Good news: every order status is confirmed. Nothing is stuck in review.",

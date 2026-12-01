@@ -1,5 +1,15 @@
 # Test Report
 
+## Latest gate — 2026-12-01 (KuCoin USDT-M futures guards)
+
+```
+Command: .venv/bin/pytest -q --tb=no
+Passed: 660 | Failed: 0 | Skipped: 0
+Gate: PASS
+```
+
+**Scope:** Native KuCoin futures sizing (base↔lots), `reduceOnly` / isolated defaults, position-mode fail-closed on `connect()`, `availableBalance` equity, Flex Transfer helper (mocked). Not production-ready for live KuCoin futures until operator wallet/mode checks on real keys.
+
 ## Latest gate — 2026-12-01 (ChatGPT visual pass)
 
 ```

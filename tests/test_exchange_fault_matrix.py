@@ -129,13 +129,27 @@ def test_18_precision_step_floors_to_zero() -> None:
 def test_19_contract_multiplier() -> None:
     from signalpilot.exchange.kucoin import KUCOIN_FUTURES_URL
 
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v2/position/getPositionMode").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {"positionMode": 0}})
+    )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/contracts/XBTUSDTM").mock(
         return_value=httpx.Response(200, json={"code": "200000", "data": {"multiplier": "0.001"}})
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/contracts/active").mock(
         return_value=httpx.Response(
             200,
-            json={"code": "200000", "data": [{"symbol": "XBTUSDTM", "status": "Open", "lotSize": 1}]},
+            json={
+                "code": "200000",
+                "data": [
+                    {
+                        "symbol": "XBTUSDTM",
+                        "status": "Open",
+                        "lotSize": 1,
+                        "multiplier": 0.001,
+                        "tickSize": 0.1,
+                    }
+                ],
+            },
         )
     )
     ad = KuCoinAdapter(

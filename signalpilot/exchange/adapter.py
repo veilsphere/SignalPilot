@@ -36,6 +36,8 @@ class MarketInfo:
     min_amount: float = 0.0
     min_cost: float = 0.0
     active: bool = True
+    # USDT-M contract face value per lot (KuCoin multiplier); optional for spot.
+    contract_multiplier: float | None = None
 
 
 class ExchangeError(RuntimeError):

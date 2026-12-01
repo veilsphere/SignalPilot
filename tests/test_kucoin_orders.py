@@ -8,28 +8,51 @@ import httpx
 import pytest
 import respx
 
+from signalpilot.exchange.adapter import CapabilityError, ExchangeError
 from signalpilot.exchange.kucoin import (
     KUCOIN_FUTURES_URL,
     KUCOIN_SPOT_URL,
     KuCoinAdapter,
     kucoin_symbol,
 )
+from signalpilot.exchange.kucoin_capabilities import KuCoinPositionMode
 
 
-def _prime_market(ad: KuCoinAdapter, symbol: str = "BTC/USDT", *, futures: bool = False) -> None:
+def _mock_futures_guards() -> None:
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v2/position/getPositionMode").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {"positionMode": 0}})
+    )
+
+
+def _prime_market(
+    ad: KuCoinAdapter,
+    symbol: str = "BTC/USDT",
+    *,
+    futures: bool = False,
+    multiplier: float = 0.001,
+    lot_size: float = 1,
+) -> None:
     from signalpilot.exchange.adapter import MarketInfo
 
     base, _, quote = symbol.partition("/")
     if futures:
+        base_step = lot_size * multiplier
+        ad._contract_meta[symbol] = {
+            "venue_symbol": kucoin_symbol(symbol, futures=True),
+            "lotSize": lot_size,
+            "tickSize": 0.1,
+            "multiplier": multiplier,
+        }
         info = MarketInfo(
             symbol=symbol,
             base=base or "BTC",
             quote=quote or "USDT",
-            amount_increment="1",
+            amount_increment=str(base_step),
             price_increment="0.1",
-            amount_step=1,
+            amount_step=base_step,
             price_step=0.1,
-            min_amount=1,
+            min_amount=base_step,
+            contract_multiplier=multiplier,
         )
     else:
         info = MarketInfo(
@@ -58,6 +81,7 @@ def _spot_adapter() -> KuCoinAdapter:
 
 
 def _futures_adapter() -> KuCoinAdapter:
+    _mock_futures_guards()
     ad = KuCoinAdapter(
         api_key="k",
         api_secret="s",
@@ -77,20 +101,21 @@ def test_kucoin_symbol_btc_futures_maps_xbt() -> None:
 @respx.mock
 def test_normalize_order_futures_average_from_deal_value_without_deal_funds() -> None:
     ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
     raw = {
         "orderId": "fut-avg-1",
         "symbol": "XBTUSDTM",
         "isActive": False,
         "cancelExist": False,
         "filledSize": "2",
-        "dealValue": "120000",
+        "dealValue": "120",
         "price": "0",
         "avgDealPrice": "0",
         "size": "2",
     }
     out = ad._normalize_order(raw)
     assert out["status"] == "closed"
-    assert out["filled"] == pytest.approx(2.0)
+    assert out["filled"] == pytest.approx(0.002)
     assert out["average"] == pytest.approx(60_000.0)
     assert out["symbol"] == "BTC/USDT"
 
@@ -365,7 +390,8 @@ def test_load_markets_futures_xbt_alias_and_min_notional() -> None:
     assert "BTC/USDT" in markets
     assert "XBT/USDT" in markets
     mi = markets["BTC/USDT"]
-    assert mi.amount_step == 1
+    assert mi.amount_step == pytest.approx(0.001)
+    assert mi.contract_multiplier == pytest.approx(0.001)
     assert mi.price_step == 0.1
     assert mi.base == "BTC"
     mark = 60_000.0
@@ -422,10 +448,14 @@ def test_futures_create_order_body_leverage_and_symbol() -> None:
 
     ad = _futures_adapter()
     _prime_market(ad, "BTC/USDT", futures=True)
-    ad.create_order("BTC/USDT", "buy", "market", 1)
+    ad.create_order("BTC/USDT", "buy", "market", 0.001)
     assert body_seen is not None
     assert body_seen["symbol"] == "XBTUSDTM"
     assert body_seen["leverage"] == 1
+    assert body_seen["marginMode"] == "ISOLATED"
+    assert body_seen["positionSide"] == "BOTH"
+    assert body_seen["reduceOnly"] is False
+    assert body_seen["size"] == 1
 
 
 @respx.mock
@@ -444,7 +474,7 @@ def test_futures_create_order_margin_mode_from_params() -> None:
 
     ad = _futures_adapter()
     _prime_market(ad, "BTC/USDT", futures=True)
-    ad.create_order("BTC/USDT", "buy", "market", 1, params={"marginMode": "CROSS"})
+    ad.create_order("BTC/USDT", "buy", "market", 0.001, params={"marginMode": "CROSS"})
     assert body_seen is not None
     assert body_seen["symbol"] == "XBTUSDTM"
     assert body_seen["leverage"] == 1
@@ -528,3 +558,173 @@ def test_spot_load_markets_sets_ethfi_increments_from_venue() -> None:
     assert qty.ok and qty.amount == 19.21
     too_small = ad.amount_to_precision("ETHFI/USDT", 0.5, 1.23)
     assert not too_small.ok and too_small.reject_reason == "below_min_amount"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("mult", "base_qty", "expected_lots"),
+    [
+        (0.001, 0.001, "1"),
+        (1.0, 2.0, "2"),
+        (10.0, 20.0, "2"),
+        (100.0, 500.0, "5"),
+        (520000.0, 1_040_000.0, "2"),
+    ],
+)
+def test_futures_base_to_lots_conversion(mult: float, base_qty: float, expected_lots: str) -> None:
+    _mock_futures_guards()
+    ad = KuCoinAdapter(
+        api_key="k", api_secret="s", passphrase="p", mode="live", market_type="usdt_swap"
+    )
+    ad.connect()
+    _prime_market(ad, "COIN/USDT", futures=True, multiplier=mult, lot_size=1)
+    lots_s = ad._base_to_lots_payload("COIN/USDT", base_qty)
+    assert lots_s == expected_lots
+
+
+@respx.mock
+def test_futures_base_to_lots_fails_without_multiplier() -> None:
+    _mock_futures_guards()
+    ad = KuCoinAdapter(
+        api_key="k", api_secret="s", passphrase="p", mode="live", market_type="usdt_swap"
+    )
+    ad.connect()
+    _prime_market(ad, "COIN/USDT", futures=True, multiplier=1.0)
+    ad._contract_meta["COIN/USDT"].pop("multiplier", None)
+    with pytest.raises(ExchangeError, match="missing_contract_multiplier"):
+        ad._base_to_lots_payload("COIN/USDT", 1.0)
+
+
+@respx.mock
+def test_fetch_balance_futures_uses_available_balance_only() -> None:
+    _mock_futures_guards()
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/account-overview").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "code": "200000",
+                "data": {"availableBalance": "42.5", "accountEquity": "999", "availableMargin": "888"},
+            },
+        )
+    )
+    ad = _futures_adapter()
+    assert ad.fetch_balance_quote() == pytest.approx(42.5)
+
+
+@respx.mock
+def test_fetch_balance_futures_missing_available_balance() -> None:
+    _mock_futures_guards()
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/account-overview").mock(
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"accountEquity": "999"}},
+        )
+    )
+    ad = _futures_adapter()
+    with pytest.raises(ExchangeError, match="availableBalance"):
+        ad.fetch_balance_quote("USDT")
+
+
+@respx.mock
+def test_get_position_mode_official_and_hedge_refused() -> None:
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v2/position/getPositionMode").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {"positionMode": 1}})
+    )
+    ad = KuCoinAdapter(
+        api_key="k", api_secret="s", passphrase="p", mode="live", market_type="usdt_swap"
+    )
+    with pytest.raises(CapabilityError, match="hedge"):
+        ad.connect()
+
+
+@respx.mock
+def test_protective_stop_rejects_reduce_only_false() -> None:
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    with pytest.raises(CapabilityError, match="reduce_only"):
+        ad.place_protective_stop("BTC/USDT", "sell", 0.001, 50000.0, reduce_only=False)
+
+
+@respx.mock
+def test_futures_stop_order_body_reduce_only_and_isolated() -> None:
+    body_seen: dict | None = None
+
+    def post_orders(request: httpx.Request) -> httpx.Response:
+        nonlocal body_seen
+        body_seen = json.loads(request.content)
+        return httpx.Response(200, json={"code": "200000", "data": {"orderId": "s1"}})
+
+    respx.post(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(side_effect=post_orders)
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    ad.place_protective_stop("BTC/USDT", "sell", 0.001, 59000.0)
+    assert body_seen is not None
+    assert body_seen["reduceOnly"] is True
+    assert body_seen["marginMode"] == "ISOLATED"
+    assert body_seen["positionSide"] == "BOTH"
+    assert body_seen["size"] == 1
+
+
+@respx.mock
+def test_flex_transfer_trade_to_contract_official_body() -> None:
+    _mock_futures_guards()
+    bodies: list[dict] = []
+
+    def spot_post(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"code": "200000", "data": {"orderId": "t1"}})
+
+    respx.post(f"{KUCOIN_SPOT_URL}/api/v3/accounts/universal-transfer").mock(side_effect=spot_post)
+    ad = _futures_adapter()
+    ad.flex_transfer_trade_to_contract(10.0, client_order_id="xfer-1")
+    assert len(bodies) == 1
+    assert bodies[0]["type"] == "INTERNAL"
+    assert bodies[0]["fromAccountType"] == "TRADE"
+    assert bodies[0]["toAccountType"] == "CONTRACT"
+    assert bodies[0]["clientOid"] == "xfer-1"
+
+
+@respx.mock
+def test_normalize_futures_fill_converts_lots_to_base() -> None:
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    raw = {
+        "orderId": "n1",
+        "symbol": "XBTUSDTM",
+        "isActive": False,
+        "dealSize": "2",
+        "dealValue": "120000",
+        "size": "2",
+    }
+    out = ad._normalize_order(raw)
+    assert out["filled"] == pytest.approx(0.002)
+
+
+@respx.mock
+def test_fetch_position_converts_lots_to_base() -> None:
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/position").mock(
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"symbol": "XBTUSDTM", "currentQty": 3}},
+        )
+    )
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    pos = ad.fetch_position("BTC/USDT")
+    assert pos is not None
+    assert pos["contracts"] == pytest.approx(0.003)
+
+
+@respx.mock
+def test_get_position_mode_parses_official_response() -> None:
+    _mock_futures_guards()
+    ad = _futures_adapter()
+    assert ad.get_position_mode() == KuCoinPositionMode.one_way
+
+
+def test_kucoin_capabilities_reduce_only_true() -> None:
+    from signalpilot.exchange.capabilities import get_capabilities
+
+    caps = get_capabilities("kucoin")
+    assert caps.usdt_swap is True
+    assert caps.reduce_only is True
