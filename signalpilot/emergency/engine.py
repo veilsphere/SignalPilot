@@ -133,6 +133,28 @@ class EmergencyEngine:
         storage.append_risk_audit(self.conn, action="emergency_clear", detail="admin")
         return True
 
+    def clear_level_1(self, *, actor: str = "admin", source: str = "dashboard") -> bool:
+        """Resume new entries. Only clears L1; L2/L3 stay until a higher-privilege clear."""
+        if int(self.level) >= int(EmergencyLevel.level_2):
+            return False
+        if int(self.level) == int(EmergencyLevel.none):
+            return True
+        self.level = EmergencyLevel.none
+        self.reason = None
+        self.detail = None
+        self._persist()
+        from signalpilot.operator_audit import append_operator_audit
+
+        append_operator_audit(
+            self.conn,
+            action="resume_l1",
+            category="changes",
+            actor=actor,
+            source=source,
+            detail="L1 cleared; new entries allowed",
+        )
+        return True
+
     def allows_new_entries(self) -> bool:
         return int(self.level) < int(EmergencyLevel.level_1)
 

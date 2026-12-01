@@ -115,7 +115,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
             action TEXT NOT NULL,
             detail TEXT,
             config_version INTEGER,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            category TEXT,
+            actor TEXT,
+            source TEXT
         );
 
         CREATE TABLE IF NOT EXISTS state_transitions (
@@ -261,6 +264,14 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     ):
         if col not in rcols:
             conn.execute(f"ALTER TABLE market_regime ADD COLUMN {col} TEXT")
+    cur = conn.execute("PRAGMA table_info(risk_audit)")
+    acols = {row[1] for row in cur.fetchall()}
+    for col in ("category", "actor", "source"):
+        if col not in acols:
+            conn.execute(f"ALTER TABLE risk_audit ADD COLUMN {col} TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_risk_audit_id ON risk_audit(id DESC)"
+    )
     conn.commit()
 
 

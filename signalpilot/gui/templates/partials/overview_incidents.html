@@ -14,7 +14,20 @@
   </div>
   {% elif not glance.entry_gate_open %}
   <div class="alert warning" role="status">
-    <p>{{ t("overview_entry_paused") }} <a href="/system/emergency">{{ t("nav_emergency") }}</a></p>
+    <p>
+      {% set gr = glance.entry_gate_reason | default('') %}
+      {% if gr == 'worker_stopped' %}{{ t("operator_entries_reason_worker_stopped") }}
+      {% elif gr.startswith('emergency') %}{{ t("overview_entry_paused") }}
+      {% elif gr == 'killed' %}{{ t("operator_entries_reason_killed") }}
+      {% elif gr == 'regime_block' %}{{ t("operator_entries_reason_regime") }}
+      {% elif gr == 'awaiting_reconcile' %}{{ t("operator_entries_reason_reconcile") }}
+      {% else %}{{ t("overview_entry_paused") }}{% endif %}
+      <a href="/system/emergency">{{ t("nav_emergency") }}</a>
+    </p>
+  </div>
+  {% elif glance.entry_filter_block %}
+  <div class="alert warning" role="status">
+    <p>{{ t("operator_entries_open_but_filtered") }} <a href="/system/signals">{{ t("nav_signals") }}</a> · <a href="/system/audit">{{ t("nav_audit") }}</a></p>
   </div>
   {% endif %}
 {% endif %}

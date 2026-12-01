@@ -267,6 +267,16 @@ def start(
         manager = ExecutionManager(cfg, adapter, conn, risk_guard=guard)
         manager.mark_reconciled()
         manager.start()
+        from signalpilot.operator_audit import append_operator_audit
+
+        append_operator_audit(
+            conn,
+            action="worker_start",
+            category="system",
+            actor="cli",
+            source="cli",
+            detail=f"mode={cfg.mode.value} venue={cfg.exchange.name}",
+        )
         typer.echo(f"mode={cfg.mode.value} state=running venue={cfg.exchange.name}")
 
         tg_stop = threading.Event()

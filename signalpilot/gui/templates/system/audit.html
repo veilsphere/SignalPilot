@@ -7,31 +7,63 @@
   {% set pro_help_key = "pro_help_audit" %}
   {% include "partials/pro_page_header.html" %}
 
-  {% set pro_chips = [{"label": t("pro_summary_total"), "value": rows|length}] %}
+  <p class="muted small audit-tz-note">{{ t("audit_tz_note") }}</p>
+
+  {% set pro_chips = [
+    {"label": t("pro_summary_total"), "value": audit_total},
+    {"label": t("audit_col_category"), "value": t("audit_filter_" + (audit_filter or "all"))},
+  ] %}
   {% include "partials/pro_summary_strip.html" %}
+
+  <nav class="audit-filters" aria-label="{{ t('audit_filters_aria') }}">
+    {% set cats = ["all"] + (audit_categories | list) %}
+    {% for cat in cats %}
+      <a class="audit-filter{% if audit_filter == cat %} is-active{% endif %}"
+         href="/system/audit{% if cat != 'all' %}?filter={{ cat }}{% endif %}">{{ t("audit_filter_" + cat) }}</a>
+    {% endfor %}
+  </nav>
 
   <div class="card table-card pro-table-panel">
     {% if rows %}
     <div class="table-wrap">
-      <table class="data-table" data-sortable>
+      <table class="data-table audit-table">
         <thead>
           <tr>
-            <th data-sort>{{ t("col_created") }}</th>
-            <th data-sort>{{ t("col_action") }}</th>
-            <th data-sort>{{ t("col_detail") }}</th>
+            <th>{{ t("col_created") }}</th>
+            <th>{{ t("audit_col_category") }}</th>
+            <th>{{ t("audit_col_event") }}</th>
+            <th>{{ t("audit_col_actor") }}</th>
+            <th>{{ t("col_detail") }}</th>
           </tr>
         </thead>
         <tbody>
         {% for r in rows %}
-          <tr>
-            <td class="tabular-nums">{{ r.created_at }}</td>
-            <td><span class="sp-status-chip">{{ r.action }}</span></td>
-            <td>{{ r.detail or "—" }}</td>
+          <tr class="audit-row audit-row-{{ r.category }}">
+            <td class="tabular-nums audit-time" dir="ltr">{{ r.created_at_berlin or r.created_at }}</td>
+            <td><span class="sp-status-chip audit-cat audit-cat-{{ r.category }}">{{ t("audit_filter_" + r.category) }}</span></td>
+            <td>
+              {% set action_key = "audit_action_" + r.action %}
+              <span class="audit-action">{{ t(action_key) if t(action_key) != action_key else r.action }}</span>
+            </td>
+            <td class="muted small">{{ r.actor or r.source or "—" }}</td>
+            <td class="audit-detail">{{ r.detail or "—" }}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
+    {% if audit_pages and audit_pages > 1 %}
+    <nav class="audit-pager" aria-label="{{ t('audit_pager_aria') }}">
+      {% set q = "filter=" + audit_filter + "&" if audit_filter and audit_filter != "all" else "" %}
+      {% if audit_page > 1 %}
+      <a class="btn sp-btn-outline" href="/system/audit?{{ q }}page={{ audit_page - 1 }}">{{ t("audit_page_prev") }}</a>
+      {% endif %}
+      <span class="muted small">{{ t("audit_page_status").replace("{page}", audit_page|string).replace("{pages}", audit_pages|string) }}</span>
+      {% if audit_page < audit_pages %}
+      <a class="btn sp-btn-outline" href="/system/audit?{{ q }}page={{ audit_page + 1 }}">{{ t("audit_page_next") }}</a>
+      {% endif %}
+    </nav>
+    {% endif %}
     {% else %}
     {% with empty_title_key="empty_audit_title", empty_body_key="empty_audit_hint", empty_hint_key="" %}
     {% include "partials/pro_empty.html" %}

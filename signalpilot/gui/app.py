@@ -107,8 +107,31 @@ def create_app(
     app.state.probe_cache = {}
     app.state.telegram_operator = None
 
+    def _audit_http(action: str, *, detail: str, category: str = "errors") -> None:
+        try:
+            from signalpilot.gui.configio import load_app_config as _load
+            from signalpilot.gui.operator_context import db_conn_for_cfg
+            from signalpilot.operator_audit import append_operator_audit
+
+            cfg = _load(cfg_path if cfg_path.is_file() else None)
+            conn = db_conn_for_cfg(cfg, resolved_data)
+            try:
+                append_operator_audit(
+                    conn,
+                    action=action,
+                    category=category,
+                    actor="system",
+                    source="gui",
+                    detail=detail,
+                )
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001
+            logger.exception("failed to write http audit")
+
     @app.on_event("startup")
     def _telegram_operator_start() -> None:
+        _audit_http("gui_start", detail=f"gui bound to {host}", category="system")
         from signalpilot.notify.telegram_operator import TelegramOperatorService
 
         svc = TelegramOperatorService(
@@ -128,10 +151,35 @@ def create_app(
         if svc is not None:
             svc.shutdown()
 
+    @app.exception_handler(Exception)
+    async def _unhandled_error(request: Request, exc: Exception) -> Response:
+        if isinstance(exc, (HTTPException, StarletteHTTPException)):
+            if exc.status_code == 405:
+                redirected = _redirect_post_only_405(request)
+                if redirected is not None:
+                    return redirected
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        logger.exception("unhandled gui error path=%s", request.url.path)
+        _audit_http(
+            "app_error",
+            detail=f"{request.method} {request.url.path} {type(exc).__name__}",
+        )
+        return JSONResponse({"detail": "internal_error"}, status_code=500)
+
     @app.middleware("http")
     async def ensure_lang_cookie(request: Request, call_next: Any) -> Response:
         response: Response = await call_next(request)
         path = request.url.path
+        if (
+            not path.startswith("/static")
+            and not path.startswith("/favicon")
+            and response.status_code >= 400
+            and response.status_code not in {301, 302, 303, 304, 307, 308}
+        ):
+            _audit_http(
+                "http_error",
+                detail=f"{request.method} {path} -> {response.status_code}",
+            )
         # /lang and /theme routes set cookies themselves — do not clobber.
         if LANG_COOKIE not in request.cookies and not path.startswith("/lang/"):
             lang = resolve_lang(

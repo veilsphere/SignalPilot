@@ -101,9 +101,10 @@ def apply_filters(
     mode = Mode(operator_mode) if isinstance(operator_mode, str) else (operator_mode or Mode.live)
     if config.drop_paper_or_inactive:
         if _is_inactive(signal):
-            return FilterResult(False, "paper_or_inactive")
+            # Distinct from paper-channel so the dashboard does not look "disabled".
+            return FilterResult(False, "signal_inactive")
         if mode not in _ACCEPTS_SITE_PAPER_CHANNELS and _is_site_paper(signal):
-            return FilterResult(False, "paper_or_inactive")
+            return FilterResult(False, "site_paper")
 
     if config.require_known_side and signal.side is None:
         return FilterResult(False, "side_unknown")

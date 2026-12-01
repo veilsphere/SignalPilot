@@ -55,16 +55,28 @@ class MarketRegimeConsumer:
             candle_close_time=_optional_text(payload.get("candle_close_time")),
             as_of=_optional_text(payload.get("as_of")),
         )
+        previous = self._cached.state if self._cached is not None else None
         storage.save_market_regime(self.conn, regime)
         self._cached = regime
-        storage.append_state_transition(
-            self.conn,
-            entity_type="regime",
-            entity_id="global",
-            from_state=None,
-            to_state=state.value,
-            detail=regime.source,
-        )
+        if previous != state.value:
+            storage.append_state_transition(
+                self.conn,
+                entity_type="regime",
+                entity_id="global",
+                from_state=previous,
+                to_state=state.value,
+                detail=regime.source,
+            )
+            from signalpilot.operator_audit import append_operator_audit
+
+            append_operator_audit(
+                self.conn,
+                action="regime_change",
+                category="system",
+                actor="system",
+                source=regime.source or "regime",
+                detail=f"{previous or '—'} → {state.value}",
+            )
         return state
 
     def effective_state(self, *, now: datetime | None = None) -> RegimeState:

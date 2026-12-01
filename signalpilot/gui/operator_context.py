@@ -10,7 +10,71 @@ from signalpilot.emergency.engine import EmergencyEngine
 from signalpilot.execution.guardian import audit_protection
 from signalpilot.execution.unknown_guard import count_unresolved_unknown
 from signalpilot.gui.botctl import BotStatus
+from signalpilot.operator_audit import record_entry_gate_if_changed
+from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.storage import db as storage
+
+_FILTERED_REASONS = frozenset(
+    {"paper_or_inactive", "site_paper", "signal_inactive"}
+)
+
+
+def _reconcile_state(conn: sqlite3.Connection, *, cfg: AppConfig, bot_running: bool) -> str:
+    if not bot_running:
+        return "unavailable"
+    if not cfg.recovery.block_entries_until_reconciled:
+        return "ok"
+    row = conn.execute(
+        "SELECT created_at FROM risk_audit WHERE action LIKE '%reconcile%' "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return "ok" if row else "pending"
+
+
+def _recent_filter_block(conn: sqlite3.Connection) -> str | None:
+    """If recent signals were only skipped as paper/inactive, return that reason."""
+    rows = conn.execute(
+        "SELECT skip_reason FROM processed_signals "
+        "ORDER BY last_seen_at DESC LIMIT 20"
+    ).fetchall()
+    skips = [str(r[0]) for r in rows if r[0]]
+    if not skips:
+        return None
+    filtered = [r for r in skips if r in _FILTERED_REASONS]
+    if filtered and len(filtered) == len(skips):
+        # Prefer a specific reason when they all match one code.
+        uniq = set(filtered)
+        if len(uniq) == 1:
+            return next(iter(uniq))
+        return "paper_or_inactive"
+    return None
+
+
+def entry_gate_status(
+    conn: sqlite3.Connection,
+    *,
+    cfg: AppConfig,
+    bot: BotStatus,
+    killed: bool,
+) -> tuple[bool, str]:
+    """Return (open, machine reason) for new entries — operator-visible gates only.
+
+    Does not treat a missing reconcile audit row as a closed gate: the running
+    worker reconciles in memory at startup, and a missing log must not flip the
+    dashboard to 'disabled' while the process is already accepting entries.
+    """
+    emerg_engine = EmergencyEngine(conn)
+    level = int(emerg_engine.level)
+    if killed:
+        return False, "killed"
+    if not emerg_engine.allows_new_entries():
+        return False, f"emergency_l{level}"
+    if not bot.running:
+        return False, "worker_stopped"
+    regime = MarketRegimeConsumer(conn)
+    if not regime.allows_new_entries():
+        return False, "regime_block"
+    return True, "open"
 
 
 def operator_glance(
@@ -28,14 +92,17 @@ def operator_glance(
     unresolved_unknown = count_unresolved_unknown(conn)
     critical = len(guardian.unprotected) + unresolved_unknown + (1 if killed else 0)
 
-    entry_open = emerg_engine.allows_new_entries() and not killed and bot.running
-    reconcile_state = "unavailable"
-    if bot.running:
-        row = conn.execute(
-            "SELECT created_at FROM risk_audit WHERE action LIKE '%reconcile%' "
-            "ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        reconcile_state = "ok" if row else "pending"
+    entry_open, entry_reason = entry_gate_status(conn, cfg=cfg, bot=bot, killed=killed)
+    try:
+        record_entry_gate_if_changed(
+            conn, open=entry_open, reason=entry_reason, actor="system", source="dashboard"
+        )
+    except Exception:
+        # Glance must never fail the page if audit write has a problem.
+        pass
+
+    reconcile_state = _reconcile_state(conn, cfg=cfg, bot_running=bool(bot.running))
+    filter_block = _recent_filter_block(conn) if entry_open else None
 
     mode = cfg.mode.value
     armed = mode == Mode.live.value and not killed
@@ -43,6 +110,8 @@ def operator_glance(
         "emerg_level": int(emerg.level),
         "emerg_reason": emerg.reason,
         "entry_gate_open": entry_open,
+        "entry_gate_reason": entry_reason,
+        "entry_filter_block": filter_block,
         "open_positions_count": len(open_positions),
         "protected_count": protected,
         "unresolved_unknown": unresolved_unknown,

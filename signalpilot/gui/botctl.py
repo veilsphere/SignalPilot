@@ -45,11 +45,14 @@ class BotController:
     def status(self) -> BotStatus:
         if self._unit:
             probe = unit_is_running(self._unit)
-            return BotStatus(
-                running=probe.running,
-                pid=None,
-                log_path=self.log_path,
-            )
+            if probe.running:
+                return BotStatus(
+                    running=True,
+                    pid=None,
+                    log_path=self.log_path,
+                )
+            # The detached unit may be installed but not yet adopted. A
+            # dashboard-spawned child (gui_bot.pid) can still be the live worker.
         pid = self._read_pid()
         if pid is None:
             return BotStatus(running=False, log_path=self.log_path)

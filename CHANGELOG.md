@@ -2,6 +2,13 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Operator audit log and honest entry gate (2026-12-01)
+
+- `/system/audit` is a readable operator log (Europe/Berlin times, filters, pagination): setting changes, logins and failed logins (no passwords), worker start/stop, emergency L1 pause/resume, entry-gate flips with reason, Telegram commands (no tokens), entered/skipped signals, HTTP 4xx/5xx and application errors, dashboard start, and regime changes only when the state actually changes.
+- The "New entries" card states the real reason (worker stopped, emergency, kill switch, regime) instead of a generic disabled label when live mode is armed. A dashboard Resume control clears L1 (L2/L3 stay). When the gate is open but MyTraderBot rows are paper or inactive, the bar and overview say so.
+- Skip reasons distinguish `site_paper` and `signal_inactive`. `BotController.status` still sees a live child pid if the detached trader unit is not running. Startup reconcile is written to the audit log. Identical CAUTION regime ticks no longer flood `state_transitions`.
+- Tests: `tests/test_operator_audit.py` (and updated filter tests); pytest **564** passed.
+
 ### Telegram admin panel, workers, and reports (2026-12-01)
 
 - `/start` `/menu` `/home` open a welcome admin panel (not start-worker); worker start is `/worker_start` with confirm; LIVE refuses immediately from Telegram.

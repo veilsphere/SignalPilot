@@ -142,6 +142,17 @@ class SignalPoller:
                 )
                 events.append(event)
                 self._emit(event)
+                from signalpilot.operator_audit import append_operator_audit
+
+                append_operator_audit(
+                    self.conn,
+                    action="signal_skipped",
+                    category="trading",
+                    actor="worker",
+                    source="poller",
+                    detail=f"{signal.id} {signal.symbol or ''}".strip(),
+                    reason=result.reason,
+                )
             return events
 
         existing = storage.get_processed(self.conn, signal.id)

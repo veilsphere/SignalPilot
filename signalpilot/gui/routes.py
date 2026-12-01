@@ -72,6 +72,12 @@ from signalpilot.gui.i18n import (
     t,
 )
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.operator_audit import (
+    CATEGORIES,
+    PAGE_SIZE,
+    append_operator_audit,
+    list_operator_audit,
+)
 from signalpilot.gui.public_tickers import fetch_header_tickers, format_change, format_last
 from signalpilot.gui.telegram_view import (
     build_telegram_page_state,
@@ -243,6 +249,7 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/control/kill": "/",
     "/test-connection": "/",
     "/control/pause-l1": "/system/emergency",
+    "/control/resume-l1": "/system/emergency",
     "/control/emergency/l2": "/system/emergency",
     "/control/emergency/l3": "/system/emergency",
     "/system/updates/check": "/system/updates",
@@ -286,6 +293,37 @@ def _paths(request: Request) -> tuple[Path, Path, Path]:
     config_path: Path = request.app.state.config_path
     data_dir: Path = request.app.state.data_dir
     return root, config_path, data_dir
+
+
+def _audit_event(
+    request: Request,
+    *,
+    action: str,
+    category: str,
+    detail: str | None = None,
+    reason: str | None = None,
+    source: str = "dashboard",
+    actor: str = "admin",
+) -> None:
+    """Best-effort audit write; never breaks the operator action."""
+    try:
+        _, config_path, data_dir = _paths(request)
+        cfg = load_app_config(config_path if config_path.is_file() else None)
+        conn = db_conn_for_cfg(cfg, data_dir)
+        try:
+            append_operator_audit(
+                conn,
+                action=action,
+                category=category,
+                actor=actor,
+                source=source,
+                detail=detail,
+                reason=reason,
+            )
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001
+        logger.exception("failed to write operator audit action=%s", action)
 
 
 def _status_payload(request: Request) -> dict[str, Any]:
@@ -541,10 +579,12 @@ def login_submit(
     data_dir: Path = request.app.state.data_dir
     ip = client_ip(request)
     if is_login_locked(ip):
+        _audit_event(request, action="login_fail", category="auth", detail=f"lockout ip={ip}", source="login")
         return RedirectResponse("/login?error=lockout", status_code=303)
     if not password_is_set(data_dir):
         if not verify_username(username):
             record_login_failure(ip)
+            _audit_event(request, action="login_fail", category="auth", detail=f"bad_username ip={ip}", source="login")
             return RedirectResponse("/login?error=wrong", status_code=303)
         chosen = (new_password or password).strip()
         confirm = (confirm_password or new_password or password).strip()
@@ -556,15 +596,19 @@ def login_submit(
             return RedirectResponse("/login?error=password", status_code=303)
         clear_login_failures(ip)
         mark_authenticated(request)
+        _audit_event(request, action="login_ok", category="auth", detail="password_set", source="login")
         return RedirectResponse("/?flash=saved", status_code=303)
     if not verify_username(username):
         record_login_failure(ip)
+        _audit_event(request, action="login_fail", category="auth", detail=f"bad_username ip={ip}", source="login")
         return RedirectResponse("/login?error=wrong", status_code=303)
     if verify_password(data_dir, password):
         clear_login_failures(ip)
         mark_authenticated(request)
+        _audit_event(request, action="login_ok", category="auth", detail=f"ip={ip}", source="login")
         return RedirectResponse("/", status_code=303)
     record_login_failure(ip)
+    _audit_event(request, action="login_fail", category="auth", detail=f"bad_password ip={ip}", source="login")
     return RedirectResponse("/login?error=wrong", status_code=303)
 
 
@@ -580,6 +624,7 @@ def logout(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
     if bad:
         return bad
     clear_session(request)
+    _audit_event(request, action="logout", category="auth", source="login")
     return RedirectResponse("/login", status_code=303)
 
 
@@ -746,6 +791,7 @@ async def setup_save(
     except OSError:
         logger.exception("Failed to write env settings")
         return _config_write_redirect("/setup")
+    _audit_event(request, action="config_change", category="changes", detail="setup saved")
     return RedirectResponse("/setup?flash=saved", status_code=303)
 
 
@@ -795,6 +841,7 @@ def mode_save(
     failed = _save_config_or_redirect(cfg, config_path, error_target="/mode")
     if failed:
         return failed
+    _audit_event(request, action="config_change", category="changes", detail="mode saved")
     return RedirectResponse("/mode?flash=saved", status_code=303)
 
 
@@ -837,6 +884,7 @@ def risk_save(
     failed = _save_config_or_redirect(cfg, config_path, error_target="/risk")
     if failed:
         return failed
+    _audit_event(request, action="config_change", category="changes", detail="risk settings saved")
     return RedirectResponse("/risk?flash=saved", status_code=303)
 
 
@@ -895,6 +943,7 @@ def filters_save(
     failed = _save_config_or_redirect(cfg, config_path, error_target="/filters")
     if failed:
         return failed
+    _audit_event(request, action="config_change", category="changes", detail="signal filters saved")
     return RedirectResponse("/filters?flash=saved", status_code=303)
 
 
@@ -968,6 +1017,7 @@ def simple_start(
         logger.exception("Failed to write application config")
         return _config_write_redirect("/")
     BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
     flash = "started"
     if mode_choice == "paper" and not trading_keys_ready(env_path, cfg):
         flash = "started_keys_warn"
@@ -991,6 +1041,7 @@ def control_start(request: Request, csrf_token: str = Form(...)) -> RedirectResp
             return failed
     cfg = load_app_config(config_path)
     BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
     return RedirectResponse("/?flash=started", status_code=303)
 
 
@@ -1004,6 +1055,7 @@ def control_stop(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
         return bad
     _, _, data_dir = _paths(request)
     BotController(data_dir).stop()
+    _audit_event(request, action="worker_stop", category="system", source="dashboard")
     return RedirectResponse("/?flash=stopped", status_code=303)
 
 
@@ -1025,6 +1077,7 @@ def control_kill(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
     finally:
         conn.close()
     BotController(data_dir).stop()
+    _audit_event(request, action="worker_kill", category="changes", source="dashboard")
     return RedirectResponse("/?flash=killed", status_code=303)
 
 
@@ -1083,8 +1136,36 @@ def control_pause_l1(request: Request, csrf_token: str = Form(...)) -> RedirectR
             detail="dashboard",
             trigger_key="gui:l1",
         )
+        append_operator_audit(
+            conn,
+            action="pause_l1",
+            category="changes",
+            actor="admin",
+            source="dashboard",
+            detail="L1 pause — new entries blocked",
+        )
     finally:
         conn.close()
+    return RedirectResponse("/system/emergency?flash=saved", status_code=303)
+
+
+@router.post("/control/resume-l1")
+def control_resume_l1(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        ok = EmergencyEngine(conn).clear_level_1(actor="admin", source="dashboard")
+    finally:
+        conn.close()
+    if not ok:
+        return RedirectResponse("/system/emergency?error=emergency_confirm", status_code=303)
     return RedirectResponse("/system/emergency?flash=saved", status_code=303)
 
 
@@ -1296,15 +1377,30 @@ def system_transitions(request: Request) -> Any:
 def system_audit(request: Request) -> Any:
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
+    raw_cat = (request.query_params.get("filter") or "").strip().lower()
+    category = raw_cat if raw_cat in CATEGORIES else None
+    try:
+        page = int(request.query_params.get("page") or "1")
+    except ValueError:
+        page = 1
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        cur = conn.execute(
-            "SELECT action, detail, created_at FROM risk_audit ORDER BY id DESC LIMIT 50"
-        )
-        rows = [dict(r) for r in cur.fetchall()]
+        rows, total = list_operator_audit(conn, category=category, page=page, page_size=PAGE_SIZE)
     finally:
         conn.close()
-    return _system_template(request, "system/audit.html", rows=rows)
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(max(1, page), pages)
+    return _system_template(
+        request,
+        "system/audit.html",
+        rows=rows,
+        audit_total=total,
+        audit_page=page,
+        audit_pages=pages,
+        audit_filter=category or "all",
+        audit_categories=CATEGORIES,
+        audit_page_size=PAGE_SIZE,
+    )
 
 
 def _updates_htmx(request: Request) -> bool:
@@ -1431,6 +1527,7 @@ def system_telegram_save(
     svc = getattr(request.app.state, "telegram_operator", None)
     if svc is not None:
         svc.reload()
+    _audit_event(request, action="config_change", category="changes", detail="telegram settings saved")
     return RedirectResponse("/system/telegram?flash=telegram_saved", status_code=303)
 
 

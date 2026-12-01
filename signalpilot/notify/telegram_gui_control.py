@@ -55,20 +55,7 @@ class GuiTelegramControl:
             if guard.state.killed:
                 return False
             engine = EmergencyEngine(conn)
-            if int(engine.level) == int(EmergencyLevel.level_1):
-                storage.save_emergency(
-                    conn,
-                    storage.PersistedEmergency(level=0, reason=None, detail=None),
-                )
-                storage.append_state_transition(
-                    conn,
-                    entity_type="emergency",
-                    entity_id="global",
-                    from_state="L1",
-                    to_state="L0",
-                    detail="telegram_resume",
-                )
-            return True
+            return engine.clear_level_1(actor="admin", source="telegram")
         finally:
             conn.close()
 

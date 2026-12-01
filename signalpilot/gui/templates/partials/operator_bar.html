@@ -4,6 +4,7 @@
 {% set emerg = glance.emerg_level | int %}
 {% set open_n = glance.open_positions_count | int %}
 {% set prot_n = glance.protected_count | int %}
+{% set gate_reason = glance.entry_gate_reason | default('') %}
 <header class="operator sp-safety-bar{% if simple_op %} operator-simple{% endif %}" id="operator" role="region" aria-label="{{ t('operator_bar_aria') }}">
   <div class="sp-safety-cluster">
     <div class="sp-safety-card">
@@ -41,18 +42,31 @@
       <p class="sp-safety-label">{{ t("operator_entries_title") }}</p>
       <p class="sp-safety-value">
         {% if glance.entry_gate_open %}
-        <span class="pill connected" data-entry-gate="open">{{ t("operator_entries_open") }}</span>
-        {% elif emerg >= 1 or glance.armed_label == 'armed' %}
-        <span class="pill warning" data-entry-gate="blocked">{{ t("operator_entries_blocked") }}</span>
+        <span class="pill connected" data-entry-gate="open" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_open") }}</span>
+        {% elif gate_reason == 'worker_stopped' %}
+        <span class="pill neutral" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_worker_stopped") }}</span>
+        {% elif gate_reason.startswith('emergency') %}
+        <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_emergency") }}</span>
+        {% elif gate_reason == 'killed' %}
+        <span class="pill danger" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_killed") }}</span>
+        {% elif gate_reason == 'regime_block' %}
+        <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_regime") }}</span>
+        {% elif gate_reason == 'awaiting_reconcile' %}
+        <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_reconcile") }}</span>
         {% else %}
-        <span class="pill neutral" data-entry-gate="blocked">{{ t("operator_entries_blocked_neutral") }}</span>
+        <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_blocked") }}</span>
         {% endif %}
       </p>
       <p class="sp-safety-caption muted small">
-        {% if glance.entry_gate_open %}{{ t("operator_entries_open") }}
-        {% elif emerg >= 1 %}{{ t("operator_safety_l1_hint") }}
-        {% elif glance.armed_label == 'armed' %}{{ t("operator_entries_blocked") }}
-        {% else %}{{ t("operator_entries_hint_idle") }}{% endif %}
+        {% if glance.entry_gate_open and glance.entry_filter_block %}
+          {{ t("operator_entries_open_but_filtered") }}
+        {% elif glance.entry_gate_open %}{{ t("operator_entries_open") }}
+        {% elif gate_reason == 'worker_stopped' %}{{ t("operator_entries_hint_idle") }}
+        {% elif gate_reason.startswith('emergency') %}{{ t("operator_safety_l1_hint") }}
+        {% elif gate_reason == 'killed' %}{{ t("operator_entries_reason_killed") }}
+        {% elif gate_reason == 'regime_block' %}{{ t("operator_entries_reason_regime") }}
+        {% elif gate_reason == 'awaiting_reconcile' %}{{ t("operator_entries_reason_reconcile") }}
+        {% else %}{{ t("operator_entries_blocked") }}{% endif %}
       </p>
     </div>
     {% if not simple_op %}
@@ -89,10 +103,18 @@
     </dl>
     {% endif %}
   </div>
+  {% if emerg == 1 %}
+  <form method="post" action="/control/resume-l1" class="op-pause-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <button type="submit" class="btn primary" title="{{ t('operator_resume_l1_hint') }}">{{ t("operator_resume_l1") }}</button>
+    <p class="muted small op-pause-hint">{{ t("operator_resume_l1_hint") }}</p>
+  </form>
+  {% else %}
   <form method="post" action="/control/pause-l1" class="op-pause-form">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
     <button type="submit" class="btn pause-btn" title="{{ t('operator_pause_l1_hint') }}">{{ t("operator_pause_l1") }}</button>
     <p class="muted small op-pause-hint">{{ t("operator_pause_l1_hint") }}</p>
   </form>
+  {% endif %}
 </header>
 {% endif %}

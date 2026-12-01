@@ -84,6 +84,16 @@ class ExecutionManager:
 
     def mark_reconciled(self) -> None:
         self.reconciled = True
+        from signalpilot.operator_audit import append_operator_audit
+
+        append_operator_audit(
+            self.conn,
+            action="reconcile_complete",
+            category="system",
+            actor="system",
+            source="worker",
+            detail="startup reconcile finished; new entries may proceed",
+        )
 
     def start(self) -> None:
         if self.state == ProcessState.killed or self.risk_guard.state.killed:
@@ -128,6 +138,17 @@ class ExecutionManager:
         ok = bool(result.get("ok"))
         if ok:
             storage.complete_queue_for_signal(self.conn, signal.id, status="done")
+            from signalpilot.operator_audit import append_operator_audit
+
+            if result.get("reason") != "already_open":
+                append_operator_audit(
+                    self.conn,
+                    action="signal_entered",
+                    category="trading",
+                    actor="worker",
+                    source="worker",
+                    detail=f"{signal.id} {signal.symbol or ''}".strip(),
+                )
             existing = storage.get_processed(self.conn, signal.id)
             if existing is not None and existing.raw_hash and existing.skip_reason:
                 storage.upsert_processed(

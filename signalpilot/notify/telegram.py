@@ -112,6 +112,44 @@ class TelegramNotifier:
         self._chat_lang: dict[int, str] = dict(chat_languages or {})
         self._rate: dict[int, list[float]] = {}
 
+    def _audit_operator(self, *, verb: str, chat_id: int, kind: str = "command") -> None:
+        """Record a Telegram operator action. Never logs tokens or raw update URLs."""
+        verb = (verb or "").split()[0].strip()
+        if not verb:
+            return
+        try:
+            from signalpilot.operator_audit import append_operator_audit
+            from signalpilot.storage import db as storage
+
+            conn = None
+            close = False
+            ctl = self.execution_control
+            manager = getattr(ctl, "_manager", None) if ctl is not None else None
+            if manager is not None and getattr(manager, "conn", None) is not None:
+                conn = manager.conn
+            else:
+                cfg = getattr(ctl, "_cfg", None)
+                db_path = getattr(cfg, "db_path", None) if cfg is not None else None
+                if db_path is not None:
+                    conn = storage.connect(db_path)
+                    close = True
+            if conn is None:
+                return
+            try:
+                append_operator_audit(
+                    conn,
+                    action="telegram_command",
+                    category="telegram",
+                    actor=f"chat:{int(chat_id)}",
+                    source="telegram",
+                    detail=f"{kind} {verb}",
+                )
+            finally:
+                if close:
+                    conn.close()
+        except Exception:  # noqa: BLE001
+            logger.exception("telegram audit failed")
+
     def is_allowed(self, chat_id: int) -> bool:
         if chat_id <= 0:
             return False
@@ -226,6 +264,17 @@ class TelegramNotifier:
             return CommandResponse("")
         if not self._rate_ok(chat_id):
             return CommandResponse(self._tr(chat_id, "telegram_rate_limited"))
+        raw = data or ""
+        if raw.startswith(CALLBACK_CONFIRM_PREFIX):
+            verb = "callback:confirm"
+        elif raw.startswith(CALLBACK_LANG_PREFIX):
+            verb = "callback:language"
+        else:
+            # Panel ids only — never log a token-bearing payload.
+            verb = raw.split(":")[0:3]
+            verb = ":".join(verb)[:80]
+        if verb:
+            self._audit_operator(verb=verb, chat_id=chat_id, kind="callback")
         if data == CALLBACK_CANCEL:
             self._pending_confirm.pop(chat_id, None)
             return CommandResponse(self._tr(chat_id, "telegram_confirm_cancelled"))
@@ -258,6 +307,9 @@ class TelegramNotifier:
     def handle_command(self, text: str, *, chat_id: int) -> CommandResponse:
         if not self.is_allowed(chat_id):
             return CommandResponse("")
+        verb = ((text or "").strip().split() or [""])[0].lower()
+        if verb and verb != "/confirm":
+            self._audit_operator(verb=verb, chat_id=chat_id, kind="command")
         if not self._rate_ok(chat_id):
             return CommandResponse(self._tr(chat_id, "telegram_rate_limited"))
         parts = (text or "").strip().split()
@@ -287,6 +339,7 @@ class TelegramNotifier:
             pending_cmd = self.consume_confirm(chat_id, parts[1])
             if not pending_cmd:
                 return CommandResponse(self._tr(chat_id, "telegram_confirm_invalid"))
+            self._audit_operator(verb=str(pending_cmd), chat_id=chat_id, kind="confirm")
             return self._execute_confirmed(pending_cmd, chat_id)
         if cmd == "/help":
             return CommandResponse(self._tr(chat_id, "telegram_help_text"))

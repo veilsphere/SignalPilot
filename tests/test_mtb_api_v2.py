@@ -395,6 +395,6 @@ def test_channel_paper_filter() -> None:
         raw={"id": "p", "channel": "paper"},
     )
     live = paper.model_copy(update={"channel": "live", "raw": {"id": "p", "channel": "live"}})
-    assert apply_filters(paper, cfg, operator_mode=Mode.live).reason == "paper_or_inactive"
+    assert apply_filters(paper, cfg, operator_mode=Mode.live).reason == "site_paper"
     assert apply_filters(paper, cfg, operator_mode=Mode.paper).accepted is True
     assert apply_filters(live, cfg, operator_mode=Mode.live).accepted is True

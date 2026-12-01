@@ -2176,3 +2176,42 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
 .telegram-page .masked {
   margin-bottom: 0.25rem;
 }
+
+/* Operator audit log */
+.audit-tz-note { margin-top: 0; }
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.audit-filter {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.85rem;
+  background: var(--bg-elevated);
+}
+.audit-filter:hover { color: var(--fg); border-color: var(--fg); }
+.audit-filter.is-active {
+  color: var(--fg);
+  border-color: var(--sp-green, #00e4ac);
+  background: color-mix(in srgb, var(--sp-green, #00e4ac) 14%, var(--bg-elevated));
+}
+.audit-table td { vertical-align: top; }
+.audit-detail { max-width: 42rem; overflow-wrap: anywhere; }
+.audit-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.audit-cat-errors { border-color: var(--danger); color: var(--danger); }
+.audit-cat-changes { border-color: var(--warn, #d97706); color: var(--warn, #d97706); }
+.audit-cat-trading { border-color: var(--sp-green, #00e4ac); color: var(--sp-green, #00e4ac); }
+.audit-row-errors { background: color-mix(in srgb, var(--danger) 6%, transparent); }
