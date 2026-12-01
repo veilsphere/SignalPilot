@@ -322,3 +322,13 @@ def test_follow_api_off_unknown_order_still_freezes_others(tmp_path: Path) -> No
     other = mgr.handle_signal_opened(_sig(id="other-live", symbol="BTCUSDT"))
     assert other["ok"] is False
     assert other["reason"] == "unknown_orders_pending_reconcile"
+
+
+
+def test_kucoin_business_errors_are_definite_rejects() -> None:
+    from signalpilot.execution.venue_reject import is_definite_venue_reject
+
+    assert is_definite_venue_reject("KuCoin API 400100: Order size increment invalid")
+    assert is_definite_venue_reject("KuCoin API 200004: Balance insufficient!")
+    assert not is_definite_venue_reject("KuCoin API 200000: OK")
+    assert not is_definite_venue_reject("timeout connecting to venue")

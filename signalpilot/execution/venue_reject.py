@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-_DEFINITE_CLIENT_API = re.compile(r"\b(?:KuCoin API |API )?(40\d{4})\b", re.I)
 _INCREMENT = re.compile(r"increment invalid|order size increment|invalid size increment", re.I)
+_KUCOIN_API = re.compile(r"KuCoin API (\d+):")
 
 
 def is_definite_venue_reject(exc: BaseException | str) -> bool:
@@ -15,4 +15,9 @@ def is_definite_venue_reject(exc: BaseException | str) -> bool:
         return True
     if "below_min_amount" in text or "below_min_size" in text:
         return True
-    return _DEFINITE_CLIENT_API.search(text) is not None
+    match = _KUCOIN_API.search(text)
+    if match and match.group(1) != "200000":
+        # KuCoin business codes (e.g. 400100 increment, 200004 insufficient balance)
+        # mean the order was not accepted. Success is only 200000.
+        return True
+    return False
