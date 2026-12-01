@@ -661,6 +661,7 @@
   "wizard_title": "Rehberli kurulum",
   "wrong_password": "Geçersiz kullanıcı adı veya parola.",
   "telegram_error_test": "Could not send the test report. Check the token, chat ID, and that Telegram is enabled.",
+  "telegram_error_settings": "Günlük rapor saati 0–23 arasında, yoklama aralığı da 0,5–60 saniye arasında olmalıdır.",
   "telegram_report_heading_status": "— Status —",
   "telegram_report_heading_activity": "— Activity ({date}) —",
   "telegram_report_heading_regime": "— Regime —",

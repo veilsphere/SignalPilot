@@ -348,14 +348,18 @@ def upsert_processed(
     symbol: str | None = None,
     side: str | None = None,
     now_iso: str | None = None,
+    clear_skip: bool = False,
 ) -> tuple[bool, bool]:
     """Insert or update a processed signal.
 
     Returns ``(is_new, content_changed)``.
     Skipped signals are not retried unless ``raw_hash`` changes.
+    Pass ``clear_skip=True`` to drop a previous skip after a successful entry.
     """
     now = now_iso or _utc_now_iso()
     existing = get_processed(conn, signal_id)
+    if clear_skip:
+        skip_reason = None
     if existing is None:
         conn.execute(
             """
@@ -382,7 +386,10 @@ def upsert_processed(
     content_changed = existing.raw_hash != raw_hash or existing.last_status != status
     new_skip = skip_reason
     new_skipped_hash = existing.skipped_raw_hash
-    if skip_reason:
+    if clear_skip:
+        new_skip = None
+        new_skipped_hash = None
+    elif skip_reason:
         new_skipped_hash = raw_hash
     elif content_changed:
         # Payload changed: clear previous skip so filters re-run.
@@ -417,11 +424,19 @@ def upsert_processed(
 def should_skip_unchanged(
     conn: sqlite3.Connection, signal_id: str, raw_hash: str
 ) -> str | None:
-    """If previously skipped with the same payload hash, return the reason."""
+    """If previously skipped with the same payload hash, return the reason.
+
+    Transient execution failures are not sticky: the same payload may be
+    retried once the block (reconcile, pause, process state) clears.
+    """
+    from signalpilot.execution.entry_reasons import is_transient_entry_reason
+
     existing = get_processed(conn, signal_id)
     if existing is None:
         return None
     if existing.skip_reason and existing.skipped_raw_hash == raw_hash:
+        if is_transient_entry_reason(existing.skip_reason):
+            return None
         return existing.skip_reason
     return None
 

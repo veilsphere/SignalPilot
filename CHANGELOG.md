@@ -2,6 +2,14 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Bug hunt (2026-12-01)
+
+- Transient entry failures (`process_*`, `awaiting_reconcile`, emergency/regime blocks, `create_order:` / `leverage:` errors) no longer become sticky skips or rejected queue rows, so a later poll can retry and keep the real reason instead of looking like `too_old`. Permanent rejects such as `max_portfolio_risk_pct` stay sticky. A successful retry clears the transient skip. A second `handle_signal_opened` for a trade already in the book is idempotent success (`already_open`), not a false skip.
+- `/system/telegram/save` validates digest hour (0–23) and poll interval (0.5–60s) and redirects with a localized error instead of HTTP 500 from pydantic.
+- Shadow mode no longer forwards `set_leverage_and_margin` (or withdraw/transfer/close_position) to a live or testnet inner adapter.
+- Stale Telegram unit tests updated for the confirm + allowlist command API.
+- `tests/test_bug_hunt_t114u.py`; pytest **545** passed (independent re-run).
+
 ### Telegram reporting and operator page (2026-12-01)
 
 - `/system/telegram` dashboard: masked token, admin chat id, digest settings, getMe probe; GUI-owned single `getUpdates` poller and daily digest.

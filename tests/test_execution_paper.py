@@ -88,9 +88,10 @@ def test_create_order_timeout_no_double_entry(tmp_path: Path) -> None:
     mgr.start()
     first = mgr.handle_signal_opened(_signal())
     assert first["ok"] is True
-    # Second open with same signal id is blocked by sizer already_open OR idempotent client id.
+    # Second open with same signal id is idempotent (already in the book or client id).
     second = mgr.handle_signal_opened(_signal())
-    assert second["ok"] is False or second.get("reason") == "already_placed"
+    assert second.get("reason") in ("already_placed", "already_open")
+    assert not (second["ok"] is True and second.get("reason") not in ("already_placed", "already_open"))
     # Only one entry client order id should exist.
     cid = make_client_order_id("sig1", "entry", 0)
     row = storage.get_order_by_client_id(conn, cid)

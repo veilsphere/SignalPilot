@@ -661,6 +661,7 @@
   "wizard_title": "引导式设置",
   "wrong_password": "用户名或密码无效。",
   "telegram_error_test": "Could not send the test report. Check the token, chat ID, and that Telegram is enabled.",
+  "telegram_error_settings": "每日报告小时必须介于 0 到 23 之间，轮询间隔必须介于 0.5 到 60 秒之间。",
   "telegram_report_heading_status": "— Status —",
   "telegram_report_heading_activity": "— Activity ({date}) —",
   "telegram_report_heading_regime": "— Regime —",

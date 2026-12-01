@@ -11,6 +11,7 @@ from decimal import Decimal
 from signalpilot.config import AppConfig, ProcessState
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.execution.adapter_lock import adapter_order_lock
+from signalpilot.execution.entry_reasons import is_transient_entry_reason
 from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
 from signalpilot.execution.guardian import reconcile_fill_vs_protection
 from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
@@ -118,14 +119,41 @@ class ExecutionManager:
         return result
 
     def _finalize_entry_attempt(self, signal: NormalizedSignal, result: dict[str, Any]) -> None:
-        """Settle the durable queue and remember a reject so later polls keep the reason."""
+        """Settle the durable queue and remember a permanent reject.
+
+        Transient blocks (process state, reconcile, emergency, exchange errors)
+        stay pending so a later poll can retry and keep the real reason instead
+        of looking like too_old. Successful retries clear a previous skip.
+        """
         ok = bool(result.get("ok"))
         if ok:
             storage.complete_queue_for_signal(self.conn, signal.id, status="done")
+            existing = storage.get_processed(self.conn, signal.id)
+            if existing is not None and existing.raw_hash and existing.skip_reason:
+                storage.upsert_processed(
+                    self.conn,
+                    signal_id=signal.id,
+                    status=existing.last_status,
+                    raw_hash=existing.raw_hash,
+                    clear_skip=True,
+                )
+            return
+        reason = result.get("reason")
+        reason_text = str(reason) if reason else ""
+        if is_transient_entry_reason(reason_text or None):
+            if reason_text:
+                existing = storage.get_processed(self.conn, signal.id)
+                if existing is not None and existing.raw_hash:
+                    storage.upsert_processed(
+                        self.conn,
+                        signal_id=signal.id,
+                        status=existing.last_status,
+                        raw_hash=existing.raw_hash,
+                        skip_reason=reason_text,
+                    )
             return
         storage.complete_queue_for_signal(self.conn, signal.id, status="rejected")
-        reason = result.get("reason")
-        if not reason:
+        if not reason_text:
             return
         existing = storage.get_processed(self.conn, signal.id)
         if existing is None or not existing.raw_hash:
@@ -135,7 +163,7 @@ class ExecutionManager:
             signal_id=signal.id,
             status=existing.last_status,
             raw_hash=existing.raw_hash,
-            skip_reason=str(reason),
+            skip_reason=reason_text,
         )
 
     def _execute_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
@@ -173,6 +201,11 @@ class ExecutionManager:
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
+        # A second handle for a trade already in the book or symbol map is
+        # idempotent success, not a new entry against per-symbol/risk caps.
+        if signal.id in self._symbol_by_signal or signal.id in self.sizer.book:
+            return {"ok": True, "reason": "already_open"}
+
         # Symbol concurrency.
         same = sum(1 for s in self._symbol_by_signal.values() if s == symbol)
         if same >= self.config.risk.max_positions_per_symbol:
@@ -185,6 +218,10 @@ class ExecutionManager:
         entry_ref = self._entry_ref(signal)
         sizing = self.plan_entry(signal, equity=equity, limits=limits)
         if not sizing.ok or sizing.quantity is None:
+            # Already reserved in the book from a prior successful entry.
+            # Do not record a skip or reject the queue for a trade that is open.
+            if sizing.reject_reason == "already_open":
+                return {"ok": True, "reason": "already_open", "sizing": sizing}
             record_event(
                 self.conn,
                 "RISK_REJECTED",

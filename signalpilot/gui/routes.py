@@ -76,6 +76,8 @@ from signalpilot.gui.public_tickers import fetch_header_tickers, format_change, 
 from signalpilot.gui.telegram_view import (
     build_telegram_page_state,
     validate_chat_id,
+    validate_digest_hour,
+    validate_poll_seconds,
     validate_telegram_token,
 )
 from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
@@ -135,6 +137,7 @@ _ERROR_KEYS = {
     "telegram_token": "telegram_error_token",
     "telegram_chat": "telegram_error_chat_id",
     "telegram_test": "telegram_error_test",
+    "telegram_settings": "telegram_error_settings",
 }
 
 _FLASH_KEYS = {
@@ -1400,22 +1403,25 @@ def system_telegram_save(
     admin_id = validate_chat_id(chat_id)
     if admin_id is None:
         return RedirectResponse("/system/telegram?error=telegram_chat", status_code=303)
-    try:
-        digest = int(digest_hour.strip())
-        poll = float(poll_seconds.strip())
-    except ValueError:
-        return RedirectResponse("/system/telegram?error=telegram_token", status_code=303)
+    digest = validate_digest_hour(digest_hour)
+    poll = validate_poll_seconds(poll_seconds)
+    if digest is None or poll is None:
+        return RedirectResponse("/system/telegram?error=telegram_settings", status_code=303)
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    merged = merge_telegram_notifications(
-        cfg,
-        enabled=enabled is not None,
-        telegram=telegram_on is not None,
-        telegram_reporting=reporting_on is not None,
-        telegram_chat_id=admin_id,
-        telegram_digest_hour=digest,
-        telegram_poll_seconds=poll,
-    )
+    try:
+        merged = merge_telegram_notifications(
+            cfg,
+            enabled=enabled is not None,
+            telegram=telegram_on is not None,
+            telegram_reporting=reporting_on is not None,
+            telegram_chat_id=admin_id,
+            telegram_digest_hour=digest,
+            telegram_poll_seconds=poll,
+        )
+    except Exception:
+        logger.exception("Invalid Telegram notification settings")
+        return RedirectResponse("/system/telegram?error=telegram_settings", status_code=303)
     failed = _save_config_or_redirect(merged, config_path, error_target="/system/telegram")
     if failed:
         return failed

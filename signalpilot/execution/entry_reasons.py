@@ -1,0 +1,31 @@
+"""Classify execution entry failures that must not become permanent skips."""
+
+from __future__ import annotations
+
+# These can clear without the signal payload changing. Persisting them as a
+# sticky skip would drop a legal retry (e.g. after reconcile or a pause).
+_TRANSIENT_REASONS = frozenset(
+    {
+        "awaiting_reconcile",
+        "emergency_block",
+        "regime_block",
+        "unknown_order_block",
+        "not_running",
+    }
+)
+_TRANSIENT_PREFIXES = (
+    "process_",
+    "create_order:",
+    "leverage:",
+    "killed:",
+)
+
+
+def is_transient_entry_reason(reason: str | None) -> bool:
+    """True when a failed entry should be retried for the same payload."""
+    if not reason:
+        return True
+    text = str(reason)
+    if text in _TRANSIENT_REASONS:
+        return True
+    return any(text.startswith(prefix) for prefix in _TRANSIENT_PREFIXES)

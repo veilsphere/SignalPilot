@@ -661,6 +661,7 @@
   "wizard_title": "إعداد موجّه",
   "wrong_password": "اسم المستخدم أو كلمة المرور غير صحيحة.",
   "telegram_error_test": "Could not send the test report. Check the token, chat ID, and that Telegram is enabled.",
+  "telegram_error_settings": "يجب أن تكون ساعة التقرير اليومي بين 0 و23 وأن تكون فترة الاستطلاع بين 0.5 و60 ثانية.",
   "telegram_report_heading_status": "— Status —",
   "telegram_report_heading_activity": "— Activity ({date}) —",
   "telegram_report_heading_regime": "— Regime —",

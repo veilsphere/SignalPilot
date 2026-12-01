@@ -40,6 +40,26 @@ def validate_telegram_token(raw: str) -> bool:
     return bool(_TOKEN_RE.match((raw or "").strip()))
 
 
+def validate_digest_hour(raw: str) -> int | None:
+    try:
+        value = int((raw or "").strip())
+    except ValueError:
+        return None
+    if value < 0 or value > 23:
+        return None
+    return value
+
+
+def validate_poll_seconds(raw: str) -> float | None:
+    try:
+        value = float((raw or "").strip())
+    except ValueError:
+        return None
+    if value < 0.5 or value > 60.0:
+        return None
+    return value
+
+
 def validate_chat_id(raw: str) -> int | None:
     text = (raw or "").strip()
     if not text or not text.isdigit():

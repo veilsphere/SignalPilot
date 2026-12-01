@@ -661,6 +661,7 @@
   "wizard_title": "راه‌اندازی راهنما",
   "wrong_password": "نام کاربری یا رمز عبور نادرست است.",
   "telegram_error_test": "گزارش آزمایشی ارسال نشد. توکن، شناسه چت و فعال بودن تلگرام را بررسی کنید.",
+  "telegram_error_settings": "ساعت گزارش روزانه باید بین ۰ تا ۲۳ باشد و فاصلهٔ نظرسنجی باید بین ۰٫۵ تا ۶۰ ثانیه باشد.",
   "telegram_report_heading_status": "— وضعیت —",
   "telegram_report_heading_activity": "— فعالیت ({date}) —",
   "telegram_report_heading_regime": "— رژیم —",

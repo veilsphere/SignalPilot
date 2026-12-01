@@ -661,6 +661,7 @@
   "wizard_title": "Мастер настройки",
   "wrong_password": "Неверное имя пользователя или пароль.",
   "telegram_error_test": "Could not send the test report. Check the token, chat ID, and that Telegram is enabled.",
+  "telegram_error_settings": "Час ежедневного отчёта должен быть от 0 до 23, а интервал опроса — от 0,5 до 60 секунд.",
   "telegram_report_heading_status": "— Status —",
   "telegram_report_heading_activity": "— Activity ({date}) —",
   "telegram_report_heading_regime": "— Regime —",

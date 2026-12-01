@@ -179,9 +179,9 @@ def test_ui_i18n_keys_in_catalog() -> None:
 
 
 def test_telegram_emergency_confirm_expires() -> None:
-    bot = TelegramNotifier(token=None)
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[42])
     out = bot.handle_command("/emergency", chat_id=42)
-    assert "confirm" in out.lower() or "/confirm" in out
+    assert "confirm" in out.text.lower() or "/confirm" in out.text
     bot._pending_confirm[42]["expires"] = time.monotonic() - 1
     assert bot.consume_confirm(42, bot._pending_confirm.get(42, {}).get("token", "x")) == ""
 
@@ -192,18 +192,18 @@ def test_telegram_emergency_double_confirm_idempotent(tmp_path: Path) -> None:
     storage.init_schema(conn)
     mgr = ExecutionManager(cfg, PaperBroker(), conn)
     mgr.start()
-    bot = TelegramNotifier(token=None, execution_control=execution_control_for(mgr))
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr))
     import re
 
     first = bot.handle_command("/emergency", chat_id=1)
-    assert "/confirm" in first
-    token = re.search(r"/confirm (\w+)", first).group(1)  # type: ignore[union-attr]
+    assert "/confirm" in first.text
+    token = re.search(r"/confirm (\w+)", first.text).group(1)  # type: ignore[union-attr]
     msg1 = bot.handle_command(f"/confirm {token}", chat_id=1)
-    assert "emergency" in msg1.lower()
+    assert "emergency" in msg1.text.lower()
     second = bot.handle_command("/emergency", chat_id=1)
-    token2 = re.search(r"/confirm (\w+)", second).group(1)  # type: ignore[union-attr]
+    token2 = re.search(r"/confirm (\w+)", second.text).group(1)  # type: ignore[union-attr]
     msg2 = bot.handle_command(f"/confirm {token2}", chat_id=1)
-    assert "noop" in msg2.lower() or "not upgraded" in msg2.lower()
+    assert "noop" in msg2.text.lower() or "not upgraded" in msg2.text.lower()
     conn.close()
 
 
@@ -213,6 +213,10 @@ def test_telegram_resume_blocked_on_l2(tmp_path: Path) -> None:
     storage.init_schema(conn)
     mgr = ExecutionManager(cfg, PaperBroker(), conn)
     mgr.emergency.trigger(EmergencyLevel.level_2, reason="t", trigger_key="test:l2")
-    bot = TelegramNotifier(token=None, execution_control=execution_control_for(mgr))
-    assert t("telegram_resume_blocked", "en") == bot.handle_command("/resume", chat_id=1)
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr))
+    intro = bot.handle_command("/resume", chat_id=1)
+    assert intro.reply_markup
+    tok = bot._pending_confirm[1]["token"]
+    out = bot.handle_command(f"/confirm {tok}", chat_id=1)
+    assert t("telegram_resume_blocked", "en") == out.text
     conn.close()

@@ -66,10 +66,14 @@ def test_telegram_resume_blocked_when_killed(tmp_path: Path) -> None:
     mgr.risk_guard.record_realized_pnl(-1000.0, equity=1000.0)
     assert mgr.risk_guard.state.killed
     ctl = execution_control_for(mgr)
-    bot = TelegramNotifier(token=None, execution_control=ctl)
+    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=ctl)
     from signalpilot.gui.i18n import t
 
-    assert bot.handle_command("/resume", chat_id=1) == t("telegram_resume_blocked", "en")
+    intro = bot.handle_command("/resume", chat_id=1)
+    assert intro.reply_markup
+    tok = bot._pending_confirm[1]["token"]
+    out = bot.handle_command(f"/confirm {tok}", chat_id=1)
+    assert out.text == t("telegram_resume_blocked", "en")
     conn.close()
 
 

@@ -661,6 +661,7 @@
   "perf_context_paper": "These figures come from paper-trading records, not live funds.",
   "perf_killed_title": "Kill switch is engaged",
   "telegram_error_test": "Could not send the test report. Check the token, chat ID, and that Telegram is enabled.",
+  "telegram_error_settings": "Digest hour must be 0–23 and the poll interval must be between 0.5 and 60 seconds.",
   "telegram_report_heading_status": "— Status —",
   "telegram_report_heading_activity": "— Activity ({date}) —",
   "telegram_report_heading_regime": "— Regime —",

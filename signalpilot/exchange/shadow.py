@@ -11,7 +11,16 @@ class ShadowExchangeWrapper:
     """Delegates reads to inner adapter; blocks create/cancel/amend."""
 
     _MUTATION_METHODS = frozenset(
-        {"create_order", "cancel_order", "place_protective_stop", "place_take_profit", "edit_order"}
+        {
+            "create_order",
+            "cancel_order",
+            "place_protective_stop",
+            "place_take_profit",
+            "edit_order",
+            "withdraw",
+            "transfer",
+            "close_position",
+        }
     )
 
     def __init__(self, inner: Any) -> None:
@@ -19,6 +28,13 @@ class ShadowExchangeWrapper:
         self.venue = getattr(inner, "venue", "shadow")
         self.mode = "shadow"
         self.planned_orders: list[dict[str, Any]] = []
+
+    def set_leverage_and_margin(self, *args: Any, **kwargs: Any) -> None:
+        # Record only — never forward leverage or margin changes to a live/testnet inner.
+        self.planned_orders.append(
+            {"fn": "set_leverage_and_margin", "args": args, "kwargs": kwargs}
+        )
+        return None
 
     def __getattr__(self, name: str) -> Any:
         if name in self._MUTATION_METHODS:
