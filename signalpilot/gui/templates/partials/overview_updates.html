@@ -1,0 +1,48 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<section class="card pro-panel pro-updates pro-overview-wide" id="sp-updates" aria-labelledby="sp-updates-title">
+  <div class="pro-updates-head">
+    <h2 id="sp-updates-title">{{ nav_ico('update') }} {{ t("updates_section_title") }}</h2>
+    <p class="muted small">{{ t("updates_section_hint") }}</p>
+  </div>
+  <dl class="pro-updates-meta">
+    <div>
+      <dt>{{ t("updates_label_version") }}</dt>
+      <dd dir="ltr" class="tabular-nums">{{ update.app_version }} · <code>{{ update.local_commit }}</code></dd>
+    </div>
+    <div>
+      <dt>{{ t("updates_label_branch") }}</dt>
+      <dd dir="ltr">{{ update.branch }}</dd>
+    </div>
+    <div>
+      <dt>{{ t("updates_label_remote") }}</dt>
+      <dd dir="ltr">{% if update.remote_commit %}<code>{{ update.remote_commit }}</code>{% else %}—{% endif %}</dd>
+    </div>
+    <div>
+      <dt>{{ t("updates_label_last_check") }}</dt>
+      <dd><time datetime="{{ update.checked_at }}" class="tabular-nums">{{ update.checked_at_berlin() }}</time></dd>
+    </div>
+  </dl>
+  <p class="pro-updates-status pill {% if update.status == 'update_available' %}connected{% elif update.status in ('fetch_failed', 'dirty_tree', 'diverged', 'non_fast_forward', 'apply_failed') %}danger{% else %}missing{% endif %}" role="status">
+    {{ t(update.message_key) }}
+    {% if update.behind > 0 %} · {{ t("updates_behind") }}: {{ update.behind }}{% endif %}
+    {% if update.ahead > 0 %} · {{ t("updates_ahead") }}: {{ update.ahead }}{% endif %}
+  </p>
+  <div class="row pro-updates-actions">
+    <form method="post" action="/system/updates/check" hx-post="/system/updates/check" hx-target="#sp-updates" hx-swap="outerHTML">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button type="submit" class="btn primary">{{ nav_ico('update') }} {{ t("updates_btn_check") }}</button>
+    </form>
+    {% if update.status == 'update_available' and not update.dirty and update.can_fast_forward %}
+    <form method="post" action="/system/updates/apply" class="stack pro-updates-apply"
+          hx-post="/system/updates/apply" hx-target="#sp-updates" hx-swap="outerHTML"
+          data-confirm="{{ t('updates_apply_confirm') }}"
+          onsubmit="return window.confirm(this.getAttribute('data-confirm'));">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <label class="narrow">{{ t("updates_apply_label") }}
+        <input type="text" name="confirm" autocomplete="off" placeholder="{{ t('updates_apply_phrase') }}" required />
+      </label>
+      <button type="submit" class="btn danger">{{ t("updates_btn_apply") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>

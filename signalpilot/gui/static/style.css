@@ -1369,3 +1369,16 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
 @media (max-width: 640px) {
   .pro-metrics-row { grid-template-columns: 1fr; }
 }
+.pro-updates-head h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.pro-updates-meta {
+  display: grid;
+  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin: 12px 0;
+}
+.pro-updates-meta dt { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); margin: 0 0 2px; }
+.pro-updates-meta dd { margin: 0; font-size: 0.92rem; }
+.pro-updates-status { display: inline-block; margin: 8px 0 14px; }
+.pro-updates-actions { align-items: flex-end; gap: 14px; }
+.pro-updates-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
+.pro-updates-apply { gap: 8px; max-width: 320px; }

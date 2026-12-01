@@ -59,6 +59,8 @@ from signalpilot.gui.i18n import (
     t,
 )
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
+from signalpilot import __version__
 from signalpilot.gui.overview_data import (
     balance_summary,
     beginner_stats,
@@ -105,6 +107,7 @@ _ERROR_KEYS = {
     "emergency_confirm": "emergency_confirm_rejected",
     "preset": "error_preset_missing",
     "keys_live": "error_keys_live",
+    "updates_confirm": "updates_error_confirm",
 }
 
 _FLASH_KEYS = {
@@ -1139,6 +1142,58 @@ def system_audit(request: Request) -> Any:
     finally:
         conn.close()
     return _system_template(request, "system/audit.html", rows=rows)
+
+
+def _update_response(request: Request, *, do_fetch: bool) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    root: Path = request.app.state.root
+    snap = check_for_updates(root, app_version=__version__, do_fetch=do_fetch)
+    return templates.TemplateResponse(
+        request,
+        "partials/overview_updates.html",
+        _ctx(request, update=snap),
+    )
+
+
+@router.get("/partials/updates", response_class=HTMLResponse, response_model=None)
+def updates_partial(request: Request) -> Any:
+    return _update_response(request, do_fetch=True)
+
+
+@router.post("/system/updates/check", response_class=HTMLResponse, response_model=None)
+def updates_check(request: Request, csrf_token: str | None = Form(None)) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    return _update_response(request, do_fetch=True)
+
+
+@router.post("/system/updates/apply", response_class=HTMLResponse, response_model=None)
+def updates_apply(
+    request: Request,
+    csrf_token: str | None = Form(None),
+    confirm: str = Form(""),
+) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    if confirm.strip() != UPDATE_APPLY_PHRASE:
+        return RedirectResponse("/?error=updates_confirm", status_code=303)
+    root: Path = request.app.state.root
+    snap = apply_fast_forward(root, app_version=__version__)
+    return templates.TemplateResponse(
+        request,
+        "partials/overview_updates.html",
+        _ctx(request, update=snap),
+    )
 
 
 __all__ = ["TEMPLATES_DIR", "router"]
