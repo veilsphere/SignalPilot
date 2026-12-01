@@ -321,7 +321,7 @@
     qsa(".sp-nav-group", nav).forEach(function (group) {
       var gid = group.getAttribute("data-nav-group");
       var hasActive = !!qs('.sp-nav-link[aria-current="page"]', group);
-      var open = hasActive || saved[gid] !== false;
+      var open = hasActive || (Object.prototype.hasOwnProperty.call(saved, gid) ? !!saved[gid] : false);
       setExpanded(group, open);
       var btn = qs(".sp-nav-group-btn", group);
       if (!btn || btn.dataset.bound === "1") return;

@@ -9,6 +9,7 @@
   <script src="/static/vendor/chart.umd.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
+{% from "partials/sp_icons.html" import nav_ico %}
 <body class="lang-{{ lang }}{% if ui_view == 'simple' %} sp-simple-shell{% else %} sp-pro-shell{% endif %}">
   <a class="skip-link" href="#main">{{ t("skip_to_content") }}</a>
   <div class="shell">
@@ -66,11 +67,14 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-pro-operations" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-operations">
-            <a class="side-link sp-nav-link" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ t("nav_overview") }}</a>
-            <a class="side-link sp-nav-link" href="/system/positions" {% if path == "/system/positions" %}aria-current="page"{% endif %}>{{ t("nav_positions") }}</a>
-            <a class="side-link sp-nav-link" href="/system/orders" {% if path == "/system/orders" %}aria-current="page"{% endif %}>{{ t("nav_orders") }}</a>
-            <a class="side-link sp-nav-link side-sub" href="/system/unknown" {% if path == "/system/unknown" %}aria-current="page"{% endif %}>{{ t("nav_unknown") }}</a>
-            <a class="side-link sp-nav-link" href="/system/performance" {% if path == "/system/performance" %}aria-current="page"{% endif %}>{{ t("nav_performance") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/' %} active{% endif %}" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ nav_ico('overview') }} {{ t("nav_overview") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('rocket') }} {{ t("nav_quick_start") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup">{{ nav_ico('link') }} {{ t("nav_connections") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_strategies") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/positions' %} active{% endif %}" href="/system/positions" {% if path == "/system/positions" %}aria-current="page"{% endif %}>{{ nav_ico('trades') }} {{ t("nav_trades") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/orders' %} active{% endif %}" href="/system/orders" {% if path == "/system/orders" %}aria-current="page"{% endif %}>{{ nav_ico('orders') }} {{ t("nav_orders") }}</a>
+            <a class="side-link sp-nav-link side-sub{% if path == '/system/unknown' %} active{% endif %}" href="/system/unknown" {% if path == "/system/unknown" %}aria-current="page"{% endif %}>{{ nav_ico('unknown') }} {{ t("nav_unknown") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/performance' %} active{% endif %}" href="/system/performance" {% if path == "/system/performance" %}aria-current="page"{% endif %}>{{ nav_ico('report') }} {{ t("nav_reports") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="risk">
@@ -79,9 +83,10 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-pro-risk" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-risk">
-            <a class="side-link sp-nav-link" href="/system/guardian" {% if path == "/system/guardian" %}aria-current="page"{% endif %}>{{ t("nav_guardian") }}</a>
-            <a class="side-link sp-nav-link" href="/system/emergency" {% if path == "/system/emergency" %}aria-current="page"{% endif %}>{{ t("nav_emergency") }}</a>
-            <a class="side-link sp-nav-link" href="/system/health" {% if path == "/system/health" %}aria-current="page"{% endif %}>{{ t("nav_health") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/risk' %} active{% endif %}" href="/risk" {% if path == "/risk" %}aria-current="page"{% endif %}>{{ nav_ico('shield') }} {{ t("nav_risk") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/guardian' %} active{% endif %}" href="/system/guardian" {% if path == "/system/guardian" %}aria-current="page"{% endif %}>{{ nav_ico('guardian') }} {{ t("nav_guardian") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/emergency' %} active{% endif %}" href="/system/emergency" {% if path == "/system/emergency" %}aria-current="page"{% endif %}>{{ nav_ico('emergency') }} {{ t("nav_emergency") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/health' %} active{% endif %}" href="/system/health" {% if path == "/system/health" %}aria-current="page"{% endif %}>{{ nav_ico('monitor') }} {{ t("nav_monitoring") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="signals">
@@ -90,9 +95,9 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-pro-signals" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-signals">
-            <a class="side-link sp-nav-link" href="/system/signals" {% if path == "/system/signals" %}aria-current="page"{% endif %}>{{ t("nav_signals") }}</a>
-            <a class="side-link sp-nav-link side-sub" href="/system/queue" {% if path == "/system/queue" %}aria-current="page"{% endif %}>{{ t("panel_heading_queue") }}</a>
-            <a class="side-link sp-nav-link" href="/system/regime" {% if path == "/system/regime" %}aria-current="page"{% endif %}>{{ t("nav_regime") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/signals' %} active{% endif %}" href="/system/signals" {% if path == "/system/signals" %}aria-current="page"{% endif %}>{{ nav_ico('signal') }} {{ t("nav_signals") }}{% if signals is defined and signals|length %} <span class="sp-nav-badge">{{ signals|length }}</span>{% endif %}</a>
+            <a class="side-link sp-nav-link side-sub{% if path == '/system/queue' %} active{% endif %}" href="/system/queue" {% if path == "/system/queue" %}aria-current="page"{% endif %}>{{ nav_ico('queue') }} {{ t("panel_heading_queue") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/regime' %} active{% endif %}" href="/system/regime" {% if path == "/system/regime" %}aria-current="page"{% endif %}>{{ nav_ico('regime') }} {{ t("nav_regime") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="settings">
@@ -101,18 +106,26 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-pro-settings" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-settings">
-            <a class="side-link sp-nav-link" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ t("nav_setup") }}</a>
-            <a class="side-link sp-nav-link" href="/mode" {% if path == "/mode" %}aria-current="page"{% endif %}>{{ t("nav_mode") }}</a>
-            <a class="side-link sp-nav-link" href="/risk" {% if path == "/risk" %}aria-current="page"{% endif %}>{{ t("nav_risk") }}</a>
-            <a class="side-link sp-nav-link" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ t("nav_filters") }}</a>
-            <a class="side-link sp-nav-link" href="/logs" {% if path == "/logs" %}aria-current="page"{% endif %}>{{ t("nav_logs") }}</a>
-            <a class="side-link sp-nav-link" href="/system/audit" {% if path == "/system/audit" %}aria-current="page"{% endif %}>{{ t("nav_audit") }}</a>
-            <a class="side-link sp-nav-link" href="/system/transitions" {% if path == "/system/transitions" %}aria-current="page"{% endif %}>{{ t("panel_heading_transitions") }}</a>
-            <a class="side-link sp-nav-link side-sub" href="/view/simple">{{ t("nav_simple") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/mode' %} active{% endif %}" href="/mode" {% if path == "/mode" %}aria-current="page"{% endif %}>{{ nav_ico('gear') }} {{ t("nav_settings") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('setup') }} {{ t("nav_setup") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_filters") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/logs' %} active{% endif %}" href="/logs" {% if path == "/logs" %}aria-current="page"{% endif %}>{{ nav_ico('book') }} {{ t("nav_guide") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/audit' %} active{% endif %}" href="/system/audit" {% if path == "/system/audit" %}aria-current="page"{% endif %}>{{ nav_ico('audit') }} {{ t("nav_audit") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/transitions' %} active{% endif %}" href="/system/transitions" {% if path == "/system/transitions" %}aria-current="page"{% endif %}>{{ nav_ico('transitions') }} {{ t("panel_heading_transitions") }}</a>
+            <a class="side-link sp-nav-link side-sub" href="/view/simple">{{ nav_ico('simple') }} {{ t("nav_simple") }}</a>
           </div>
         </div>
         {% endif %}
       </nav>
+      {% if ui_view != "simple" %}
+      <div class="sp-sidebar-support card stack">
+        {{ nav_ico('support') }}
+        <h3 class="sp-support-title">{{ t("pro_support_sidebar_title") }}</h3>
+        <p class="muted small">{{ t("pro_support_sidebar_blurb") }}</p>
+        <span class="sp-support-24h pill">{{ t("pro_support_24h") }}</span>
+        <a class="btn primary" href="/logs">{{ t("help_support_btn") }}</a>
+      </div>
+      {% endif %}
       <div class="side-footer sp-side-footer">
         {% if ui_view != "simple" %}
         <label class="lang-switch">
@@ -146,7 +159,11 @@
             {% endfor %}
           </div>
           {% else %}
-          <span class="sp-topbar-spacer"></span>
+          <div class="tickers sp-tickers sp-pro-tickers" dir="ltr" aria-label="{{ t('overview_ticker_unavailable') }}">
+            {% for sym in ticker_symbols | default(('BTC/USDT', 'ETH/USDT', 'BNB/USDT')) %}
+            <span class="sp-ticker-pill"><span class="sp-ticker-sym">{{ sym }}</span> <span class="sp-ticker-price muted">—</span></span>
+            {% endfor %}
+          </div>
           {% endif %}
           <div class="sp-topbar-actions">
             {% if ui_view == "simple" %}

@@ -1,0 +1,19 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<section class="pro-hero card pro-overview-wide" aria-labelledby="pro-hero-title">
+  <div class="pro-hero-copy">
+  <p class="pro-hero-kicker">{{ t("pro_hero_kicker") }}</p>
+  <h1 id="pro-hero-title" class="pro-hero-title">{{ t("pro_hero_title") }}</h1>
+  <p class="pro-hero-sub">{{ t("pro_hero_subtitle") }}</p>
+  <div class="pro-hero-tags" role="list">
+    <span class="pro-hero-tag" role="listitem">{{ nav_ico('link') }} {{ t("hero_chip_stable") }}</span>
+    <span class="pro-hero-tag" role="listitem">{{ nav_ico('rocket') }} {{ t("hero_chip_auto") }}</span>
+    <span class="pro-hero-tag" role="listitem">{{ nav_ico('shield') }} {{ t("hero_chip_risk") }}</span>
+    <span class="pro-hero-tag" role="listitem">{{ nav_ico('report') }} {{ t("hero_chip_reports") }}</span>
+  </div>
+  <aside class="pro-help-callout pro-hero-help" role="note">
+    <span class="pro-help-icon" aria-hidden="true">ⓘ</span>
+    <p>{{ t("pro_help_overview") }}</p>
+  </aside>
+  </div>
+  <img class="pro-hero-art" src="/static/hero.png" alt="" width="330" height="220" loading="lazy" decoding="async" />
+</section>

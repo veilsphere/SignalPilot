@@ -1,0 +1,24 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<section class="card pro-panel pro-quickstart pro-overview-wide">
+  <div class="pro-quick-head">
+    <h2>{{ nav_ico('rocket') }} {{ t("nav_quick_start") }}</h2>
+    <p class="muted small">{{ t("overview_quick_start_hint") }}</p>
+  </div>
+  <div class="pro-quick-body">
+    <ol class="pro-stepper" aria-label="{{ t('simple_setup_steps_title') }}">
+      {% for step in pro_steps %}
+      <li class="pro-step{% if step.done %} is-done{% endif %}">
+        <span class="pro-step-mark" aria-hidden="true">{% if step.done %}{{ nav_ico('check') }}{% else %}{{ loop.index }}{% endif %}</span>
+        <span class="pro-step-label">{{ t(step.key) }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+    <div class="pro-quick-cta">
+      {% if bot.running %}
+      <span class="pill connected">{{ t("bot_running") }}</span>
+      {% else %}
+      <a class="btn primary" href="/setup">{{ t("btn_start_work") }}</a>
+      {% endif %}
+    </div>
+  </div>
+</section>

@@ -1,0 +1,41 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<div class="pro-overview-grid pro-status-grid">
+  <section class="card stack pro-panel">
+    <h2>{{ nav_ico('link') }} {{ t("overview_connections_card_title") }}</h2>
+    <div class="connection status-{{ connections.mtb.state }}">
+      <span class="conn-title">{{ t("conn_label_mtb") }}</span>
+      <span class="pill {% if connections.mtb.state == 'ok' %}connected{% elif connections.mtb.state == 'checking' %}missing{% else %}danger{% endif %}">
+        {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
+        {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
+        {% else %}{{ t("conn_not_connected") }}{% endif %}
+      </span>
+    </div>
+    <div class="connection status-{{ connections.exchange.state }}">
+      <span class="conn-title">{{ t("conn_label_exchange") }} <span dir="ltr">({{ cfg.exchange.name }} / {{ cfg.exchange.market_type }})</span></span>
+      <span class="pill {% if connections.exchange.state == 'ok' %}connected{% elif connections.exchange.state == 'checking' %}missing{% else %}danger{% endif %}">
+        {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
+        {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
+        {% else %}{{ t("conn_not_connected") }}{% endif %}
+      </span>
+    </div>
+    <a class="btn" href="/setup">{{ t("btn_manage_connections") }}</a>
+  </section>
+
+  <section class="card stack pro-panel">
+    <h2>{{ nav_ico('bot') }} {{ t("overview_bot_card_title") }}
+      <span class="pill {% if bot.running %}connected{% else %}missing{% endif %}">
+        {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+      </span>
+    </h2>
+    <p class="sp-bot-meta"><span>{{ t("label_mode") }}:</span>
+      {% if cfg.mode.value == "paper" %}{{ t("mode_banner_paper") }}
+      {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+      {% else %}{{ t("mode_banner_testnet") }}{% endif %}
+    </p>
+    <p class="sp-bot-meta"><span>{{ t("label_exchange") }}:</span> <b dir="ltr">{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</b></p>
+    <p class="sp-bot-meta muted"><span>{{ t("overview_last_updated") }}:</span> —</p>
+    {% with hide_control_heading=true, embed_controls=true %}
+    {% include "partials/control_actions.html" %}
+    {% endwith %}
+  </section>
+</div>

@@ -64,9 +64,11 @@ from signalpilot.gui.overview_data import (
     beginner_stats,
     connection_summaries,
     probe_cached,
+    pro_quickstart_steps,
     setup_checklist_steps,
     simple_result_tiles,
     venue_setup_tip_key,
+    watch_symbols,
 )
 from signalpilot.gui.presets import apply_preset, list_preset_ids
 from signalpilot.risk.limits import KillReason, RiskGuard
@@ -237,6 +239,19 @@ def _status_payload(request: Request) -> dict[str, Any]:
         has_history=bool(stats.get("has_history")),
     )
     connections = connection_summaries(probe)
+    preset_selected = bool(cfg.ui.preset)
+    masks = secret_masks(request.app.state.env_path)
+    pro_steps = pro_quickstart_steps(
+        connections=connections,
+        bot_running=bool(bot.running),
+        preset_selected=preset_selected,
+        masks=masks,
+        cfg=cfg,
+    )
+    win_rate: float | None = None
+    taken = int(stats.get("signals_taken") or 0)
+    if stats.get("has_history") and taken > 0:
+        win_rate = float(stats.get("tp_hits") or 0) / taken * 100.0
     return {
         "cfg": cfg,
         "bot": bot,
@@ -253,6 +268,10 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "connections": connections,
         "result_tiles": result_tiles,
         "signal_cards": signal_cards,
+        "pro_steps": pro_steps,
+        "watch_symbols": watch_symbols(cfg, positions),
+        "win_rate": win_rate,
+        "ticker_symbols": ("BTC/USDT", "ETH/USDT", "BNB/USDT"),
     }
 
 
@@ -295,7 +314,6 @@ def _simple_wizard_fields(request: Request, payload: dict[str, Any]) -> dict[str
         "kucoin_swap_tip": t("tip_kucoin_swap", lang),
         "venue_tiles": venue_order,
         "setup_steps": setup_steps,
-        "ticker_symbols": ("BTC/USDT", "ETH/USDT", "BNB/USDT"),
     }
 
 

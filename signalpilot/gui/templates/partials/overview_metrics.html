@@ -1,0 +1,21 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<section class="pro-metrics-row" aria-label="{{ t('pro_summary_aria') }}" data-pnl-value="{{ pnl }}">
+  <article class="pro-metric-card">
+    <header>{{ nav_ico('wallet') }} <span>{{ t("overview_metric_balance") }}</span></header>
+    <strong class="tabular-nums">{% if balance.unavailable %}—{% else %}{{ "%.2f"|format(balance.amount) }} <small>USDT</small>{% endif %}</strong>
+  </article>
+  <article class="pro-metric-card">
+    <header>{{ nav_ico('chart') }} <span>{{ t("overview_metric_session_pnl") }}</span></header>
+    <strong class="tabular-nums {% if pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}">
+      {% if stats.has_history %}{{ "%.4f"|format(pnl) }}{% else %}—{% endif %}
+    </strong>
+  </article>
+  <article class="pro-metric-card">
+    <header>{{ nav_ico('trades') }} <span>{{ t("overview_metric_trade_count") }}</span></header>
+    <strong class="tabular-nums">{{ positions|length + orders|length }}</strong>
+  </article>
+  <article class="pro-metric-card">
+    <header>{{ nav_ico('signal') }} <span>{{ t("overview_metric_active_signals") }}</span></header>
+    <strong class="tabular-nums">{{ signals|length }}</strong>
+  </article>
+</section>

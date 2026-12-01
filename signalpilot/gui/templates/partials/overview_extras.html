@@ -1,0 +1,44 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<div class="pro-overview-grid">
+  <section class="card pro-panel">
+    <h2>{{ nav_ico('chart') }} {{ t("equity_chart") }}</h2>
+    <canvas id="pnl-chart" height="140" aria-label="{{ t('equity_chart') }}"></canvas>
+    {% if not stats.has_history %}<p class="muted small">{{ t("chart_no_data") }}</p>{% endif %}
+  </section>
+  <section class="card pro-panel">
+    <h2>{{ nav_ico('filter') }} {{ t("overview_pairs_title") }}</h2>
+    {% if watch_symbols %}
+    <ul class="pro-pair-list">
+      {% for sym in watch_symbols %}
+      <li dir="ltr">{{ sym }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">{{ t("overview_pairs_empty") }}</p>
+    {% endif %}
+    <div class="glance-grid pro-glance-compact">
+      <a class="glance-tile" href="/system/health">
+        <span class="glance-label">{{ t("nav_health") }}</span>
+        <strong>—</strong>
+      </a>
+      <a class="glance-tile" href="/system/positions">
+        <span class="glance-label">{{ t("nav_positions") }}</span>
+        <strong>{{ positions|length }}</strong>
+      </a>
+      <a class="glance-tile" href="/system/orders">
+        <span class="glance-label">{{ t("nav_orders") }}</span>
+        <strong>{{ orders|length }}</strong>
+      </a>
+    </div>
+  </section>
+</div>
+<div class="pro-overview-grid">
+  <section class="card pro-panel pro-report-empty">
+    <h2>{{ nav_ico('report') }} {{ t("overview_report_7d_title") }}</h2>
+    <p class="muted">{{ t("overview_report_7d_empty") }}</p>
+  </section>
+  <section class="card pro-panel pro-report-empty">
+    <h2>{{ nav_ico('monitor') }} {{ t("overview_hourly_title") }}</h2>
+    <p class="muted">{{ t("overview_hourly_empty") }}</p>
+  </section>
+</div>

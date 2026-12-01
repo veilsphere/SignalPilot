@@ -172,6 +172,44 @@ def simple_result_tiles(
     }
 
 
+def pro_quickstart_steps(
+    *,
+    connections: dict[str, Any],
+    bot_running: bool,
+    preset_selected: bool,
+    masks: dict[str, str],
+    cfg: AppConfig,
+) -> list[dict[str, Any]]:
+    has_mtb_key = bool(masks.get("SIGNALPILOT_MTB_API_KEY"))
+    has_ex_keys = bool(masks.get("SIGNALPILOT_EXCHANGE_API_KEY")) and bool(
+        masks.get("SIGNALPILOT_EXCHANGE_API_SECRET")
+    )
+    mtb_ok = connections.get("mtb", {}).get("state") == "ok"
+    exch_ok = connections.get("exchange", {}).get("state") == "ok"
+    if cfg.mode == Mode.paper and not has_ex_keys:
+        exch_done = exch_ok
+    else:
+        exch_done = exch_ok and has_ex_keys
+    return [
+        {"key": "simple_setup_mtb", "done": mtb_ok and has_mtb_key},
+        {"key": "simple_setup_exchange", "done": exch_done},
+        {"key": "simple_setup_preset", "done": preset_selected},
+        {"key": "simple_setup_start", "done": bot_running},
+    ]
+
+
+def watch_symbols(cfg: AppConfig, positions: list[dict[str, Any]]) -> list[str]:
+    seen: list[str] = []
+    for sym in cfg.signals.symbol_allow or []:
+        if sym and sym not in seen:
+            seen.append(sym)
+    for p in positions:
+        sym = str(p.get("symbol") or "")
+        if sym and sym not in seen:
+            seen.append(sym)
+    return seen
+
+
 def setup_checklist_steps(
     *,
     masks: dict[str, str],

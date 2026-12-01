@@ -188,7 +188,7 @@ def test_fa_user_panel_nav_strings(client: TestClient) -> None:
     page = client.get("/", headers={"Cookie": "lang=fa; ui_view=pro"})
     assert page.status_code == 200
     assert t("nav_positions", "fa") in page.text
-    assert t("nav_performance", "fa") in page.text
-    assert t("panel_glance_title", "fa") in page.text
+    assert t("nav_reports", "fa") in page.text
+    assert t("pro_hero_title", "fa") in page.text
     assert "Positions" not in page.text
     assert "Performance" not in page.text

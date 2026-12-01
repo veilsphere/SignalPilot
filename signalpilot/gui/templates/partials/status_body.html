@@ -1,14 +1,11 @@
-{% set pro_kicker = t("pro_kicker_operations") %}
-{% set pro_title = t("status_heading") %}
-{% set pro_intro = t("intro_overview") %}
-{% set pro_help_key = "pro_help_overview" %}
-{% include "partials/pro_page_header.html" %}
-
-<div class="pro-overview-grid">
-  <div class="pro-overview-wide">{% include "partials/overview_incidents.html" %}</div>
-  <div class="pro-overview-wide">{% include "partials/panel_glance.html" %}</div>
-</div>
-{% include "partials/overview_beginner.html" %}
+<div class="pro-overview pro-surface" data-pnl="{{ pnl }}">
+{% include "partials/overview_hero.html" %}
+{% include "partials/overview_incidents.html" %}
+{% include "partials/overview_quickstart.html" %}
+{% include "partials/overview_metrics.html" %}
+{% include "partials/overview_status_cards.html" %}
+{% include "partials/overview_performance.html" %}
+{% include "partials/overview_extras.html" %}
 
 {% set pro_chips = [
   {"label": t("bot_running") if bot.running else t("bot_stopped"), "value": bot.pid or "—", "modifier": "chip-ok" if bot.running else ""},
@@ -26,14 +23,7 @@
 </div>
 {% endif %}
 
-{% include "partials/control_actions.html" %}
-
-<div class="card chart-card pro-panel">
-  <h2>{{ t("equity_chart") }}</h2>
-  <canvas id="pnl-chart" height="120" aria-label="{{ t('equity_chart') }}"></canvas>
-</div>
-
-<div class="card table-card pro-table-panel">
+<div class="card table-card pro-table-panel pro-overview-wide">
   <div class="table-toolbar">
     <div>
       <h2>{{ t("positions") }}</h2>
@@ -74,7 +64,7 @@
   {% endif %}
 </div>
 
-<div class="card table-card pro-table-panel">
+<div class="card table-card pro-table-panel pro-overview-wide">
   <div class="table-toolbar">
     <div>
       <h2>{{ t("orders") }}</h2>
@@ -115,7 +105,7 @@
   {% endif %}
 </div>
 
-<div class="card table-card pro-table-panel">
+<div class="card table-card pro-table-panel pro-overview-wide">
   <div class="table-toolbar">
     <div>
       <h2>{{ t("signals") }}</h2>
@@ -152,4 +142,5 @@
   {% include "partials/pro_empty.html" %}
   {% endwith %}
   {% endif %}
+</div>
 </div>

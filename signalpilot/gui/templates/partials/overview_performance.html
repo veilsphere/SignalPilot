@@ -1,0 +1,43 @@
+{% from "partials/sp_icons.html" import nav_ico %}
+<section class="card pro-panel pro-overview-wide">
+  <h2>{{ nav_ico('chart') }} {{ t("overview_performance_title") }}</h2>
+  {% if not stats.has_history %}
+  <p class="muted">{{ t("results_no_history") }}</p>
+  {% else %}
+  <div class="pro-perf-row">
+    <div class="metrics mini-metrics">
+      <div class="metric">
+        <h3>{{ t("results_signals_taken") }}</h3>
+        <strong class="tabular-nums">{{ stats.signals_taken }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_tp_hits") }}</h3>
+        <strong class="tabular-nums">{{ stats.tp_hits }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_signals_skipped") }}</h3>
+        <strong class="tabular-nums">{{ stats.signals_skipped }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_total_profit") }}</h3>
+        <strong class="tabular-nums pnl-pos">{{ "%.4f"|format(stats.total_profit) }}</strong>
+      </div>
+      <div class="metric">
+        <h3>{{ t("results_total_loss") }}</h3>
+        <strong class="tabular-nums pnl-neg">{{ "%.4f"|format(stats.total_loss) }}</strong>
+      </div>
+    </div>
+    {% if win_rate is not none %}
+    <div class="pro-win-ring" role="img" aria-label="{{ t('overview_win_rate') }} {{ '%.2f'|format(win_rate) }}%">
+      <svg viewBox="0 0 120 120" class="pro-win-svg">
+        <circle cx="60" cy="60" r="48" class="pro-win-track"/>
+        <circle cx="60" cy="60" r="48" class="pro-win-fill"
+                style="stroke-dasharray: {{ '%.2f'|format(win_rate * 3.01) }} 301"/>
+      </svg>
+      <span class="pro-win-val tabular-nums">{{ "%.2f"|format(win_rate) }}%</span>
+      <span class="pro-win-label">{{ t("overview_win_rate") }}</span>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
