@@ -201,6 +201,13 @@ class PaperConfig(BaseModel):
     starting_balance_usdt: float = Field(default=10_000.0, gt=0.0)
 
 
+class UiConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    view: Literal["simple", "pro"] = "simple"
+    preset: str | None = None
+
+
 class AppConfig(BaseModel):
     """Root config. Unknown keys fail fast."""
 
@@ -229,6 +236,7 @@ class AppConfig(BaseModel):
     emergency: EmergencyConfig = Field(default_factory=EmergencyConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)
+    ui: UiConfig = Field(default_factory=UiConfig)
 
     @field_validator("data_dir", mode="before")
     @classmethod

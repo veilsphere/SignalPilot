@@ -1,0 +1,313 @@
+"""Simple dashboard: presets, apply_preset, and /simple/start safety."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from signalpilot.config import Mode, load_config
+from signalpilot.envfile import upsert_env_keys
+from signalpilot.gui.app import create_app
+from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE
+from signalpilot.gui.i18n import clear_catalog_cache, t
+from signalpilot.gui.presets import PRESETS_DIR, apply_preset, list_preset_ids
+from signalpilot.secrets import (
+    ENV_EXCHANGE_API_KEY,
+    ENV_EXCHANGE_API_SECRET,
+    ENV_MTB_API_KEY,
+)
+
+
+@pytest.fixture
+def gui_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNALPILOT_ENV_FILE", "")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "data").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
+def client(gui_root: Path) -> TestClient:
+    clear_catalog_cache()
+    app = create_app(
+        host="127.0.0.1",
+        root=gui_root,
+        config_path=gui_root / "configs" / "local.yaml",
+        env_path=gui_root / ".env",
+        data_dir=gui_root / "data",
+        default_lang="en",
+    )
+    return TestClient(app)
+
+
+def _csrf(html: str) -> str:
+    marker = 'name="csrf_token" value="'
+    start = html.index(marker) + len(marker)
+    end = html.index('"', start)
+    return html[start:end]
+
+
+_SECRET_HINTS = ("api_key", "secret", "passphrase", "password", "token")
+
+
+@pytest.mark.parametrize("preset_id", list_preset_ids())
+def test_committed_presets_are_paper_only(preset_id: str) -> None:
+    path = PRESETS_DIR / f"{preset_id}.yaml"
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert raw["mode"] == "paper"
+    assert raw.get("process_state") == "stopped"
+    assert "live" not in str(raw.get("mode", "")).lower() or raw["mode"] == "paper"
+    assert "testnet" not in yaml.safe_dump(raw).lower().split("mode:")[0]
+    for key in raw:
+        assert not any(h in key.lower() for h in _SECRET_HINTS)
+    assert "exchange" not in raw
+
+
+def test_apply_preset_forces_paper_and_preserves_exchange() -> None:
+    cfg = load_config(
+        overrides={"mode": "live", "exchange": {"name": "kucoin", "market_type": "usdt_swap"}}
+    )
+    assert cfg.mode == Mode.live
+    out = apply_preset(cfg, "paper_practice", mode="paper")
+    assert out.mode == Mode.paper
+    assert out.exchange.name == "kucoin"
+    assert out.exchange.market_type == "usdt_swap"
+    assert out.ui.preset == "paper_practice"
+    assert out.risk.max_concurrent_positions == 1
+    assert out.sizing.risk_pct == 0.25
+
+
+def test_simple_home_defaults_paper_run_mode(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert t("btn_start_paper", "en") in page.text
+    assert 'name="run_mode" value="paper"' in page.text
+    chunk = page.text.split('id="run-mode-paper"')[0]
+    assert "checked" in chunk[-120:]
+    assert 'action="/control/start"' not in page.text
+    assert 'name="preset_id" value="paper_practice"' in page.text
+    # Default card is practice (safest), not the busiest alphabetically-first id.
+    practice = page.text.split('name="preset_id" value="paper_practice"', 1)[1][:80]
+    assert "checked" in practice
+    live_btn = page.text.find(t("btn_start_live", "en"))
+    live_extra = page.text.find('id="live-extra"')
+    if live_extra >= 0 and live_btn >= 0:
+        assert "hidden" in page.text[live_extra : live_extra + 120]
+
+
+def test_simple_start_applies_preset_and_starts(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            self.data_dir = data_dir
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            calls.append(k.get("mode"))
+            return MagicMock(running=True, pid=9)
+
+        def status(self) -> Any:
+            return MagicMock(running=False, pid=None)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={
+            "csrf_token": token,
+            "preset_id": "paper_cautious",
+            "run_mode": "paper",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    cfg_path = gui_root / "configs" / "local.yaml"
+    assert cfg_path.is_file()
+    saved = load_config(cfg_path)
+    assert saved.risk.max_concurrent_positions == 2
+    assert saved.sizing.risk_pct == 0.5
+    assert saved.ui.preset == "paper_cautious"
+    assert calls == [Mode.paper]
+
+
+def test_live_start_rejected_without_confirm(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            pass
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            calls.append("start")
+            return MagicMock(running=True)
+
+        def status(self) -> Any:
+            return MagicMock(running=False)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={
+            "csrf_token": token,
+            "preset_id": "paper_balanced",
+            "run_mode": "live",
+            "no_withdrawal": "1",
+            "live_confirm": "nope",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "error=live" in r.headers["location"]
+    assert not calls
+    cfg_path = gui_root / "configs" / "local.yaml"
+    if cfg_path.is_file():
+        assert load_config(cfg_path).mode != Mode.live
+
+
+def test_live_start_rejected_without_keys(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            pass
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            calls.append("start")
+            return MagicMock(running=True)
+
+        def status(self) -> Any:
+            return MagicMock(running=False)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={
+            "csrf_token": token,
+            "preset_id": "paper_balanced",
+            "run_mode": "live",
+            "no_withdrawal": "1",
+            "live_confirm": LIVE_CONFIRM_PHRASE,
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "error=keys_live" in r.headers["location"]
+    assert not calls
+
+
+def test_live_start_with_confirm_and_keys(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upsert_env_keys(
+        {
+            ENV_MTB_API_KEY: "mtb_live_testkey12345",
+            ENV_EXCHANGE_API_KEY: "exkey12345678",
+            ENV_EXCHANGE_API_SECRET: "exsec12345678",
+        },
+        gui_root / ".env",
+    )
+    modes: list[Mode] = []
+
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            pass
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            modes.append(k.get("mode"))
+            return MagicMock(running=True)
+
+        def status(self) -> Any:
+            return MagicMock(running=False)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={
+            "csrf_token": token,
+            "preset_id": "paper_active",
+            "run_mode": "live",
+            "no_withdrawal": "1",
+            "live_confirm": LIVE_CONFIRM_PHRASE,
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert "flash=started" in r.headers["location"]
+    cfg = load_config(gui_root / "configs" / "local.yaml")
+    assert cfg.mode == Mode.live
+    assert cfg.risk.max_concurrent_positions == 5
+    assert modes == [Mode.live]
+
+
+def test_live_start_kucoin_requires_passphrase(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = load_config(overrides={"exchange": {"name": "kucoin", "market_type": "spot"}})
+    from signalpilot.gui.configio import save_app_config
+
+    save_app_config(cfg, gui_root / "configs" / "local.yaml")
+    upsert_env_keys(
+        {
+            ENV_MTB_API_KEY: "mtb_live_testkey12345",
+            ENV_EXCHANGE_API_KEY: "exkey12345678",
+            ENV_EXCHANGE_API_SECRET: "exsec12345678",
+        },
+        gui_root / ".env",
+    )
+
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            pass
+
+        def start(self, *a: Any, **k: Any) -> Any:
+            return MagicMock(running=True)
+
+        def status(self) -> Any:
+            return MagicMock(running=False)
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    page = client.get("/")
+    token = _csrf(page.text)
+    r = client.post(
+        "/simple/start",
+        data={
+            "csrf_token": token,
+            "preset_id": "paper_practice",
+            "run_mode": "live",
+            "no_withdrawal": "1",
+            "live_confirm": LIVE_CONFIRM_PHRASE,
+        },
+        follow_redirects=False,
+    )
+    assert "error=keys_live" in r.headers["location"]
+
+
+def test_simple_i18n_keys_exist() -> None:
+    for key in (
+        "nav_simple",
+        "nav_pro",
+        "btn_start_paper",
+        "preset_paper_practice_title",
+        "error_preset_missing",
+    ):
+        assert t(key, "en")
+        assert t(key, "fa")

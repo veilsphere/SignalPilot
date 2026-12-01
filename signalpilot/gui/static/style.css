@@ -606,6 +606,37 @@ pre.log {
 .review dt { color: var(--muted); }
 .review dd { margin: 0; font-weight: 600; }
 
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  cursor: pointer;
+}
+.preset-card input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.preset-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.preset-title { font-weight: 600; }
+.preset-limits { font-size: 0.85rem; color: var(--muted); }
+.simple-form fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
+.simple-form legend { font-weight: 600; margin-bottom: 0.5rem; }
+.run-mode { gap: 1rem; flex-wrap: wrap; }
+.live-extra { padding: 12px; border: 1px solid var(--danger, #c44); border-radius: var(--radius); }
+
 .chart-card canvas { width: 100% !important; max-height: 220px; }
 .htmx-indicator { display: none; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }

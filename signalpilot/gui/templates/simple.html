@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg simple-dashboard">
+  <div class="page-head row spread">
+    <div>
+      <h1>{{ t("simple_heading") }}</h1>
+      <p class="muted page-intro">{{ t("simple_intro") }}</p>
+    </div>
+    <a class="btn" href="/view/pro">{{ t("nav_pro") }}</a>
+  </div>
+
+  {% include "partials/overview_beginner.html" %}
+
+  <div class="card-row">
+    <div class="card metric">
+      <span class="metric-label">{{ t("bot_running") if bot.running else t("bot_stopped") }}</span>
+      <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
+        {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+      </span>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("label_mode") }}</span>
+      <span class="badge mode-pill mode-{{ cfg.mode.value }}">
+        {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+        {% else %}{{ t("mode_banner_paper") }}{% endif %}
+      </span>
+    </div>
+    {% if cfg.ui.preset %}
+    <div class="card metric">
+      <span class="metric-label">{{ t("simple_selected_preset") }}</span>
+      <strong>{{ t("preset_" ~ cfg.ui.preset ~ "_title") }}</strong>
+    </div>
+    {% endif %}
+  </div>
+
+  <form class="stack-lg card simple-form" method="post" action="/simple/start" id="simple-start-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+
+    <ol class="wizard-steps" aria-label="{{ t('simple_heading') }}">
+      <li class="active"><span>1</span> {{ t("simple_step1") }}</li>
+      <li><span>2</span> {{ t("simple_step2") }}</li>
+      <li><span>3</span> {{ t("simple_step3") }}</li>
+    </ol>
+
+    <fieldset class="stack">
+      <legend>{{ t("simple_step1") }}</legend>
+      <div class="preset-grid" role="radiogroup" aria-label="{{ t('simple_step1') }}">
+        {% for p in presets %}
+        <label class="preset-card{% if p.id == selected_preset %} selected{% endif %}">
+          <input type="radio" name="preset_id" value="{{ p.id }}" {% if p.id == selected_preset %}checked{% endif %} required />
+          <span class="preset-title">{{ t(p.title_key) }}</span>
+          <span class="muted preset-desc">{{ t(p.desc_key) }}</span>
+          <span class="preset-limits">{{ t(p.limits_key) }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend>{{ t("simple_step2") }}</legend>
+      <p class="muted">{{ t("hint_secrets") }}</p>
+      <p class="tip-banner" id="venue-tip" role="note" {% if not venue_tip_text %}hidden{% endif %}>{{ venue_tip_text }}</p>
+      <label>{{ t("label_mtb_key") }}
+        {% if masks.SIGNALPILOT_MTB_API_KEY %}
+        <div class="masked">{{ masks.SIGNALPILOT_MTB_API_KEY }}</div>
+        {% endif %}
+        <input type="password" name="mtb_key" autocomplete="off" placeholder="••••" />
+      </label>
+      <label>{{ t("label_ex_key") }}
+        {% if masks.SIGNALPILOT_EXCHANGE_API_KEY %}
+        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_KEY }}</div>
+        {% endif %}
+        <input type="password" name="exchange_key" autocomplete="off" placeholder="••••" />
+      </label>
+      <label>{{ t("label_ex_secret") }}
+        {% if masks.SIGNALPILOT_EXCHANGE_API_SECRET %}
+        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_SECRET }}</div>
+        {% endif %}
+        <input type="password" name="exchange_secret" autocomplete="off" placeholder="••••" />
+      </label>
+      <label>{{ t("label_passphrase") }}
+        {% if masks.SIGNALPILOT_EXCHANGE_PASSPHRASE %}
+        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_PASSPHRASE }}</div>
+        {% endif %}
+        <input type="password" name="passphrase" autocomplete="off" />
+      </label>
+      <label>{{ t("label_uid") }}
+        {% if masks.SIGNALPILOT_EXCHANGE_UID %}
+        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_UID }}</div>
+        {% endif %}
+        <input type="password" name="uid" autocomplete="off" />
+      </label>
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend>{{ t("simple_step3") }}</legend>
+      <div class="row run-mode" role="radiogroup" aria-label="{{ t('label_mode') }}">
+        <label class="check">
+          <input type="radio" name="run_mode" value="paper" checked id="run-mode-paper" />
+          {{ t("simple_run_paper") }}
+        </label>
+        <label class="check">
+          <input type="radio" name="run_mode" value="live" id="run-mode-live" />
+          {{ t("simple_run_live") }}
+        </label>
+      </div>
+      <div id="live-extra" class="stack live-extra" hidden>
+        <p class="warn">{{ t("hint_live_keys") }}</p>
+        <label class="check">
+          <input type="checkbox" name="no_withdrawal" value="1" />
+          {{ t("no_withdrawal") }}
+        </label>
+        <label>{{ t("label_confirm_live") }}
+          <input type="text" name="live_confirm" autocomplete="off" placeholder="{{ live_phrase }}" />
+        </label>
+        <button class="btn danger" type="submit" id="btn-start-live">{{ t("btn_start_live") }}</button>
+      </div>
+      <div id="paper-start-row" class="row">
+        <button class="btn primary" type="submit" id="btn-start-paper">{{ t("btn_start_paper") }}</button>
+      </div>
+    </fieldset>
+  </form>
+
+  <div class="card actions-card">
+    <div class="row actions">
+      <form method="post" action="/control/stop">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+        <button class="btn" type="submit">{{ t("btn_stop") }}</button>
+      </form>
+      <form method="post" action="/control/kill" class="kill-form" data-confirm="{{ t('btn_kill_confirm') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+        <button class="btn danger kill-btn" type="submit" aria-label="{{ t('aria_kill') }}">{{ t("btn_kill") }}</button>
+      </form>
+    </div>
+  </div>
+</section>
+<script>
+(function () {
+  const paper = document.getElementById("run-mode-paper");
+  const live = document.getElementById("run-mode-live");
+  const extra = document.getElementById("live-extra");
+  const paperRow = document.getElementById("paper-start-row");
+  const box = document.getElementById("venue-tip");
+  const kucoinSpot = {{ kucoin_spot_tip | tojson }};
+  const kucoinSwap = {{ kucoin_swap_tip | tojson }};
+  const exch = {{ cfg.exchange.name | tojson }};
+  const market = {{ cfg.exchange.market_type | tojson }};
+  function syncTip() {
+    if (box && exch === "kucoin") {
+      const text = market === "usdt_swap" ? kucoinSwap : kucoinSpot;
+      box.textContent = text;
+      box.hidden = !text;
+    }
+  }
+  function syncMode() {
+    const isLive = live && live.checked;
+    if (extra) extra.hidden = !isLive;
+    if (paperRow) paperRow.hidden = isLive;
+  }
+  if (paper) paper.addEventListener("change", syncMode);
+  if (live) live.addEventListener("change", syncMode);
+  document.querySelectorAll(".preset-card input[type=radio]").forEach((el) => {
+    el.addEventListener("change", () => {
+      document.querySelectorAll(".preset-card").forEach((c) => c.classList.remove("selected"));
+      const card = el.closest(".preset-card");
+      if (card) card.classList.add("selected");
+    });
+  });
+  syncTip();
+  syncMode();
+})();
+</script>
+{% endblock %}

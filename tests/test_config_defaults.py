@@ -18,6 +18,8 @@ from signalpilot.config import (
 
 def test_defaults_are_paper_safe() -> None:
     cfg = default_config()
+    assert cfg.ui.view == "simple"
+    assert cfg.ui.preset is None
     assert cfg.mode == Mode.paper
     assert cfg.process_state == ProcessState.stopped
     assert cfg.dca.enabled is False

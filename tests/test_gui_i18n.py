@@ -180,7 +180,8 @@ def test_setup_shows_optional_keys_hint(client: TestClient) -> None:
 
 
 def test_fa_user_panel_nav_strings(client: TestClient) -> None:
-    page = client.get("/", headers={"Cookie": "lang=fa"})
+    client.get("/view/pro", follow_redirects=False)
+    page = client.get("/", headers={"Cookie": "lang=fa; ui_view=pro"})
     assert page.status_code == 200
     assert t("nav_positions", "fa") in page.text
     assert t("nav_performance", "fa") in page.text

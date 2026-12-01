@@ -9,7 +9,11 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from signalpilot.config import AppConfig
+from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
+from signalpilot.envfile import load_env_file, read_env_map
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
+from signalpilot.exchange.factory import create_adapter
 from signalpilot.gui.auth import (
     LIVE_CONFIRM_PHRASE,
     clear_authenticated,
@@ -35,18 +39,6 @@ from signalpilot.gui.configio import (
     secret_masks,
 )
 from signalpilot.gui.connection import probe_connections
-from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
-from signalpilot.gui.overview_data import (
-    balance_summary,
-    beginner_stats,
-    connection_summaries,
-    probe_cached,
-    venue_setup_tip_key,
-)
-from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
-from signalpilot.exchange.factory import create_adapter
-from signalpilot.secrets import Secrets
-from signalpilot.envfile import load_env_file
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     LANG_COOKIE,
@@ -58,13 +50,32 @@ from signalpilot.gui.i18n import (
     resolve_lang,
     t,
 )
+from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.gui.overview_data import (
+    balance_summary,
+    beginner_stats,
+    connection_summaries,
+    probe_cached,
+    venue_setup_tip_key,
+)
+from signalpilot.gui.presets import apply_preset, list_preset_ids
 from signalpilot.risk.limits import KillReason, RiskGuard
+from signalpilot.secrets import (
+    ENV_EXCHANGE_API_KEY,
+    ENV_EXCHANGE_API_SECRET,
+    ENV_EXCHANGE_PASSPHRASE,
+    ENV_MTB_API_KEY,
+    Secrets,
+)
 from signalpilot.storage import db as storage
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 router = APIRouter()
+
+VIEW_COOKIE = "ui_view"
+VIEW_COOKIE_MAX_AGE = 180 * 24 * 60 * 60
 
 _ERROR_KEYS = {
     "csrf": "csrf_fail",
@@ -79,11 +90,14 @@ _ERROR_KEYS = {
     "mode": "error_mode",
     "password": "error_password_short",
     "emergency_confirm": "emergency_confirm_rejected",
+    "preset": "error_preset_missing",
+    "keys_live": "error_keys_live",
 }
 
 _FLASH_KEYS = {
     "saved": "saved",
     "started": "started",
+    "started_keys_warn": "flash_started_keys_warn",
     "stopped": "stopped",
     "killed": "killed",
 }
@@ -102,6 +116,28 @@ def _theme(request: Request) -> str:
     return "light" if raw == "light" else "dark"
 
 
+def _resolve_ui_view(request: Request, cfg: AppConfig | None) -> str:
+    raw = request.cookies.get(VIEW_COOKIE)
+    if raw in ("simple", "pro"):
+        return raw
+    if cfg is not None:
+        return cfg.ui.view
+    return "simple"
+
+
+def _trading_keys_ready(env_path: Path | None, cfg: AppConfig) -> bool:
+    values = read_env_map(env_path)
+    if not (values.get(ENV_MTB_API_KEY) or "").strip():
+        return False
+    if not (values.get(ENV_EXCHANGE_API_KEY) or "").strip():
+        return False
+    if not (values.get(ENV_EXCHANGE_API_SECRET) or "").strip():
+        return False
+    if cfg.exchange.name == "kucoin" and not (values.get(ENV_EXCHANGE_PASSPHRASE) or "").strip():
+        return False
+    return True
+
+
 def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
     lang = _lang(request)
     auth_required = bool(request.app.state.auth_required)
@@ -114,6 +150,9 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
             cfg = load_app_config(config_path if config_path.is_file() else None)
         except Exception:  # noqa: BLE001
             cfg = None
+    ui_view = extra.get("ui_view")
+    if ui_view is None:
+        ui_view = _resolve_ui_view(request, cfg)
     return {
         "request": request,
         "lang": lang,
@@ -129,6 +168,7 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
         "error": error_raw,
         "error_text": t(_ERROR_KEYS[error_raw], lang) if error_raw in _ERROR_KEYS else None,
         "cfg": cfg,
+        "ui_view": ui_view,
         **extra,
     }
 
@@ -309,15 +349,78 @@ def logout(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
     return RedirectResponse("/login", status_code=303)
 
 
+@router.get("/view/{name}")
+def set_ui_view(request: Request, name: str) -> RedirectResponse:
+    view = "pro" if name == "pro" else "simple"
+    resp = RedirectResponse(_safe_return_path(request), status_code=303)
+    resp.set_cookie(
+        VIEW_COOKIE,
+        view,
+        max_age=VIEW_COOKIE_MAX_AGE,
+        httponly=False,
+        samesite="lax",
+    )
+    _, config_path, _ = _paths(request)
+    if config_path.is_file():
+        try:
+            cfg = load_app_config(config_path)
+            data = cfg.model_dump(mode="json")
+            data.setdefault("ui", {})
+            data["ui"]["view"] = view
+            cfg = AppConfig.model_validate(data)
+            save_app_config(cfg, config_path)
+        except Exception:  # noqa: BLE001
+            pass
+    return resp
+
+
 @router.get("/", response_class=HTMLResponse, response_model=None)
 def status_page(request: Request) -> Any:
     denied = _need_auth(request)
     if denied:
         return denied
+    payload = _status_payload(request)
+    cfg = payload["cfg"]
+    ui_view = _resolve_ui_view(request, cfg)
+    if ui_view == "simple":
+        lang = _lang(request)
+        setup_tip_key = venue_setup_tip_key(cfg)
+        preset_ids = list_preset_ids()
+        presets = [
+            {
+                "id": pid,
+                "title_key": f"preset_{pid}_title",
+                "desc_key": f"preset_{pid}_desc",
+                "limits_key": f"preset_{pid}_limits",
+            }
+            for pid in preset_ids
+        ]
+        if cfg.ui.preset in preset_ids:
+            selected = cfg.ui.preset
+        elif "paper_practice" in preset_ids:
+            selected = "paper_practice"
+        else:
+            selected = preset_ids[0] if preset_ids else None
+        return templates.TemplateResponse(
+            request,
+            "simple.html",
+            _ctx(
+                request,
+                **payload,
+                ui_view="simple",
+                presets=presets,
+                selected_preset=selected,
+                live_phrase=LIVE_CONFIRM_PHRASE,
+                masks=secret_masks(request.app.state.env_path),
+                venue_tip_text=t(setup_tip_key, lang) if setup_tip_key else "",
+                kucoin_spot_tip=t("tip_kucoin_spot", lang),
+                kucoin_swap_tip=t("tip_kucoin_swap", lang),
+            ),
+        )
     return templates.TemplateResponse(
         request,
         "status.html",
-        _ctx(request, **_status_payload(request)),
+        _ctx(request, **payload, ui_view="pro"),
     )
 
 
@@ -547,6 +650,65 @@ def filters_save(
     )
     save_app_config(cfg, config_path)
     return RedirectResponse("/filters?flash=saved", status_code=303)
+
+
+@router.post("/simple/start")
+def simple_start(
+    request: Request,
+    csrf_token: str = Form(...),
+    preset_id: str = Form(""),
+    run_mode: str = Form("paper"),
+    mtb_key: str = Form(""),
+    exchange_key: str = Form(""),
+    exchange_secret: str = Form(""),
+    passphrase: str = Form(""),
+    uid: str = Form(""),
+    live_confirm: str = Form(""),
+    no_withdrawal: str | None = Form(None),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    if not preset_id.strip() or preset_id not in list_preset_ids():
+        return RedirectResponse("/?error=preset", status_code=303)
+    mode_choice = run_mode if run_mode in ("paper", "live") else "paper"
+    root, config_path, data_dir = _paths(request)
+    env_path: Path = request.app.state.env_path
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    save_secrets_from_form(
+        mtb_key=mtb_key or None,
+        exchange_key=exchange_key or None,
+        exchange_secret=exchange_secret or None,
+        passphrase=passphrase or None,
+        uid=uid or None,
+        env_path=env_path,
+    )
+    if mode_choice == "live":
+        if live_confirm.strip() != LIVE_CONFIRM_PHRASE:
+            return RedirectResponse("/?error=live", status_code=303)
+        if not no_withdrawal:
+            return RedirectResponse("/?error=withdraw", status_code=303)
+        if not _trading_keys_ready(env_path, cfg):
+            return RedirectResponse("/?error=keys_live", status_code=303)
+    try:
+        cfg = apply_preset(cfg, preset_id, mode=mode_choice)
+    except Exception:  # noqa: BLE001
+        return RedirectResponse("/?error=preset", status_code=303)
+    if mode_choice == "live":
+        data = cfg.model_dump(mode="json")
+        data["exchange"]["i_confirm_no_withdrawal_permission"] = True
+        cfg = AppConfig.model_validate(data)
+    if not config_path.is_file():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+    save_app_config(cfg, config_path)
+    BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
+    flash = "started"
+    if mode_choice == "paper" and not _trading_keys_ready(env_path, cfg):
+        flash = "started_keys_warn"
+    return RedirectResponse(f"/?flash={flash}", status_code=303)
 
 
 @router.post("/control/start")

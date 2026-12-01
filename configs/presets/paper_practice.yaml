@@ -1,0 +1,32 @@
+mode: paper
+process_state: stopped
+leverage: 1
+margin_mode: isolated
+time_stop_hours: 0
+
+sizing:
+  mode: risk_pct
+  risk_pct: 0.25
+  kelly_cap: 0.15
+
+risk:
+  max_concurrent_positions: 1
+  max_positions_per_symbol: 1
+  max_portfolio_risk_pct: 1.0
+  daily_loss_limit_pct: 2
+  weekly_loss_limit_pct: 3
+  max_drawdown_pct: 4
+  on_daily_limit: stop_new
+  flatten_on_kill: false
+
+signals:
+  require_sl: true
+  require_at_least_one_tp: true
+  require_known_side: true
+  drop_paper_or_inactive: true
+  max_age_seconds: 300
+  poll_interval_seconds: 15
+  rate_limit_per_minute: 60
+
+paper:
+  starting_balance_usdt: 10000

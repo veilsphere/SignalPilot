@@ -252,6 +252,7 @@ def test_start_stop_routes(client_loopback: TestClient, monkeypatch: pytest.Monk
             return ""
 
     monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    client_loopback.get("/view/pro", follow_redirects=False)
     page = client_loopback.get("/")
     token = _csrf(page.text)
     r = client_loopback.post(

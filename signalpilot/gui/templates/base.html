@@ -15,6 +15,13 @@
     <aside class="sidebar">
       <a class="brand" href="/">{{ t("app_title") }}</a>
       <nav class="side-nav" aria-label="{{ t('nav_main') }}">
+        {% if ui_view == "simple" %}
+        <h2 class="side-heading">{{ t("nav_operations") }}</h2>
+        <a class="side-link" href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>{{ t("nav_overview") }}</a>
+        <a class="side-link" href="/system/emergency" {% if request.url.path == "/system/emergency" %}aria-current="page"{% endif %}>{{ t("nav_emergency") }}</a>
+        <a class="side-link" href="/setup" {% if request.url.path == "/setup" %}aria-current="page"{% endif %}>{{ t("nav_setup") }}</a>
+        <a class="side-link" href="/view/pro">{{ t("nav_pro") }}</a>
+        {% else %}
         <h2 class="side-heading">{{ t("nav_operations") }}</h2>
         <a class="side-link" href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>{{ t("nav_overview") }}</a>
         <a class="side-link" href="/system/positions" {% if request.url.path == "/system/positions" %}aria-current="page"{% endif %}>{{ t("nav_positions") }}</a>
@@ -35,6 +42,8 @@
         <a class="side-link" href="/logs" {% if request.url.path == "/logs" %}aria-current="page"{% endif %}>{{ t("nav_logs") }}</a>
         <a class="side-link" href="/system/audit" {% if request.url.path == "/system/audit" %}aria-current="page"{% endif %}>{{ t("nav_audit") }}</a>
         <a class="side-link" href="/system/transitions" {% if request.url.path == "/system/transitions" %}aria-current="page"{% endif %}>{{ t("panel_heading_transitions") }}</a>
+        <a class="side-link side-sub" href="/view/simple">{{ t("nav_simple") }}</a>
+        {% endif %}
       </nav>
       <div class="side-footer">
         <label class="lang-switch">
