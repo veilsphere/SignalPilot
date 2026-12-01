@@ -894,5 +894,16 @@
   "audit_action_order_skipped": "Order skipped at execution",
   "audit_action_exchange_error": "Exchange API error",
   "order_explain_kucoin_code": "KuCoin rejected or failed this order (code {code}): {message}",
-  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop."
+  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop.",
+  "skip_reason_stop_beyond_liquidation": "Вход заблокирован: стоп внутри или на границе оценочной зоны ликвидации (изолированная маржа).",
+  "skip_reason_definite_venue_reject": "Биржа отклонила ордер с однозначным кодом ошибки; повтор не выполняется автоматически.",
+  "skip_reason_insufficient_free_margin": "Недостаточно свободной маржи для запланированного размера (может пройти при освобождении средств).",
+  "skip_reason_free_margin_unavailable": "Не удалось прочитать доступную маржу; повторите, когда появится данные счёта.",
+  "operator_positions_cap_title": "Открытые позиции",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Лимиты риска (в конфиге)",
+  "operator_risk_caps_value": "На сделку {trade_pct}% · Портфель {portfolio_pct}%",
+  "operator_isolated_liq_title": "До ликвидации изол. (прибл.)",
+  "operator_isolated_liq_value": "~{pct}% при настроенном плече",
+  "operator_isolated_liq_hint": "Приблизительное расстояние от входа до оценочной ликвидации при настроенном плече. Большее плечо не умножает прибыль, если риск % не меняется."
 }

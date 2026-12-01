@@ -100,6 +100,29 @@
           {% else %}{{ t("operator_reconcile_ok") }}{% endif %}
         </span></dd>
       </div>
+      <div>
+        <dt>{{ t("operator_positions_cap_title") }}</dt>
+        <dd><span class="pill tabular-nums {% if glance.positions_used >= glance.positions_cap %}warning{% else %}connected{% endif %}">
+          {{ t("operator_positions_cap_value").format(used=glance.positions_used, cap=glance.positions_cap) }}
+        </span></dd>
+      </div>
+      <div>
+        <dt>{{ t("operator_risk_caps_title") }}</dt>
+        <dd class="muted small">
+          {{ t("operator_risk_caps_value").format(
+            trade_pct=glance.configured_trade_risk_pct,
+            portfolio_pct=glance.configured_portfolio_risk_pct) }}
+        </dd>
+      </div>
+      {% if glance.isolated_leverage_warning %}
+      <div>
+        <dt>{{ t("operator_isolated_liq_title") }}</dt>
+        <dd><span class="pill warning tabular-nums" title="{{ t('operator_isolated_liq_hint') }}">
+          {% set liq_pct = "%.2f"|format(glance.approx_liquidation_distance_pct) %}
+          {{ t("operator_isolated_liq_value").format(pct=liq_pct) }}
+        </span></dd>
+      </div>
+      {% endif %}
     </dl>
     {% endif %}
   </div>

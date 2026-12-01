@@ -304,6 +304,9 @@ def start(
         except Exception as exc:
             typer.echo(f"markets-cache: refresh failed ({exc}); orders will fetch per symbol", err=True)
         manager.mark_reconciled()
+        cleaned = manager.run_leftover_hygiene()
+        if cleaned:
+            typer.echo(f"leftover-hygiene: cancelled {cleaned} local protective row(s)")
         manager.start()
         from signalpilot.operator_audit import append_operator_audit
 

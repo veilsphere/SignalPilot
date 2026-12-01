@@ -894,5 +894,16 @@
   "audit_action_order_skipped": "رد در زمان اجرا",
   "audit_action_exchange_error": "خطای API صرافی",
   "order_explain_kucoin_code": "کوکوین این سفارش را رد یا با خطا مواجه کرد (کد {code}): {message}",
-  "order_explain_rate_limited": "کوکوین محدودیت نرخ اعمال کرد؛ ربات منتظر ماند و درخواست پشت‌سرهم نزد."
+  "order_explain_rate_limited": "کوکوین محدودیت نرخ اعمال کرد؛ ربات منتظر ماند و درخواست پشت‌سرهم نزد.",
+  "skip_reason_stop_beyond_liquidation": "ورود مسدود شد: حد ضرر در محدوده تخمینی لیکوئیدیشن ایزوله (تقریبی) قرار دارد.",
+  "skip_reason_definite_venue_reject": "صرافی سفارش را با کد خطای قطعی رد کرد؛ به‌صورت خودکار دوباره تلاش نمی‌شود.",
+  "skip_reason_insufficient_free_margin": "مارجین آزاد برای اندازه برنامه‌ریزی‌شده کافی نیست (ممکن است با آزاد شدن وجه برطرف شود).",
+  "skip_reason_free_margin_unavailable": "خواندن مارجین در دسترس ممکن نبود؛ پس از برقراری فید حساب دوباره تلاش کنید.",
+  "operator_positions_cap_title": "پوزیشن‌های باز",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "سقف ریسک (پیکربندی)",
+  "operator_risk_caps_value": "هر معامله {trade_pct}٪ · پرتفو {portfolio_pct}٪",
+  "operator_isolated_liq_title": "فاصله لیکوئیدیشن ایزوله (تقریبی)",
+  "operator_isolated_liq_value": "~{pct}٪ با اهرم پیکربندی‌شده",
+  "operator_isolated_liq_hint": "فاصله تقریبی از ورود تا لیکوئیدیشن تخمینی با اهرم پیکربندی‌شده. افزایش اهرم سود را بیشتر نمی‌کند اگر درصد ریسک ثابت بماند."
 }

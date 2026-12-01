@@ -894,5 +894,16 @@
   "audit_action_order_skipped": "Order skipped at execution",
   "audit_action_exchange_error": "Exchange API error",
   "order_explain_kucoin_code": "KuCoin rejected or failed this order (code {code}): {message}",
-  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop."
+  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop.",
+  "skip_reason_stop_beyond_liquidation": "Giriş engellendi: zarar durdurma, izole tasfiye tamponunun (yaklaşık) içinde veya sınırında.",
+  "skip_reason_definite_venue_reject": "Borsa emri kesin bir hata koduyla reddetti; otomatik yeniden denenmez.",
+  "skip_reason_insufficient_free_margin": "Planlanan boyut için yeterli serbest teminat yok (fon açılınca düzelebilir).",
+  "skip_reason_free_margin_unavailable": "Kullanılabilir teminat okunamadı; hesap akışı dönünce yeniden denenecek.",
+  "operator_positions_cap_title": "Açık pozisyonlar",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Risk üst sınırları (yapılandırılmış)",
+  "operator_risk_caps_value": "İşlem başına %{trade_pct} · Portföy %{portfolio_pct}",
+  "operator_isolated_liq_title": "İzole lik. mesafesi (yaklaşık)",
+  "operator_isolated_liq_value": "Yapılandırılmış kaldıraçta ~%{pct}",
+  "operator_isolated_liq_hint": "Yapılandırılmış kaldıraçta girişten tahmini tasfiyeye yaklaşık mesafe. Risk % sabitse daha yüksek kaldıraç kârı artırmaz."
 }

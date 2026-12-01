@@ -894,5 +894,16 @@
   "audit_action_order_skipped": "Order skipped at execution",
   "audit_action_exchange_error": "Exchange API error",
   "order_explain_kucoin_code": "KuCoin rejected or failed this order (code {code}): {message}",
-  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop."
+  "order_explain_rate_limited": "KuCoin rate-limited the request. The bot waited and did not tight-loop.",
+  "skip_reason_stop_beyond_liquidation": "Einstieg blockiert: Stop liegt in oder an der geschätzten isolierten Liquidationspufferzone (näherungsweise).",
+  "skip_reason_definite_venue_reject": "Börse hat die Order mit eindeutigem Fehlercode abgelehnt; kein automatischer Retry.",
+  "skip_reason_insufficient_free_margin": "Zu wenig freie Margin für die geplante Größe (kann sich lösen, wenn Mittel frei werden).",
+  "skip_reason_free_margin_unavailable": "Verfügbare Margin nicht lesbar; erneut versuchen, wenn der Kontofeed zurück ist.",
+  "operator_positions_cap_title": "Offene Positionen",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Risikokappen (konfiguriert)",
+  "operator_risk_caps_value": "Pro Trade {trade_pct}% · Portfolio {portfolio_pct}%",
+  "operator_isolated_liq_title": "Isol. Liquidationsabstand (ca.)",
+  "operator_isolated_liq_value": "~{pct}% bei konfiguriertem Hebel",
+  "operator_isolated_liq_hint": "Ungefährer Abstand vom Einstieg zur geschätzten Liquidation bei konfiguriertem Hebel. Mehr Hebel erhöht den Gewinn nicht, wenn das Risiko-% gleich bleibt."
 }
