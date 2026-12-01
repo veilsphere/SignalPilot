@@ -50,7 +50,7 @@ def test_operator_bar_present_no_live_toggle(gui_client: TestClient) -> None:
     assert 'class="operator"' in html
     assert "shell" in html
     assert "nav_overview" not in html
-    assert t("nav_overview", "en") in html
+    assert t("nav_quick_start", "en") in html
     assert "pulse-live" not in html
     assert t("emergency_confirm_l2_phrase", "en") not in html
 

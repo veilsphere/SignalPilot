@@ -301,6 +301,13 @@ def test_live_start_kucoin_requires_passphrase(
     assert "error=keys_live" in r.headers["location"]
 
 
+def test_simple_paper_balance_not_default_without_session(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "10000.00" not in page.text
+    assert "10,000.00" not in page.text
+
+
 def test_simple_i18n_keys_exist() -> None:
     for key in (
         "nav_simple",
@@ -311,3 +318,17 @@ def test_simple_i18n_keys_exist() -> None:
     ):
         assert t(key, "en")
         assert t(key, "fa")
+
+def test_paper_balance_ignores_zero_pnl_history() -> None:
+    from signalpilot.config import default_config
+    from signalpilot.gui.overview_data import balance_summary
+
+    cfg = default_config()
+    out = balance_summary(cfg, None, session_pnl=0.0, equity_high_water=None, has_history=True)
+    assert out["unavailable"] is True
+    assert out["amount"] is None
+    observed = balance_summary(
+        cfg, None, session_pnl=0.0, equity_high_water=10250.0, has_history=True
+    )
+    assert observed["unavailable"] is False
+    assert observed["amount"] == 10250.0

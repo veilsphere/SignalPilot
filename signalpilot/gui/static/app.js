@@ -142,6 +142,100 @@
     });
   }
 
+  function initSimpleDashboard(root) {
+    var form = qs("[data-simple-tabs]", root);
+    if (!form) return;
+    var paper = qs("#run-mode-paper", form);
+    var live = qs("#run-mode-live", form);
+    var extra = qs("#live-extra", form);
+    var toggle = qs("#paper-mode-toggle", root);
+    var exchField = qs("#exchange-field", form);
+    var startField = qs("#start-action-field", form);
+    var tip = qs("#venue-tip", form);
+    var kucoinSpot = form.getAttribute("data-kucoin-spot") || "";
+    var kucoinSwap = form.getAttribute("data-kucoin-swap") || "";
+
+    function syncMode() {
+      var isLive = live && live.checked;
+      if (extra) extra.hidden = !isLive;
+      if (toggle) toggle.checked = !isLive;
+    }
+    if (paper) paper.addEventListener("change", syncMode);
+    if (live) live.addEventListener("change", syncMode);
+
+    if (toggle && paper && live) {
+      toggle.addEventListener("change", function () {
+        if (toggle.checked) {
+          paper.checked = true;
+          syncMode();
+        } else {
+          live.checked = true;
+          syncMode();
+          if (extra) {
+            extra.hidden = false;
+            extra.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }
+      });
+    }
+
+    qsa(".sp-tabs [data-tab]", form).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-tab");
+        qsa(".sp-tab-pane", form).forEach(function (pane) {
+          pane.hidden = pane.id !== id;
+        });
+        qsa(".sp-tabs [data-tab]", form).forEach(function (b) {
+          b.setAttribute("aria-selected", String(b === btn));
+        });
+      });
+    });
+
+    qsa("[data-venue]", form).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var v = btn.getAttribute("data-venue");
+        if (!v || !exchField) return;
+        exchField.value = v;
+        qsa("[data-venue]", form).forEach(function (b) {
+          b.classList.toggle("selected", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        if (tip && v === "kucoin") {
+          var market = form.getAttribute("data-market-type") || "spot";
+          var text = market === "usdt_swap" ? kucoinSwap : kucoinSpot;
+          tip.textContent = text;
+          tip.hidden = !text;
+        } else if (tip) {
+          tip.hidden = true;
+        }
+      });
+    });
+
+    qsa(".preset-card input[type=radio]", form).forEach(function (el) {
+      el.addEventListener("change", function () {
+        qsa(".preset-card", form).forEach(function (c) { c.classList.remove("selected"); });
+        var card = el.closest(".preset-card");
+        if (card) card.classList.add("selected");
+      });
+    });
+
+    var paperBtn = qs("[data-start-paper]", form);
+    if (paperBtn && startField) {
+      paperBtn.addEventListener("click", function () {
+        startField.value = "paper";
+        if (paper) paper.checked = true;
+        syncMode();
+      });
+    }
+    var workBtn = qs("#btn-start-work", form);
+    if (workBtn && startField) {
+      workBtn.addEventListener("click", function () {
+        startField.value = "selected";
+      });
+    }
+    syncMode();
+  }
+
   function initWizard() {
     var wizard = qs("[data-wizard]");
     if (!wizard) return;
@@ -205,6 +299,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     initWizard();
+    initSimpleDashboard(document);
     enhance();
   });
 

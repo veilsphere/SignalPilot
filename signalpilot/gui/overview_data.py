@@ -48,9 +48,25 @@ def beginner_stats(conn: sqlite3.Connection, *, session_pnl: float) -> dict[str,
     }
 
 
-def balance_summary(cfg: AppConfig, probe: ProbeResult | None) -> dict[str, Any]:
+def balance_summary(
+    cfg: AppConfig,
+    probe: ProbeResult | None,
+    *,
+    session_pnl: float = 0.0,
+    equity_high_water: float | None = None,
+    has_history: bool = False,
+) -> dict[str, Any]:
     if cfg.mode == Mode.paper:
-        amount = float(cfg.paper.starting_balance_usdt)
+        if equity_high_water is not None:
+            amount = float(equity_high_water)
+        elif has_history and session_pnl:
+            amount = float(cfg.paper.starting_balance_usdt) + float(session_pnl)
+        else:
+            return {
+                "amount": None,
+                "label_key": "balance_paper_simulated",
+                "unavailable": True,
+            }
         return {
             "amount": amount,
             "label_key": "balance_paper_simulated",
@@ -126,3 +142,53 @@ def setup_tip_key(venue: str, market_type: str) -> str | None:
             return "tip_kucoin_swap"
         return "tip_kucoin_spot"
     return None
+
+
+def queue_pending_count(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM signal_queue "
+        "WHERE status IN ('pending', 'processing')"
+    ).fetchone()
+    return int(row["n"]) if row else 0
+
+
+def simple_result_tiles(
+    conn: sqlite3.Connection,
+    *,
+    session_pnl: float,
+    stats: dict[str, Any],
+    open_positions: int,
+) -> dict[str, Any]:
+    total_signals = int(
+        conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()["n"]
+    )
+    return {
+        "total_profit": stats["total_profit"] if stats.get("has_history") else None,
+        "session_pnl": session_pnl if stats.get("has_history") else None,
+        "active_positions": open_positions,
+        "queue_pending": queue_pending_count(conn),
+        "signals_received": total_signals if total_signals else 0,
+        "has_history": bool(stats.get("has_history")),
+    }
+
+
+def setup_checklist_steps(
+    *,
+    masks: dict[str, str],
+    connections: dict[str, Any],
+    bot_running: bool,
+    preset_selected: bool,
+) -> list[dict[str, Any]]:
+    has_mtb_key = bool(masks.get("SIGNALPILOT_MTB_API_KEY"))
+    has_ex_keys = bool(masks.get("SIGNALPILOT_EXCHANGE_API_KEY")) and bool(
+        masks.get("SIGNALPILOT_EXCHANGE_API_SECRET")
+    )
+    mtb_ok = connections.get("mtb", {}).get("state") == "ok"
+    exch_ok = connections.get("exchange", {}).get("state") == "ok"
+    return [
+        {"key": "simple_setup_mtb", "done": mtb_ok},
+        {"key": "simple_setup_exchange", "done": exch_ok},
+        {"key": "simple_setup_keys", "done": has_mtb_key and has_ex_keys},
+        {"key": "simple_setup_preset", "done": preset_selected},
+        {"key": "simple_setup_start", "done": bot_running},
+    ]

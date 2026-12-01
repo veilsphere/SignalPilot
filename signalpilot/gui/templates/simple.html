@@ -1,24 +1,123 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg simple-dashboard">
-  <div class="page-head row spread">
+<div class="sp-wrap simple-dashboard">
+  <section class="sp-hero card">
     <div>
-      <h1>{{ t("simple_heading") }}</h1>
-      <p class="muted page-intro">{{ t("simple_intro") }}</p>
+      <h1>{{ t("simple_hero_title") }}</h1>
+      <p class="sp-hero-sub muted">{{ t("simple_hero_subtitle") }}</p>
+      <div class="sp-chips">
+        <span class="sp-chip">{{ t("hero_chip_secure") }}</span>
+        <span class="sp-chip">{{ t("hero_chip_auto") }}</span>
+        <span class="sp-chip">{{ t("hero_chip_risk") }}</span>
+        <span class="sp-chip">{{ t("hero_chip_multi") }}</span>
+      </div>
     </div>
-    <a class="btn" href="/view/pro">{{ t("nav_pro") }}</a>
+    <svg class="sp-hero-art" viewBox="0 0 240 160" aria-hidden="true">
+      <defs><linearGradient id="sp-hero-g"><stop stop-color="#00e4ac"/><stop offset="1" stop-color="#7654ff"/></linearGradient></defs>
+      <path d="M12 126 L42 100 68 110 95 60 120 78 150 26" fill="none" stroke="url(#sp-hero-g)" stroke-width="5"/>
+      <rect x="85" y="33" width="138" height="104" rx="45" fill="#b7ccf4"/>
+      <rect x="99" y="46" width="110" height="72" rx="31" fill="#10243d"/>
+      <path d="M116 96 L138 76 154 87 187 58" fill="none" stroke="#00e4ac" stroke-width="6"/>
+      <path d="M153 32 V15" stroke="#b7ccf4" stroke-width="5"/>
+      <circle cx="153" cy="12" r="7" fill="#00e4ac"/>
+    </svg>
+  </section>
+
+  <div class="sp-topgrid">
+    <section class="card sp-card">
+      <h2>{{ t("simple_setup_steps_title") }}</h2>
+      <ol class="sp-steps">
+        {% for step in setup_steps %}
+        <li{% if step.done %} class="done"{% endif %}><span>{% if step.done %}✓{% else %}{{ loop.index }}{% endif %}</span>{{ t(step.key) }}</li>
+        {% endfor %}
+      </ol>
+    </section>
+    <section class="card sp-card" id="connections">
+      <h2>{{ t("overview_connections_title") }}</h2>
+      <div class="sp-connections">
+        <div class="sp-connection status-{{ connections.exchange.state }}">
+          <h3>{{ t("conn_label_exchange") }} ({{ cfg.exchange.name }})</h3>
+          <span class="{% if connections.exchange.state == 'ok' %}green{% else %}muted{% endif %}">
+            {% if connections.exchange.state == 'ok' %}{{ t("conn_connected") }}
+            {% elif connections.exchange.state == 'checking' %}{{ t("conn_checking") }}
+            {% else %}{{ t("conn_not_connected") }}{% endif %}
+          </span>
+          <a class="btn sp-btn-sm" href="#setup">{{ t("btn_manage_connections") }}</a>
+        </div>
+        <div class="sp-connection status-{{ connections.mtb.state }}">
+          <h3>{{ t("conn_label_mtb") }}</h3>
+          <span class="{% if connections.mtb.state == 'ok' %}green{% else %}muted{% endif %}">
+            {% if connections.mtb.state == 'ok' %}{{ t("conn_connected") }}
+            {% elif connections.mtb.state == 'checking' %}{{ t("conn_checking") }}
+            {% else %}{{ t("conn_not_connected") }}{% endif %}
+          </span>
+          <a class="btn sp-btn-sm" href="#setup">{{ t("btn_manage_connections") }}</a>
+        </div>
+      </div>
+    </section>
+    <section class="card sp-card">
+      <h2>{{ t("overview_balance_title") }}</h2>
+      <p class="muted small">{{ t(balance.label_key) }}</p>
+      <div class="sp-balance tabular-nums">
+        {% if balance.unavailable %}—{% else %}{{ "%.2f"|format(balance.amount) }} USDT{% endif %}
+      </div>
+      <label class="sp-paper-toggle">
+        <input type="checkbox" id="paper-mode-toggle" checked />
+        <span>{{ t("label_paper_mode_toggle") }}</span>
+      </label>
+    </section>
   </div>
 
-  {% include "partials/overview_beginner.html" %}
+  <div class="sp-midgrid">
+    <section class="card sp-card">
+      <h2>{{ t("session_chart_title") }}</h2>
+      {% if result_tiles.has_history %}
+      <div class="sp-chart-wrap">
+        <canvas id="pnl-chart" height="120" data-pnl-value="{{ pnl }}"></canvas>
+      </div>
+      {% else %}
+      <div class="sp-chart-empty">{{ t("chart_no_data") }}</div>
+      {% endif %}
+    </section>
+    <section class="card sp-card" id="results">
+      <h2>{{ t("results_so_far_title") }}</h2>
+      <div class="sp-metrics">
+        <div class="sp-metric">
+          <small>{{ t("metric_total_profit") }}</small>
+          <strong class="{% if result_tiles.total_profit and result_tiles.total_profit > 0 %}green{% endif %}">
+            {% if result_tiles.total_profit is none %}—{% else %}{{ "%.4f"|format(result_tiles.total_profit) }}{% endif %}
+          </strong>
+        </div>
+        <div class="sp-metric">
+          <small>{{ t("metric_session_profit") }}</small>
+          <strong class="{% if result_tiles.session_pnl and result_tiles.session_pnl > 0 %}green{% elif result_tiles.session_pnl and result_tiles.session_pnl < 0 %}red{% endif %}">
+            {% if result_tiles.session_pnl is none %}—{% else %}{{ "%.4f"|format(result_tiles.session_pnl) }}{% endif %}
+          </strong>
+        </div>
+        <div class="sp-metric">
+          <small>{{ t("metric_active_signals") }}</small>
+          <strong>{{ result_tiles.active_positions }}</strong>
+        </div>
+        <div class="sp-metric">
+          <small>{{ t("metric_queue") }}</small>
+          <strong>{% if result_tiles.has_history or result_tiles.queue_pending %}{{ result_tiles.queue_pending }}{% else %}—{% endif %}</strong>
+        </div>
+        <div class="sp-metric">
+          <small>{{ t("metric_signals_received") }}</small>
+          <strong>{% if result_tiles.has_history %}{{ result_tiles.signals_received }}{% else %}—{% endif %}</strong>
+        </div>
+      </div>
+    </section>
+  </div>
 
-  <div class="card-row">
-    <div class="card metric">
+  <div class="card-row sp-status-row">
+    <div class="card metric sp-metric-pill">
       <span class="metric-label">{{ t("bot_running") if bot.running else t("bot_stopped") }}</span>
       <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
         {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
       </span>
     </div>
-    <div class="card metric">
+    <div class="card metric sp-metric-pill">
       <span class="metric-label">{{ t("label_mode") }}</span>
       <span class="badge mode-pill mode-{{ cfg.mode.value }}">
         {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
@@ -26,148 +125,117 @@
       </span>
     </div>
     {% if cfg.ui.preset %}
-    <div class="card metric">
+    <div class="card metric sp-metric-pill">
       <span class="metric-label">{{ t("simple_selected_preset") }}</span>
       <strong>{{ t("preset_" ~ cfg.ui.preset ~ "_title") }}</strong>
     </div>
     {% endif %}
   </div>
 
-  <form class="stack-lg card simple-form" method="post" action="/simple/start" id="simple-start-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  <section class="card sp-card" id="setup">
+    <form class="sp-simple-form" method="post" action="/simple/start" id="simple-start-form" data-simple-tabs
+          data-market-type="{{ cfg.exchange.market_type }}"
+          data-kucoin-spot="{{ kucoin_spot_tip }}"
+          data-kucoin-swap="{{ kucoin_swap_tip }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <input type="hidden" name="exchange" id="exchange-field" value="{{ cfg.exchange.name }}" />
+      <input type="hidden" name="start_action" id="start-action-field" value="selected" />
 
-    <ol class="wizard-steps" aria-label="{{ t('simple_heading') }}">
-      <li class="active"><span>1</span> {{ t("simple_step1") }}</li>
-      <li><span>2</span> {{ t("simple_step2") }}</li>
-      <li><span>3</span> {{ t("simple_step3") }}</li>
-    </ol>
-
-    <fieldset class="stack">
-      <legend>{{ t("simple_step1") }}</legend>
-      <div class="preset-grid" role="radiogroup" aria-label="{{ t('simple_step1') }}">
-        {% for p in presets %}
-        <label class="preset-card{% if p.id == selected_preset %} selected{% endif %}">
-          <input type="radio" name="preset_id" value="{{ p.id }}" {% if p.id == selected_preset %}checked{% endif %} required />
-          <span class="preset-title">{{ t(p.title_key) }}</span>
-          <span class="muted preset-desc">{{ t(p.desc_key) }}</span>
-          <span class="preset-limits">{{ t(p.limits_key) }}</span>
-        </label>
-        {% endfor %}
+      <div class="sp-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="tab-connect">{{ t("tab_connect_settings") }}</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="tab-keys">{{ t("tab_api_keys") }}</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="tab-run">{{ t("tab_run_start") }}</button>
       </div>
-    </fieldset>
 
-    <fieldset class="stack">
-      <legend>{{ t("simple_step2") }}</legend>
-      <p class="muted">{{ t("hint_secrets") }}</p>
       <p class="tip-banner" id="venue-tip" role="note" {% if not venue_tip_text %}hidden{% endif %}>{{ venue_tip_text }}</p>
-      <label>{{ t("label_mtb_key") }}
-        {% if masks.SIGNALPILOT_MTB_API_KEY %}
-        <div class="masked">{{ masks.SIGNALPILOT_MTB_API_KEY }}</div>
-        {% endif %}
-        <input type="password" name="mtb_key" autocomplete="off" placeholder="••••" />
-      </label>
-      <label>{{ t("label_ex_key") }}
-        {% if masks.SIGNALPILOT_EXCHANGE_API_KEY %}
-        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_KEY }}</div>
-        {% endif %}
-        <input type="password" name="exchange_key" autocomplete="off" placeholder="••••" />
-      </label>
-      <label>{{ t("label_ex_secret") }}
-        {% if masks.SIGNALPILOT_EXCHANGE_API_SECRET %}
-        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_SECRET }}</div>
-        {% endif %}
-        <input type="password" name="exchange_secret" autocomplete="off" placeholder="••••" />
-      </label>
-      <label>{{ t("label_passphrase") }}
-        {% if masks.SIGNALPILOT_EXCHANGE_PASSPHRASE %}
-        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_PASSPHRASE }}</div>
-        {% endif %}
-        <input type="password" name="passphrase" autocomplete="off" />
-      </label>
-      <label>{{ t("label_uid") }}
-        {% if masks.SIGNALPILOT_EXCHANGE_UID %}
-        <div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_UID }}</div>
-        {% endif %}
-        <input type="password" name="uid" autocomplete="off" />
-      </label>
-    </fieldset>
 
-    <fieldset class="stack">
-      <legend>{{ t("simple_step3") }}</legend>
-      <div class="row run-mode" role="radiogroup" aria-label="{{ t('label_mode') }}">
-        <label class="check">
-          <input type="radio" name="run_mode" value="paper" checked id="run-mode-paper" />
-          {{ t("simple_run_paper") }}
-        </label>
-        <label class="check">
-          <input type="radio" name="run_mode" value="live" id="run-mode-live" />
-          {{ t("simple_run_live") }}
-        </label>
+      <div id="tab-connect" class="sp-tab-pane">
+        <h2>{{ t("simple_exchange_pick") }}</h2>
+        <div class="sp-exchanges" role="radiogroup" aria-label="{{ t('label_exchange') }}">
+          {% for v in venue_tiles %}
+          <button type="button" class="sp-choice{% if cfg.exchange.name == v %} selected{% endif %}" data-venue="{{ v }}" aria-pressed="{{ 'true' if cfg.exchange.name == v else 'false' }}">
+            {{ v }}
+          </button>
+          {% endfor %}
+        </div>
+        <h2>{{ t("simple_step1") }}</h2>
+        <div class="sp-profiles" role="radiogroup" aria-label="{{ t('simple_step1') }}">
+          {% for p in presets %}
+          <label class="sp-choice preset-card{% if p.id == selected_preset %} selected{% endif %}">
+            <input type="radio" name="preset_id" value="{{ p.id }}" {% if p.id == selected_preset %}checked{% endif %} required />
+            <span class="preset-title">{{ t(p.title_key) }}</span>
+            <small class="muted">{{ t(p.desc_key) }}</small>
+          </label>
+          {% endfor %}
+        </div>
       </div>
-      <div id="live-extra" class="stack live-extra" hidden>
-        <p class="warn">{{ t("hint_live_keys") }}</p>
-        <label class="check">
-          <input type="checkbox" name="no_withdrawal" value="1" />
-          {{ t("no_withdrawal") }}
-        </label>
-        <label>{{ t("label_confirm_live") }}
-          <input type="text" name="live_confirm" autocomplete="off" placeholder="{{ live_phrase }}" />
-        </label>
-        <button class="btn danger" type="submit" id="btn-start-live">{{ t("btn_start_live") }}</button>
-      </div>
-      <div id="paper-start-row" class="row">
-        <button class="btn primary" type="submit" id="btn-start-paper">{{ t("btn_start_paper") }}</button>
-      </div>
-    </fieldset>
-  </form>
 
-  <div class="card actions-card">
-    <div class="row actions">
-      <form method="post" action="/control/stop">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-        <button class="btn" type="submit">{{ t("btn_stop") }}</button>
-      </form>
-      <form method="post" action="/control/kill" class="kill-form" data-confirm="{{ t('btn_kill_confirm') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-        <button class="btn danger kill-btn" type="submit" aria-label="{{ t('aria_kill') }}">{{ t("btn_kill") }}</button>
-      </form>
-    </div>
-  </div>
-</section>
-<script>
-(function () {
-  const paper = document.getElementById("run-mode-paper");
-  const live = document.getElementById("run-mode-live");
-  const extra = document.getElementById("live-extra");
-  const paperRow = document.getElementById("paper-start-row");
-  const box = document.getElementById("venue-tip");
-  const kucoinSpot = {{ kucoin_spot_tip | tojson }};
-  const kucoinSwap = {{ kucoin_swap_tip | tojson }};
-  const exch = {{ cfg.exchange.name | tojson }};
-  const market = {{ cfg.exchange.market_type | tojson }};
-  function syncTip() {
-    if (box && exch === "kucoin") {
-      const text = market === "usdt_swap" ? kucoinSwap : kucoinSpot;
-      box.textContent = text;
-      box.hidden = !text;
-    }
-  }
-  function syncMode() {
-    const isLive = live && live.checked;
-    if (extra) extra.hidden = !isLive;
-    if (paperRow) paperRow.hidden = isLive;
-  }
-  if (paper) paper.addEventListener("change", syncMode);
-  if (live) live.addEventListener("change", syncMode);
-  document.querySelectorAll(".preset-card input[type=radio]").forEach((el) => {
-    el.addEventListener("change", () => {
-      document.querySelectorAll(".preset-card").forEach((c) => c.classList.remove("selected"));
-      const card = el.closest(".preset-card");
-      if (card) card.classList.add("selected");
-    });
-  });
-  syncTip();
-  syncMode();
-})();
-</script>
+      <div id="tab-keys" class="sp-tab-pane" hidden>
+        <h2>{{ t("simple_step2") }}</h2>
+        <p class="muted">{{ t("hint_secrets") }}</p>
+        <div class="sp-fields">
+          <label class="sp-field">{{ t("label_mtb_key") }}
+            {% if masks.SIGNALPILOT_MTB_API_KEY %}<div class="masked">{{ masks.SIGNALPILOT_MTB_API_KEY }}</div>{% endif %}
+            <input type="password" name="mtb_key" autocomplete="off" placeholder="••••" />
+          </label>
+          <label class="sp-field">{{ t("label_ex_key") }}
+            {% if masks.SIGNALPILOT_EXCHANGE_API_KEY %}<div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_KEY }}</div>{% endif %}
+            <input type="password" name="exchange_key" autocomplete="off" placeholder="••••" />
+          </label>
+          <label class="sp-field">{{ t("label_ex_secret") }}
+            {% if masks.SIGNALPILOT_EXCHANGE_API_SECRET %}<div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_API_SECRET }}</div>{% endif %}
+            <input type="password" name="exchange_secret" autocomplete="off" placeholder="••••" />
+          </label>
+          <label class="sp-field">{{ t("label_passphrase") }}
+            {% if masks.SIGNALPILOT_EXCHANGE_PASSPHRASE %}<div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_PASSPHRASE }}</div>{% endif %}
+            <input type="password" name="passphrase" autocomplete="off" />
+          </label>
+          <label class="sp-field">{{ t("label_uid") }}
+            {% if masks.SIGNALPILOT_EXCHANGE_UID %}<div class="masked">{{ masks.SIGNALPILOT_EXCHANGE_UID }}</div>{% endif %}
+            <input type="password" name="uid" autocomplete="off" />
+          </label>
+        </div>
+      </div>
+
+      <div id="tab-run" class="sp-tab-pane" hidden>
+        <h2>{{ t("simple_step3") }}</h2>
+        <div class="sp-modes run-mode" role="radiogroup" aria-label="{{ t('label_mode') }}">
+          <label class="sp-mode-pill">
+            <input type="radio" name="run_mode" value="paper" checked id="run-mode-paper" />
+            {{ t("simple_run_paper") }}
+          </label>
+          <label class="sp-mode-pill">
+            <input type="radio" name="run_mode" value="live" id="run-mode-live" />
+            {{ t("simple_run_live") }}
+          </label>
+        </div>
+        <div class="sp-warning">{{ t("simple_confirm_before_start") }}</div>
+        <div id="live-extra" class="stack live-extra" hidden>
+          <p class="warn">{{ t("hint_live_keys") }}</p>
+          <label class="check">
+            <input type="checkbox" name="no_withdrawal" value="1" />
+            {{ t("no_withdrawal") }}
+          </label>
+          <label>{{ t("label_confirm_live") }}
+            <input type="text" name="live_confirm" autocomplete="off" placeholder="{{ live_phrase }}" />
+          </label>
+          <button class="btn danger" type="submit" id="btn-start-live">{{ t("btn_start_live") }}</button>
+        </div>
+      </div>
+
+      <div class="sp-actions">
+        <button class="btn danger sp-btn-disconnect" type="submit" form="simple-stop-form">{{ t("btn_disconnect") }}</button>
+        <button class="btn sp-btn-outline" type="submit" id="btn-start-paper" data-start-paper>{{ t("btn_start_paper") }}</button>
+        <button class="btn primary sp-btn-mint sp-btn-work" type="submit" id="btn-start-work">{{ t("btn_start_work") }}</button>
+      </div>
+    </form>
+    <form method="post" action="/control/stop" id="simple-stop-form" class="hidden-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    </form>
+    <form method="post" action="/control/kill" class="kill-form sp-kill-row" data-confirm="{{ t('btn_kill_confirm') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn danger kill-btn" type="submit" aria-label="{{ t('aria_kill') }}">{{ t("btn_kill") }}</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

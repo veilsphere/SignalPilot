@@ -56,6 +56,8 @@ from signalpilot.gui.overview_data import (
     beginner_stats,
     connection_summaries,
     probe_cached,
+    setup_checklist_steps,
+    simple_result_tiles,
     venue_setup_tip_key,
 )
 from signalpilot.gui.presets import apply_preset, list_preset_ids
@@ -112,7 +114,7 @@ def _lang(request: Request) -> str:
 
 
 def _theme(request: Request) -> str:
-    raw = (request.cookies.get(THEME_COOKIE) or "light").lower()
+    raw = (request.cookies.get(THEME_COOKIE) or "dark").lower()
     return "light" if raw == "light" else "dark"
 
 
@@ -217,13 +219,25 @@ def _status_payload(request: Request) -> dict[str, Any]:
         kill_reason = risk.reason
         glance = operator_glance(conn, cfg=cfg, bot=bot, killed=killed)
         stats = beginner_stats(conn, session_pnl=pnl)
+        result_tiles = simple_result_tiles(
+            conn,
+            session_pnl=pnl,
+            stats=stats,
+            open_positions=len(positions),
+        )
     finally:
         conn.close()
     try:
         probe = probe_cached(request, cfg, request.app.state.env_path)
     except Exception:  # noqa: BLE001
         probe = None
-    balance = balance_summary(cfg, probe)
+    balance = balance_summary(
+        cfg,
+        probe,
+        session_pnl=pnl,
+        equity_high_water=equity_hw,
+        has_history=bool(stats.get("has_history")),
+    )
     connections = connection_summaries(probe)
     return {
         "cfg": cfg,
@@ -239,6 +253,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "stats": stats,
         "balance": balance,
         "connections": connections,
+        "result_tiles": result_tiles,
     }
 
 
@@ -401,6 +416,15 @@ def status_page(request: Request) -> Any:
             selected = "paper_practice"
         else:
             selected = preset_ids[0] if preset_ids else None
+        masks = secret_masks(request.app.state.env_path)
+        featured = ("kucoin", "binance", "bybit", "okx", "bitget")
+        venue_order = list(featured) + [v for v in SUPPORTED_VENUES if v not in featured]
+        setup_steps = setup_checklist_steps(
+            masks=masks,
+            connections=payload["connections"],
+            bot_running=bool(payload["bot"].running),
+            preset_selected=bool(cfg.ui.preset),
+        )
         return templates.TemplateResponse(
             request,
             "simple.html",
@@ -411,10 +435,13 @@ def status_page(request: Request) -> Any:
                 presets=presets,
                 selected_preset=selected,
                 live_phrase=LIVE_CONFIRM_PHRASE,
-                masks=secret_masks(request.app.state.env_path),
+                masks=masks,
                 venue_tip_text=t(setup_tip_key, lang) if setup_tip_key else "",
                 kucoin_spot_tip=t("tip_kucoin_spot", lang),
                 kucoin_swap_tip=t("tip_kucoin_swap", lang),
+                venue_tiles=venue_order,
+                setup_steps=setup_steps,
+                ticker_symbols=("BTC/USDT", "ETH/USDT", "BNB/USDT"),
             ),
         )
     return templates.TemplateResponse(
@@ -658,6 +685,8 @@ def simple_start(
     csrf_token: str = Form(...),
     preset_id: str = Form(""),
     run_mode: str = Form("paper"),
+    start_action: str = Form("selected"),
+    exchange: str = Form(""),
     mtb_key: str = Form(""),
     exchange_key: str = Form(""),
     exchange_secret: str = Form(""),
@@ -675,9 +704,15 @@ def simple_start(
     if not preset_id.strip() or preset_id not in list_preset_ids():
         return RedirectResponse("/?error=preset", status_code=303)
     mode_choice = run_mode if run_mode in ("paper", "live") else "paper"
+    if start_action == "paper":
+        mode_choice = "paper"
     root, config_path, data_dir = _paths(request)
     env_path: Path = request.app.state.env_path
     cfg = load_app_config(config_path if config_path.is_file() else None)
+    if exchange.strip() in SUPPORTED_VENUES:
+        cfg = merge_setup_into_config(
+            cfg, exchange=exchange.strip(), market_type=cfg.exchange.market_type
+        )
     save_secrets_from_form(
         mtb_key=mtb_key or None,
         exchange_key=exchange_key or None,

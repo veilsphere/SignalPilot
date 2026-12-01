@@ -115,7 +115,7 @@ def test_arabic_rtl_and_english_default(client: TestClient) -> None:
     en = client.get("/", headers={"Cookie": "lang=en"})
     assert en.status_code == 200
     assert 'dir="ltr"' in en.text
-    assert t("nav_overview", "en") in en.text
+    assert t("nav_dashboard", "en") in en.text
 
 
 def test_accept_language_sets_cookie_on_first_visit(gui_root: Path) -> None:
