@@ -100,6 +100,9 @@ class OpenRiskBook:
     def open_count(self) -> int:
         return len(self._positions)
 
+    def signal_ids(self) -> frozenset[str]:
+        return frozenset(self._positions)
+
     def count_for_symbol(self, symbol: str, symbol_by_signal: dict[str, str]) -> int:
         return sum(1 for sid in self._positions if symbol_by_signal.get(sid) == symbol)
 
@@ -196,7 +199,9 @@ class RiskGuard:
     ) -> tuple[bool, str | None]:
         if self.state.killed:
             return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
-        if open_positions >= self.config.max_concurrent_positions:
+        # already_reserved: plan_entry already counted this candidate in the book.
+        # Do not apply the concurrency cap to that same slot again.
+        if (not already_reserved) and open_positions >= self.config.max_concurrent_positions:
             return False, "max_concurrent_positions"
         # already_reserved: the candidate's risk is already in the book (e.g. after
         # plan_entry). Check the current total only — do not add new_risk_usdt again.

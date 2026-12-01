@@ -16,7 +16,13 @@ from signalpilot.execution.entry_reasons import is_transient_entry_reason
 from signalpilot.execution.follow_api import (
     follow_api_enabled,
     is_binding_emergency_reason,
-    is_operator_kill_reason,
+)
+from signalpilot.execution.near_entry import (
+    FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
+    is_stop_or_tp_leg,
+    near_entry_skip_reason,
+    price_is_near_entry,
+    signal_age_seconds,
 )
 from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
 from signalpilot.execution.guardian import reconcile_fill_vs_protection
@@ -132,7 +138,11 @@ class ExecutionManager:
         limits: MarketLimits | None = None,
     ) -> SizingResult:
         return self.sizer.plan_entry(
-            signal, equity=equity, limits=limits, follow_api=self._follow_api()
+            signal,
+            equity=equity,
+            limits=limits,
+            follow_api=self._follow_api(),
+            max_portfolio_risk_pct=self.config.risk.max_portfolio_risk_pct,
         )
 
     def on_breakeven(self, signal_id: str) -> bool:
@@ -229,48 +239,43 @@ class ExecutionManager:
         if blocked:
             return {"ok": False, "reason": unk_reason}
 
-        equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
-        ok, reason = self.risk_guard.can_open_new(
-            open_positions=self.sizer.book.open_count(),
-            book=self.sizer.book,
-            equity=equity_pre,
-        )
-        if not ok:
-            # Follow-API bypasses portfolio caps and automatic kills; operator kill still binds.
-            if not (
-                follow
-                and reason
-                and (
-                    str(reason).startswith("killed:")
-                    and not is_operator_kill_reason(self.risk_guard.state.reason)
-                    or str(reason)
-                    in {
-                        "max_concurrent_positions",
-                        "max_portfolio_risk_pct",
-                        "max_total_notional_usdt",
-                    }
-                )
-            ):
-                logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
-                record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
-                return {"ok": False, "reason": reason}
-
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
-        if not follow and not self._entry_price_allowed(signal, symbol):
-            return {"ok": False, "reason": "price_outside_entry_zone"}
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
         # A second handle for a trade already in the book or symbol map is
         # idempotent success, not a new entry against per-symbol/risk caps.
-        if signal.id in self._symbol_by_signal or signal.id in self.sizer.book:
+        if (
+            signal.id in self._symbol_by_signal
+            or signal.id in self.sizer.book
+            or signal.id in self._occupied_signal_ids()
+        ):
+            if signal.id in self._symbol_by_signal or signal.id in self.sizer.book:
+                return {"ok": True, "reason": "already_open"}
+            # Unfilled entry already reserved for this signal: do not open a second one.
             return {"ok": True, "reason": "already_open"}
 
-        # Symbol concurrency.
-        same = sum(1 for s in self._symbol_by_signal.values() if s == symbol)
-        if same >= self.config.risk.max_positions_per_symbol and not follow:
+        near_reason = self._near_entry_block_reason(signal, symbol, follow=follow)
+        if near_reason:
+            return {"ok": False, "reason": near_reason}
+
+        occupied_ids, symbol_counts = self._entry_occupancy()
+        equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
+        ok, reason = self.risk_guard.can_open_new(
+            open_positions=len(occupied_ids),
+            book=self.sizer.book,
+            equity=equity_pre,
+        )
+        if not ok:
+            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
+            return {"ok": False, "reason": reason}
+
+        # Symbol concurrency, including unfilled entry orders.
+        same = symbol_counts.get(symbol, 0)
+        if same >= self.config.risk.max_positions_per_symbol:
             return {"ok": False, "reason": "max_positions_per_symbol"}
 
         equity = float(self.adapter.fetch_balance_quote("USDT"))
@@ -306,23 +311,10 @@ class ExecutionManager:
             already_reserved=True,
         )
         if not ok:
-            bypass_cap = follow and reason and (
-                (
-                    str(reason).startswith("killed:")
-                    and not is_operator_kill_reason(self.risk_guard.state.reason)
-                )
-                or str(reason)
-                in {
-                    "max_concurrent_positions",
-                    "max_portfolio_risk_pct",
-                    "max_total_notional_usdt",
-                }
-            )
-            if not bypass_cap:
-                self.sizer.close(signal.id)
-                logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
-                record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
-                return {"ok": False, "reason": reason}
+            self.sizer.close(signal.id)
+            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
+            return {"ok": False, "reason": reason}
 
         live_like = self.config.mode.value not in {"paper", "shadow", "backtest"}
         info = self._market_info(symbol, required=live_like)
@@ -342,6 +334,13 @@ class ExecutionManager:
                     "sizing": sizing,
                 }
             sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped.amount})
+
+        margin_block = self._insufficient_free_margin(sizing)
+        if margin_block:
+            self.sizer.close(signal.id)
+            logger.warning("entry blocked signal=%s reason=%s", signal.id, margin_block)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": margin_block})
+            return {"ok": False, "reason": margin_block, "sizing": sizing}
 
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
@@ -589,6 +588,7 @@ class ExecutionManager:
                         str(order.get("exchange_order_id") or ""),
                         symbol,
                         client_order_id=order.get("client_order_id"),
+                        stop=True,
                     )
                 except Exception as exc:
                     logger.warning("move_stop cancel old SL %s: %s", order.get("client_order_id"), exc)
@@ -637,6 +637,7 @@ class ExecutionManager:
                         str(order.get("exchange_order_id") or ""),
                         sym,
                         client_order_id=cid,
+                        stop=is_stop_or_tp_leg(leg),
                     )
             except Exception as exc:
                 logger.warning("cancel failed %s: %s", cid, exc)
@@ -830,6 +831,83 @@ class ExecutionManager:
         _ = entry_avg
         return out
 
+    def _occupied_signal_ids(self) -> set[str]:
+        ids = set(self.sizer.book.signal_ids())
+        ids.update(self._symbol_by_signal.keys())
+        for pos in storage.list_open_positions(self.conn):
+            sid = str(pos.get("signal_id") or "")
+            if sid:
+                ids.add(sid)
+        for order in storage.list_open_orders(self.conn):
+            leg = str(order.get("leg") or "").lower()
+            if leg != "entry" and not leg.startswith("entry"):
+                continue
+            sid = str(order.get("signal_id") or "")
+            if sid:
+                ids.add(sid)
+        return ids
+
+    def _entry_occupancy(self) -> tuple[set[str], dict[str, int]]:
+        ids = self._occupied_signal_ids()
+        symbol_by_id: dict[str, str] = dict(self._symbol_by_signal)
+        for pos in storage.list_open_positions(self.conn):
+            sid = str(pos.get("signal_id") or "")
+            sym = signal_to_ccxt_symbol(str(pos.get("symbol") or "")) or str(pos.get("symbol") or "")
+            if sid and sym:
+                symbol_by_id.setdefault(sid, sym)
+        for order in storage.list_open_orders(self.conn):
+            leg = str(order.get("leg") or "").lower()
+            if leg != "entry" and not leg.startswith("entry"):
+                continue
+            sid = str(order.get("signal_id") or "")
+            sym = signal_to_ccxt_symbol(str(order.get("symbol") or "")) or str(order.get("symbol") or "")
+            if sid and sym:
+                symbol_by_id.setdefault(sid, sym)
+        counts: dict[str, int] = {}
+        for sid in ids:
+            sym = symbol_by_id.get(sid)
+            if not sym:
+                continue
+            counts[sym] = counts.get(sym, 0) + 1
+        return ids, counts
+
+    def _near_entry_block_reason(
+        self, signal: NormalizedSignal, symbol: str, *, follow: bool
+    ) -> str | None:
+        if not follow:
+            if self._entry_price_allowed(signal, symbol):
+                return None
+            return "price_outside_entry_zone"
+        try:
+            last = float(self.adapter.fetch_ticker(symbol).get("last") or 0.0)
+            ok, reason = price_is_near_entry(
+                signal, last, max_slippage_pct=self.config.entry.max_slippage_pct
+            )
+        except Exception:
+            ok, reason = False, "entry_price_unavailable"
+        if ok:
+            return None
+        return near_entry_skip_reason(
+            reason or "price_not_near_entry",
+            age_seconds=signal_age_seconds(signal),
+            grace_seconds=FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
+        )
+
+    def _insufficient_free_margin(self, sizing) -> str | None:
+        needed = sizing.margin_usdt
+        if needed is None:
+            return None
+        fetch_avail = getattr(self.adapter, "fetch_available_quote", None)
+        if not callable(fetch_avail):
+            return None
+        try:
+            free = float(fetch_avail("USDT"))
+        except Exception:
+            return "free_margin_unavailable"
+        if needed > free + 1e-9:
+            return "insufficient_free_margin"
+        return None
+
     def _entry_price_allowed(self, signal: NormalizedSignal, symbol: str) -> bool:
         zone = signal.entry_zone
         if zone is None:
@@ -840,14 +918,10 @@ class ExecutionManager:
             return True
         if last <= 0:
             return True
-        low, high = float(zone.low), float(zone.high)
-        if low > high:
-            low, high = high, low
-        if signal.side == "long":
-            return low <= last <= high
-        if signal.side == "short":
-            return low <= last <= high
-        return True
+        ok, _reason = price_is_near_entry(
+            signal, last, max_slippage_pct=self.config.entry.max_slippage_pct
+        )
+        return ok
 
     def _entry_ref(self, signal: NormalizedSignal) -> float | None:
         if signal.entry is not None:

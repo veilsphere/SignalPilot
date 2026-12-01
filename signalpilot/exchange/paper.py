@@ -55,6 +55,7 @@ class PaperBroker:
     ) -> None:
         self.account = PaperAccount(balance_usdt=starting_balance_usdt)
         self.max_slippage_pct = max_slippage_pct
+        self._available_quote: float | None = None
         self.amount_step = amount_step
         self.price_step = price_step
         self.min_amount = min_amount
@@ -155,6 +156,17 @@ class PaperBroker:
         if quote.upper() != "USDT":
             raise ExchangeError(f"Paper broker only tracks USDT (got {quote})")
         return float(self.account.balance_usdt)
+
+    def fetch_available_quote(self, quote: str = "USDT") -> float:
+        """Free funds; tests may override with set_available_quote."""
+        if self._available_quote is not None:
+            if quote.upper() != "USDT":
+                raise ExchangeError(f"Paper broker only tracks USDT (got {quote})")
+            return float(self._available_quote)
+        return self.fetch_balance_quote(quote)
+
+    def set_available_quote(self, value: float | None) -> None:
+        self._available_quote = None if value is None else float(value)
 
     def fetch_position(self, symbol: str) -> dict[str, Any] | None:
         pos = self.account.positions.get(symbol)
@@ -259,8 +271,10 @@ class PaperBroker:
         return out
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        stop: bool = False,
     ) -> dict[str, Any]:
+        _ = stop
         order = None
         if client_order_id:
             order = self._find_by_client_order_id(client_order_id)

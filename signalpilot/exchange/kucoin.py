@@ -705,22 +705,79 @@ class KuCoinAdapter:
         return [self._normalize_order(x) for x in items if x]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+        self,
+        order_id: str,
+        symbol: str | None = None,
+        *,
+        client_order_id: str | None = None,
+        stop: bool = False,
     ) -> dict[str, Any]:
-        if client_order_id:
+        oid = str(order_id or "").strip()
+        cid = str(client_order_id or "").strip() or None
+        if stop:
+            self._cancel_stop_order(oid, symbol, client_order_id=cid)
+            return {"id": oid or cid, "status": "cancelled"}
+        if cid:
             if self.market_type == "spot":
-                self._request("DELETE", f"/api/v1/order/client-order/{client_order_id}")
+                self._request("DELETE", f"/api/v1/order/client-order/{cid}")
             else:
                 ks = kucoin_symbol(symbol, futures=True) if symbol else None
                 params = {"symbol": ks} if ks else None
                 self._request(
                     "DELETE",
-                    f"/api/v1/orders/client-order/{client_order_id}",
+                    f"/api/v1/orders/client-order/{cid}",
                     params=params,
                 )
-        elif order_id:
-            self._request("DELETE", f"/api/v1/orders/{order_id}")
-        return {"id": order_id or client_order_id, "status": "cancelled"}
+        elif oid:
+            self._request("DELETE", f"/api/v1/orders/{oid}")
+        return {"id": oid or cid, "status": "cancelled"}
+
+    def _cancel_stop_order(
+        self,
+        order_id: str,
+        symbol: str | None,
+        *,
+        client_order_id: str | None,
+    ) -> None:
+        """Cancel one untriggered stop/TP via the official stop-order path.
+
+        Spot stops live on /api/v1/stop-order and must not use the regular
+        order cancel URLs. Futures docs cancel a single stop (including
+        untriggered) with the regular order cancel endpoints; DELETE
+        /api/v1/stopOrders is batch-all and is not used here.
+        """
+        oid = str(order_id or "").strip()
+        cid = str(client_order_id or "").strip() or None
+        if self.market_type == "spot":
+            if cid:
+                params: dict[str, Any] = {"clientOid": cid}
+                if symbol:
+                    params["symbol"] = kucoin_symbol(symbol, futures=False)
+                self._request(
+                    "DELETE",
+                    "/api/v1/stop-order/cancelOrderByClientOid",
+                    params=params,
+                )
+                return
+            if oid:
+                self._request("DELETE", f"/api/v1/stop-order/{oid}")
+                return
+            raise ExchangeError("stop cancel requires order_id or client_order_id")
+        # Futures: official single-order cancel includes stop orders.
+        if oid:
+            self._request("DELETE", f"/api/v1/orders/{oid}")
+            return
+        if cid:
+            if not symbol:
+                raise ExchangeError("futures stop cancel by clientOid requires symbol")
+            ks = kucoin_symbol(symbol, futures=True)
+            self._request(
+                "DELETE",
+                f"/api/v1/orders/client-order/{cid}",
+                params={"symbol": ks},
+            )
+            return
+        raise ExchangeError("stop cancel requires order_id or client_order_id")
 
     def get_margin_mode(self, symbol: str) -> Literal["CROSS", "ISOLATED"]:
         if self.market_type == "spot":

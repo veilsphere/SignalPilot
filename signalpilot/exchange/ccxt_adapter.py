@@ -356,8 +356,10 @@ class CcxtExchangeAdapter:
         return [dict(r) for r in rows or []]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        stop: bool = False,
     ) -> dict[str, Any]:
+        _ = stop
         params: dict[str, Any] = {}
         if client_order_id:
             params["clientOrderId"] = client_order_id

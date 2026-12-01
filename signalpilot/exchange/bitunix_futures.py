@@ -421,8 +421,10 @@ class BitunixFuturesAdapter:
         ]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        stop: bool = False,
     ) -> dict[str, Any]:
+        _ = stop
         # https://www.bitunix.com/api-docs/futures/trade/cancel_orders.html
         if not symbol:
             raise ExchangeError("Bitunix futures cancel requires symbol")

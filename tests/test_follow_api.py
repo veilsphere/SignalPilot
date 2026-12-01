@@ -42,7 +42,7 @@ def _paper_mgr(tmp_path: Path, *, follow_api: bool, **overrides: object) -> tupl
         "mode": "paper",
         "signals": {"follow_api": follow_api, "max_age_seconds": 300},
         "recovery": {"block_entries_until_reconciled": True},
-        "risk": {"max_concurrent_positions": 1, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 0.01},
+        "risk": {"max_concurrent_positions": 10, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 2.0},
         "entry": {"type": "market", "max_slippage_pct": 1.0},
     }
     payload.update(overrides)
@@ -102,7 +102,7 @@ def test_follow_api_still_drops_paper_and_inactive() -> None:
     assert apply_filters(paper, cfg, operator_mode=Mode.paper).accepted is True
 
 
-def test_follow_api_on_executes_signal_blocked_by_regime_reconcile_caps(
+def test_follow_api_on_executes_signal_blocked_by_regime_and_reconcile(
     tmp_path: Path,
 ) -> None:
     mgr, _broker = _paper_mgr(tmp_path, follow_api=True)
@@ -111,8 +111,19 @@ def test_follow_api_on_executes_signal_blocked_by_regime_reconcile_caps(
         {"state": "CRISIS", "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()}
     )
     mgr.emergency.trigger(EmergencyLevel.level_1, reason="unprotected_position", detail="auto")
-    # Occupied book / caps would also block when follow_api is off.
-    mgr.sizer.book.add(
+    result = mgr.handle_signal_opened(_sig())
+    assert result["ok"] is True, result
+
+
+def test_follow_api_capital_caps_and_kills_still_bind(tmp_path: Path) -> None:
+    tight, _ = _paper_mgr(
+        tmp_path / "caps",
+        follow_api=True,
+        risk={"max_concurrent_positions": 1, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 0.01},
+    )
+    tight.mark_reconciled()
+    tight.start()
+    tight.sizer.book.add(
         OpenPosition(
             signal_id="already",
             strategy_id=None,
@@ -121,8 +132,17 @@ def test_follow_api_on_executes_signal_blocked_by_regime_reconcile_caps(
             initial_risk_usdt=500.0,
         )
     )
-    result = mgr.handle_signal_opened(_sig())
-    assert result["ok"] is True, result
+    blocked = tight.handle_signal_opened(_sig(id="new-live"))
+    assert blocked["ok"] is False
+    assert blocked["reason"] in {"max_concurrent_positions", "max_portfolio_risk_pct"}
+
+    killed, _ = _paper_mgr(tmp_path / "dd", follow_api=True)
+    killed.mark_reconciled()
+    killed.start()
+    killed.risk_guard.kill(KillReason.max_drawdown)
+    dd = killed.handle_signal_opened(_sig(id="dd-live"))
+    assert dd["ok"] is False
+    assert str(dd["reason"]).startswith("killed:")
 
 
 def test_follow_api_off_still_skips_regime_reconcile_and_caps(tmp_path: Path) -> None:
@@ -332,3 +352,115 @@ def test_kucoin_business_errors_are_definite_rejects() -> None:
     assert is_definite_venue_reject("KuCoin API 200004: Balance insufficient!")
     assert not is_definite_venue_reject("KuCoin API 200000: OK")
     assert not is_definite_venue_reject("timeout connecting to venue")
+
+
+def test_follow_api_requires_price_near_entry_even_before_five_minutes(tmp_path: Path) -> None:
+    mgr, broker = _paper_mgr(tmp_path / "near", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15})
+    broker.max_slippage_pct = 0.15
+    mgr.mark_reconciled()
+    mgr.start()
+    now = datetime.now(UTC)
+    far = _sig(id="far-live", created_at=now, entry=100.0)
+    broker.set_ticker("BTC/USDT", last=110.0, bid=109.9, ask=110.1)
+    result = mgr.handle_signal_opened(far)
+    assert result["ok"] is False
+    assert result["reason"] == "price_not_near_entry"
+
+
+def test_follow_api_prefers_entry_zone_over_slippage(tmp_path: Path) -> None:
+    from signalpilot.signals.models import EntryZone
+
+    mgr, broker = _paper_mgr(tmp_path / "zone", follow_api=True)
+    mgr.mark_reconciled()
+    mgr.start()
+    now = datetime.now(UTC)
+    # Entry sits inside the zone; last=100 is within a wide slippage band of
+    # entry but still outside the zone, so the zone must win.
+    sig = _sig(id="zone-live", created_at=now, entry=93.0, sl=88.0, initial_sl=88.0)
+    sig.entry_zone = EntryZone(low=90.0, high=95.0)
+    broker.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
+    result = mgr.handle_signal_opened(sig)
+    assert result["ok"] is False
+    assert result["reason"] == "price_outside_entry_zone"
+
+    broker.set_ticker("BTC/USDT", last=93.0, bid=92.95, ask=93.05)
+    retry = mgr.handle_signal_opened(sig)
+    assert retry["ok"] is True, retry
+
+
+def test_follow_api_after_five_minutes_enters_only_if_still_near(tmp_path: Path) -> None:
+    mgr, broker = _paper_mgr(tmp_path / "age", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15})
+    broker.max_slippage_pct = 0.15
+    mgr.mark_reconciled()
+    mgr.start()
+    now = datetime.now(UTC)
+    stale = now - timedelta(seconds=400)
+    far = _sig(id="stale-far", created_at=stale, entry=100.0)
+    broker.set_ticker("BTC/USDT", last=110.0, bid=109.9, ask=110.1)
+    skipped = mgr.handle_signal_opened(far)
+    assert skipped["ok"] is False
+    assert skipped["reason"] == "price_not_near_entry_after_max_age"
+
+    near = _sig(id="stale-near", created_at=stale, entry=100.0)
+    broker.set_ticker("BTC/USDT", last=100.05, bid=100.0, ask=100.1)
+    entered = mgr.handle_signal_opened(near)
+    assert entered["ok"] is True, entered
+
+
+def test_follow_api_counts_unfilled_entry_orders_toward_caps(tmp_path: Path) -> None:
+    mgr, _broker = _paper_mgr(
+        tmp_path / "unfilled",
+        follow_api=True,
+        risk={"max_concurrent_positions": 1, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 2.0},
+    )
+    mgr.mark_reconciled()
+    mgr.start()
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id="mtbpendingentry0",
+        exchange_order_id="ex-1",
+        signal_id="pending-live",
+        leg="entry",
+        symbol="ETH/USDT",
+        side="buy",
+        status="open",
+        qty=1.0,
+        filled=0.0,
+        price=100.0,
+    )
+    blocked = mgr.handle_signal_opened(_sig(id="other-live"))
+    assert blocked["ok"] is False
+    assert blocked["reason"] == "max_concurrent_positions"
+
+
+def test_follow_api_refuses_when_free_margin_is_insufficient(tmp_path: Path) -> None:
+    mgr, broker = _paper_mgr(tmp_path / "margin", follow_api=True)
+    broker.set_available_quote(0.01)
+    mgr.mark_reconciled()
+    mgr.start()
+    result = mgr.handle_signal_opened(_sig(id="margin-live"))
+    assert result["ok"] is False
+    assert result["reason"] == "insufficient_free_margin"
+
+
+def test_follow_api_clamps_api_risk_to_portfolio_cap(tmp_path: Path) -> None:
+    from signalpilot.risk.settings import load_risk_settings
+    from signalpilot.risk.sizing import PositionSizer
+
+    settings = load_risk_settings(max_total_open_risk_pct=2.0, default_risk_pct=0.5, max_risk_pct=2.0)
+    sizer = PositionSizer(
+        config=load_config().sizing,
+        settings=settings,
+        leverage=1,
+    )
+    # 5% API risk on 10k with a 5% stop would be too large vs a 2% portfolio cap;
+    # size should shrink to fit rather than use the raw API risk.
+    big = _sig(id="clamp-live", account_risk_pct=5.0, entry=100.0, sl=95.0, initial_sl=95.0)
+    result = sizer.plan_entry(
+        big, equity=10_000.0, follow_api=True, max_portfolio_risk_pct=2.0
+    )
+    assert result.ok is True, result
+    assert result.risk_clamped is True
+    assert result.account_risk_pct == 2.0
+    assert result.risk_usdt is not None
+    assert result.risk_usdt / 10_000.0 * 100.0 <= 2.0 + 1e-6

@@ -729,3 +729,62 @@ def test_kucoin_capabilities_reduce_only_true() -> None:
     caps = get_capabilities("kucoin")
     assert caps.usdt_swap is True
     assert caps.reduce_only is True
+
+
+@respx.mock
+def test_cancel_stop_order_spot_uses_official_stop_endpoint() -> None:
+    cid = "stop-spot-cid"
+    paths: list[str] = []
+    queries: list[str] = []
+
+    def del_route(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        queries.append(str(request.url.query))
+        return httpx.Response(200, json={"code": "200000", "data": {}})
+
+    respx.delete(url__regex=rf"^{KUCOIN_SPOT_URL}/api/v1/.*").mock(side_effect=del_route)
+    ad = _spot_adapter()
+    ad.cancel_order("", symbol="BTC/USDT", client_order_id=cid, stop=True)
+    assert paths == ["/api/v1/stop-order/cancelOrderByClientOid"]
+    assert "clientOid=stop-spot-cid" in queries[0]
+    assert "symbol=BTC-USDT" in queries[0]
+
+    paths.clear()
+    ad.cancel_order("spot-stop-id", symbol="BTC/USDT", stop=True)
+    assert paths == ["/api/v1/stop-order/spot-stop-id"]
+
+
+@respx.mock
+def test_cancel_regular_spot_order_does_not_use_stop_endpoint() -> None:
+    cid = "cancel-spot-cid"
+    paths: list[str] = []
+
+    def del_route(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"code": "200000", "data": {}})
+
+    respx.delete(url__regex=rf"^{KUCOIN_SPOT_URL}/api/v1/.*").mock(side_effect=del_route)
+    ad = _spot_adapter()
+    ad.cancel_order("", client_order_id=cid, stop=False)
+    assert paths == [f"/api/v1/order/client-order/{cid}"]
+
+
+@respx.mock
+def test_cancel_stop_order_futures_uses_single_order_endpoint() -> None:
+    """Futures docs cancel one stop via /api/v1/orders/{id}; not batch stopOrders."""
+    paths: list[str] = []
+
+    def del_route(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"code": "200000", "data": {"cancelledOrderIds": ["oid-1"]}})
+
+    respx.delete(url__regex=rf"^{KUCOIN_FUTURES_URL}/api/v1/.*").mock(side_effect=del_route)
+    ad = _futures_adapter()
+    ad.cancel_order("oid-1", symbol="BTC/USDT", client_order_id="cid-1", stop=True)
+    assert paths == ["/api/v1/orders/oid-1"]
+    assert "/api/v1/stopOrders" not in paths
+
+    paths.clear()
+    ad.cancel_order("", symbol="BTC/USDT", client_order_id="cid-2", stop=True)
+    assert paths == ["/api/v1/orders/client-order/cid-2"]
+    assert "/api/v1/stopOrders" not in paths

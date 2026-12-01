@@ -130,7 +130,9 @@ class SignalsFilterConfig(BaseModel):
     drop_paper_or_inactive: bool = True
     # Opt-in: MTB API is the source of truth for active/live signals.
     # When true, local extra entry filters are bypassed (regime, reconcile
-    # hold, portfolio/symbol caps, signal age, automatic entry pauses).
+    # hold, hard signal-age skips, automatic entry pauses). Capital-management
+    # caps, drawdown/loss kills, and free-margin checks still bind. A hard
+    # too_old skip is replaced by a near-entry rule (zone, else slippage).
     # Paper or inactive API labels are still respected. Operator kill and
     # operator-initiated emergency still apply. Default remains off.
     follow_api: bool = False

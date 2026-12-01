@@ -399,8 +399,10 @@ class BitunixAdapter:
         ]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        stop: bool = False,
     ) -> dict[str, Any]:
+        _ = stop
         if client_order_id:
             raise CapabilityError("Bitunix cancel requires orderId (no clientOrderId in docs)")
         if not symbol:

@@ -13,6 +13,11 @@ _TRANSIENT_REASONS = frozenset(
         "unknown_orders_pending_reconcile",
         "missing_market_increment",
         "not_running",
+        "price_outside_entry_zone",
+        "price_not_near_entry",
+        "entry_price_unavailable",
+        "insufficient_free_margin",
+        "free_margin_unavailable",
     }
 )
 _TRANSIENT_PREFIXES = (

@@ -92,17 +92,19 @@ def resolve_account_risk_pct(
 ) -> RiskPctChoice:
     """override (by strategy_id) > signal.account_risk_pct > default; then clamp.
 
-    When follow_api is on, the API risk is used as given (no local min/max clamp
-    and no local strategy override).
+    When follow_api is on, the API risk is used if present (no local strategy
+    override). It is clamped down only when it exceeds the local max cap.
     """
     raw: float | None
     source: RiskSource
     if follow_api:
         from_signal = _valid_pct(signal.account_risk_pct)
         if from_signal is not None:
-            return RiskPctChoice(pct=from_signal, source="signal", clamped=False, raw=from_signal)
-        raw, source = settings.default_risk_pct, "default"
-        return RiskPctChoice(pct=raw, source=source, clamped=False, raw=raw)
+            raw, source = from_signal, "signal"
+        else:
+            raw, source = settings.default_risk_pct, "default"
+        pct = min(raw, settings.max_risk_pct)
+        return RiskPctChoice(pct=pct, source=source, clamped=pct != raw, raw=raw)
     override = None
     if signal.strategy_id is not None:
         override = settings.overrides.get(normalize_strategy_key(signal.strategy_id))
@@ -187,7 +189,7 @@ def size_position(
     base["effective_stop_distance_pct"] = eff_dist * 100.0
 
     notional = equity * (choice.pct / 100.0) / eff_dist
-    if not follow_api and config.max_notional_usdt is not None:
+    if config.max_notional_usdt is not None:
         notional = min(notional, config.max_notional_usdt)
     raw_qty = notional / entry
     step = None
@@ -212,14 +214,14 @@ def size_position(
             return _reject("below_min_size", **base)
         if limits.min_amount and qty < limits.min_amount:
             return _reject("below_min_amount", **base)
-        if not follow_api and limits.min_cost and qty * entry < limits.min_cost:
+        if limits.min_cost and qty * entry < limits.min_cost:
             return _reject("below_min_cost", **base)
     if qty <= 0:
         return _reject("below_min_size", **base)
 
     notional = qty * entry
     margin = notional / leverage
-    if not follow_api and margin > equity:
+    if margin > equity:
         return _reject("margin_exceeds_equity", **base)
 
     return SizingResult(
@@ -260,6 +262,7 @@ class PositionSizer:
         limits: MarketLimits | None = None,
         entry_ref: float | None = None,
         follow_api: bool = False,
+        max_portfolio_risk_pct: float | None = None,
     ) -> SizingResult:
         if signal.id in self.book:
             res = _reject(
@@ -285,16 +288,35 @@ class PositionSizer:
             return res
 
         assert res.risk_usdt is not None and res.quantity is not None
-        if (not follow_api) and self.book.would_exceed(
+        cap_pct = self.settings.max_total_open_risk_pct
+        binding = "max_total_open_risk"
+        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < cap_pct:
+            cap_pct = max_portfolio_risk_pct
+            binding = "max_portfolio_risk_pct"
+        if self.book.would_exceed(
             new_risk_usdt=res.risk_usdt,
             equity=equity,
-            max_total_pct=self.settings.max_total_open_risk_pct,
+            max_total_pct=cap_pct,
         ):
-            capped = SizingResult(
-                **{**res.__dict__, "ok": False, "reject_reason": "max_total_open_risk"}
-            )
-            self._log_skip(signal, capped, equity)
-            return capped
+            if follow_api:
+                clamped = _clamp_to_remaining_risk(
+                    res,
+                    equity=equity,
+                    book_risk_usdt=self.book.total_open_risk_usdt(),
+                    max_total_pct=cap_pct,
+                    limits=limits,
+                    reject_reason=binding,
+                )
+                if not clamped.ok:
+                    self._log_skip(signal, clamped, equity)
+                    return clamped
+                res = clamped
+            else:
+                capped = SizingResult(
+                    **{**res.__dict__, "ok": False, "reject_reason": binding}
+                )
+                self._log_skip(signal, capped, equity)
+                return capped
 
         self.book.add(
             OpenPosition(
@@ -393,6 +415,55 @@ class PositionSizer:
             self.book.total_open_risk_pct(equity),
             self.settings.max_total_open_risk_pct,
         )
+
+
+
+def _clamp_to_remaining_risk(
+    res: SizingResult,
+    *,
+    equity: float,
+    book_risk_usdt: float,
+    max_total_pct: float,
+    limits: MarketLimits | None,
+    reject_reason: str,
+) -> SizingResult:
+    """Shrink size to the remaining open-risk budget, or reject if it cannot fit."""
+    if equity <= 0 or res.quantity is None or res.risk_usdt is None or res.risk_usdt <= 0:
+        return SizingResult(**{**res.__dict__, "ok": False, "reject_reason": reject_reason})
+    remaining = max_total_pct / 100.0 * equity - book_risk_usdt
+    if remaining <= 1e-12:
+        return SizingResult(**{**res.__dict__, "ok": False, "reject_reason": reject_reason})
+    scale = remaining / res.risk_usdt
+    if scale >= 1.0 - 1e-12:
+        return res
+    raw_qty = res.quantity * scale
+    step = None
+    if limits is not None:
+        step = limits.amount_increment or limits.amount_step
+    qty = floor_to_step(raw_qty, float(step) if step not in (None, "") else None)
+    if qty <= 0:
+        return SizingResult(**{**res.__dict__, "ok": False, "reject_reason": reject_reason})
+    if limits is not None:
+        if limits.min_amount and qty < limits.min_amount:
+            return SizingResult(**{**res.__dict__, "ok": False, "reject_reason": reject_reason})
+        if res.entry and limits.min_cost and qty * res.entry < limits.min_cost:
+            return SizingResult(**{**res.__dict__, "ok": False, "reject_reason": reject_reason})
+    ratio = qty / res.quantity if res.quantity else 0.0
+    notional = (res.notional_usdt or 0.0) * ratio
+    margin = (res.margin_usdt or 0.0) * ratio
+    risk_usdt = res.risk_usdt * ratio
+    return SizingResult(
+        **{
+            **res.__dict__,
+            "ok": True,
+            "quantity": qty,
+            "notional_usdt": notional,
+            "margin_usdt": margin,
+            "risk_usdt": risk_usdt,
+            "risk_clamped": True,
+            "reject_reason": None,
+        }
+    )
 
 
 def _fmt(value: float | None) -> str:

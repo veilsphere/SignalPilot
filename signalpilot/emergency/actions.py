@@ -135,6 +135,7 @@ def cleanup_trade_orders(conn: sqlite3.Connection, adapter: Any, *, signal_id: s
                 str(row.get("exchange_order_id") or ""),
                 row.get("symbol"),
                 client_order_id=cid,
+                stop=_is_protective_leg(str(row.get("leg") or "")),
             )
             n += 1
         except Exception:
