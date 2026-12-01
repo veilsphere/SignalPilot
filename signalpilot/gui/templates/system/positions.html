@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_positions") }}</h1>
+    <p class="muted"><a href="/">{{ t("btn_back") }}</a> · {{ t("panel_link_full") }}</p>
+  </div>
+  <div class="card table-card">
+    {% if positions %}
+    <div class="table-wrap">
+      <table class="data-table" data-sortable>
+        <thead>
+          <tr>
+            <th data-sort>{{ t("col_signal") }}</th>
+            <th data-sort>{{ t("col_symbol") }}</th>
+            <th data-sort>{{ t("col_side") }}</th>
+            <th data-sort data-type="num">{{ t("col_qty") }}</th>
+            <th data-sort data-type="num">{{ t("col_entry") }}</th>
+            <th data-sort>{{ t("col_has_stop") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for p in positions %}
+          <tr>
+            <td>{{ p.signal_id }}</td>
+            <td>{{ p.symbol }}</td>
+            <td class="side-{{ p.side }}">{{ p.side }}</td>
+            <td>{{ p.qty }}</td>
+            <td>{{ p.entry_price }}</td>
+            <td>{% if p.has_stop %}{{ t("health_configured") }}{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty">{{ t("empty_positions") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

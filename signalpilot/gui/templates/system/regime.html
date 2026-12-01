@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_regime") }}</h1>
+  </div>
+  <div class="card-row">
+    <div class="card metric">
+      <span class="metric-label">{{ t("regime_state") }}</span>
+      <strong>{{ regime.state }}</strong>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("regime_expires") }}</span>
+      <strong>{{ regime.expires_at or "—" }}</strong>
+    </div>
+  </div>
+</section>
+{% endblock %}

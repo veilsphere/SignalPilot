@@ -30,6 +30,13 @@ class ManagerExecutionControl:
         self._manager.pause()
 
     def resume(self) -> bool:
+        from signalpilot.storage import db as storage
+
+        emerg = storage.load_emergency(self._manager.conn)
+        if int(emerg.level) >= int(EmergencyLevel.level_2):
+            return False
+        if self._manager.risk_guard.state.killed:
+            return False
         try:
             self._manager.start()
         except RuntimeError:

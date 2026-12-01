@@ -1,53 +1,56 @@
-/* SignalPilot dashboard — offline design system (no CDN). */
+/* SignalPilot ops console — offline tokens (B1), light default. */
 
 :root,
-[data-theme="dark"] {
-  --bg0: #0b1118;
-  --bg1: #121a24;
-  --bg-card: #162033;
-  --bg-elevated: #1c2a40;
-  --fg: #e8eef7;
-  --muted: #9aa8bc;
-  --accent: #2fbf8a;
-  --accent-fg: #04140f;
-  --warn: #d4a017;
-  --danger: #e25555;
-  --long: #2fbf8a;
-  --short: #e25555;
-  --line: #2a3a52;
-  --focus: #5eb8ff;
-  --banner-paper: #1e3a5f;
-  --banner-testnet: #5a4a12;
-  --banner-live: #6b1c1c;
-  --radius: 12px;
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-  --font: "Segoe UI", "Noto Sans", "Noto Sans Arabic", "Noto Naskh Arabic",
-    "Vazirmatn", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans SC",
-    "PingFang SC", "Hiragino Sans", "Malgun Gothic", Tahoma, sans-serif;
+[data-theme="light"] {
+  --canvas: #f5f7fa;
+  --surface: #ffffff;
+  --bg0: var(--canvas);
+  --bg1: var(--canvas);
+  --bg-card: var(--surface);
+  --bg-elevated: #eef2f7;
+  --fg: #182230;
+  --muted: #526174;
+  --accent: #295a85;
+  --accent-fg: #ffffff;
+  --warn: #8a5700;
+  --danger: #b42332;
+  --ok: #176b50;
+  --long: var(--ok);
+  --short: var(--danger);
+  --line: #dce3eb;
+  --focus: #295a85;
+  --mode-paper: #0f766e;
+  --mode-shadow: #5456a6;
+  --mode-live: #93440b;
+  --radius: 8px;
+  --btn-radius: 6px;
+  --shadow: 0 1px 2px rgba(24, 34, 48, 0.06);
+  --font: system-ui, "Segoe UI", "Noto Sans", "Vazirmatn", "Noto Sans Arabic", sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
-[data-theme="light"] {
-  --bg0: #f4f7fb;
-  --bg1: #e8eef6;
-  --bg-card: #ffffff;
-  --bg-elevated: #f0f4fa;
-  --fg: #142033;
-  --muted: #5b6b80;
-  --accent: #1f8f68;
-  --accent-fg: #ffffff;
-  --warn: #9a7400;
-  --danger: #c62828;
-  --long: #1f8f68;
-  --short: #c62828;
-  --line: #d5deea;
-  --focus: #0b6bcb;
-  --banner-paper: #d6e6f8;
-  --banner-testnet: #f5e7b0;
-  --banner-live: #f5c2c2;
-  --shadow: 0 8px 24px rgba(20, 40, 70, 0.08);
-  color-scheme: light;
+[data-theme="dark"] {
+  --bg0: #121820;
+  --bg1: #121820;
+  --bg-card: #1a2230;
+  --bg-elevated: #222c3c;
+  --fg: #e8eef7;
+  --muted: #9aa8bc;
+  --accent: #5b8fd4;
+  --accent-fg: #0b1118;
+  --warn: #d4a017;
+  --danger: #e25555;
+  --ok: #2fbf8a;
+  --long: var(--ok);
+  --short: var(--danger);
+  --line: #2a3a52;
+  --focus: #5eb8ff;
+  --mode-paper: #0f766e;
+  --mode-shadow: #5456a6;
+  --mode-live: #93440b;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
 }
 
 *,
@@ -59,13 +62,11 @@ html { scroll-behavior: smooth; }
 body {
   margin: 0;
   font-family: var(--font);
-  background:
-    radial-gradient(900px 420px at 8% -8%, rgba(47, 191, 138, 0.12), transparent 55%),
-    radial-gradient(700px 360px at 100% 0%, rgba(94, 184, 255, 0.08), transparent 50%),
-    linear-gradient(165deg, var(--bg0), var(--bg1));
+  background: var(--bg0);
   color: var(--fg);
   min-height: 100vh;
   line-height: 1.45;
+  font-size: 14px;
   transition: background 0.25s ease, color 0.2s ease;
 }
 
@@ -90,28 +91,50 @@ a:hover { text-decoration: underline; }
   border: 0;
 }
 
-.mode-banner {
-  text-align: center;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.85rem;
+.operator-bar {
+  position: sticky;
+  top: 3.25rem;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.55rem 1.25rem;
   border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-card) 92%, var(--bg0));
 }
-.mode-banner.mode-paper { background: var(--banner-paper); }
-.mode-banner.mode-testnet { background: var(--banner-testnet); color: #fff3c4; }
-.mode-banner.mode-live {
-  background: var(--banner-live);
-  color: #ffe0e0;
-  animation: pulse-live 2.4s ease-in-out infinite;
+.op-cell { display: grid; gap: 0.1rem; min-width: 4.5rem; }
+.op-k { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.op-v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.mode-chip {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.65rem;
+  min-width: 8rem;
 }
-[data-theme="light"] .mode-banner.mode-testnet { color: #5a4300; }
-[data-theme="light"] .mode-banner.mode-live { color: #6b1010; }
-
-@keyframes pulse-live {
-  0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.12); }
+.mode-chip.mode-paper { border-color: color-mix(in srgb, var(--mode-paper) 50%, var(--line)); }
+.mode-chip.mode-shadow { border-color: color-mix(in srgb, var(--mode-shadow) 50%, var(--line)); }
+.mode-chip.mode-live { border-color: color-mix(in srgb, var(--mode-live) 55%, var(--line)); }
+.mode-chip.mode-paper .op-mode-label { color: var(--mode-paper); }
+.mode-chip.mode-shadow .op-mode-label { color: var(--mode-shadow); }
+.mode-chip.mode-live .op-mode-label { color: var(--mode-live); }
+.op-mode-sub { display: block; font-size: 0.72rem; font-weight: 400; }
+.status-ok { color: var(--ok); }
+.status-warn { color: var(--warn); }
+.status-crit { color: var(--danger); }
+.btn.compact { min-height: 40px; padding: 0.4rem 0.75rem; border-radius: var(--btn-radius); }
+.nav-sep { width: 1px; height: 1.25rem; background: var(--line); margin: 0 0.25rem; }
+.emergency-stack { display: grid; gap: 1rem; }
+.emergency-panel h2 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+.incident-banner { padding: 0.75rem 1rem; border-radius: var(--radius); border: 1px solid var(--line); }
+.incident-banner ul { margin: 0.35rem 0 0; padding-inline-start: 1.1rem; }
+.glance-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.65rem; }
+.glance-tile {
+  display: grid; gap: 0.25rem; padding: 0.65rem; border-radius: var(--radius);
+  border: 1px solid var(--line); text-decoration: none; color: inherit;
 }
+.glance-tile strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
 
 .topbar {
   display: flex;
@@ -172,7 +195,8 @@ button,
   background: var(--bg-elevated);
   color: var(--fg);
   padding: 0.45rem 0.85rem;
-  border-radius: 10px;
+  border-radius: var(--btn-radius);
+  min-height: 40px;
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 .lang-switch select { min-width: 7.5rem; }
@@ -258,7 +282,8 @@ label.check {
 input, select, textarea {
   font: inherit;
   padding: 0.55rem 0.7rem;
-  border-radius: 10px;
+  border-radius: var(--btn-radius);
+  min-height: 40px;
   border: 1px solid var(--line);
   background: var(--bg-elevated);
   color: var(--fg);

@@ -35,6 +35,11 @@ from signalpilot.gui.configio import (
     secret_masks,
 )
 from signalpilot.gui.connection import probe_connections
+from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
+from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
+from signalpilot.exchange.factory import create_adapter
+from signalpilot.secrets import Secrets
+from signalpilot.envfile import load_env_file
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     LANG_COOKIE,
@@ -66,6 +71,7 @@ _ERROR_KEYS = {
     "market": "error_market",
     "mode": "error_mode",
     "password": "error_password_short",
+    "emergency_confirm": "emergency_confirm_rejected",
 }
 
 _FLASH_KEYS = {
@@ -85,7 +91,7 @@ def _lang(request: Request) -> str:
 
 
 def _theme(request: Request) -> str:
-    raw = (request.cookies.get(THEME_COOKIE) or "dark").lower()
+    raw = (request.cookies.get(THEME_COOKIE) or "light").lower()
     return "light" if raw == "light" else "dark"
 
 
@@ -162,6 +168,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         equity_hw = risk.equity_high_water
         killed = risk.killed
         kill_reason = risk.reason
+        glance = operator_glance(conn, cfg=cfg, bot=bot, killed=killed)
     finally:
         conn.close()
     return {
@@ -174,7 +181,19 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "equity_hw": equity_hw,
         "killed": killed,
         "kill_reason": kill_reason,
+        "glance": glance,
     }
+
+
+def _system_template(request: Request, name: str, **extra: Any) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return templates.TemplateResponse(
+        request,
+        name,
+        _ctx(request, **_status_payload(request), **extra),
+    )
 
 
 @router.get("/healthz")
@@ -590,44 +609,130 @@ def logs_page(request: Request) -> Any:
     )
 
 
-@router.get("/system/health", response_class=HTMLResponse, response_model=None)
-def system_health(request: Request) -> Any:
+@router.post("/control/pause-l1")
+def control_pause_l1(request: Request, csrf_token: str = Form(...)) -> RedirectResponse:
     denied = _need_auth(request)
     if denied:
         return denied
-    _, _, data_dir = _paths(request)
-    ctl = BotController(data_dir)
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        EmergencyEngine(conn).trigger(
+            EmergencyLevel.level_1,
+            reason="operator_pause_l1",
+            detail="dashboard",
+            trigger_key="gui:l1",
+        )
+    finally:
+        conn.close()
+    return RedirectResponse("/system/emergency?flash=saved", status_code=303)
+
+
+def _emergency_phrase_ok(request: Request, phrase: str, key: str) -> bool:
     lang = _lang(request)
-    body = f"<pre>process={ctl.state()}\nvenue=configured</pre>"
-    return HTMLResponse(
-        f"<html><head><title>Health</title></head><body>{body}</body></html>"
-    )
+    return phrase.strip() == t(key, lang)
+
+
+@router.post("/control/emergency/l2")
+def control_emergency_l2(
+    request: Request,
+    csrf_token: str = Form(...),
+    confirm_phrase: str = Form(""),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    if not _emergency_phrase_ok(request, confirm_phrase, "emergency_confirm_l2_phrase"):
+        return RedirectResponse("/system/emergency?error=emergency_confirm", status_code=303)
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    load_env_file(request.app.state.env_path)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        adapter = create_adapter(cfg, Secrets())
+        adapter.connect()
+        EmergencyEngine(conn).trigger_and_apply(
+            EmergencyLevel.level_2,
+            adapter,
+            reason="dashboard_l2",
+            detail="operator",
+            trigger_key="gui:l2",
+            market_type=cfg.exchange.market_type,
+        )
+    finally:
+        conn.close()
+    return RedirectResponse("/system/emergency?flash=saved", status_code=303)
+
+
+@router.post("/control/emergency/l3")
+def control_emergency_l3(
+    request: Request,
+    csrf_token: str = Form(...),
+    confirm_phrase: str = Form(""),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    if not _emergency_phrase_ok(request, confirm_phrase, "emergency_confirm_l3_phrase"):
+        return RedirectResponse("/system/emergency?error=emergency_confirm", status_code=303)
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    load_env_file(request.app.state.env_path)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        adapter = create_adapter(cfg, Secrets())
+        adapter.connect()
+        EmergencyEngine(conn).trigger_and_apply(
+            EmergencyLevel.level_3,
+            adapter,
+            reason="dashboard_l3",
+            detail="operator",
+            trigger_key="gui:l3",
+            l3_reduce_pct=cfg.emergency.l3_reduce_pct,
+            market_type=cfg.exchange.market_type,
+        )
+    finally:
+        conn.close()
+    return RedirectResponse("/system/emergency?flash=saved", status_code=303)
+
+
+@router.get("/system/health", response_class=HTMLResponse, response_model=None)
+def system_health(request: Request) -> Any:
+    return _system_template(request, "system/health.html")
 
 
 @router.get("/system/emergency", response_class=HTMLResponse, response_model=None)
 def system_emergency(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    emerg = storage.load_emergency(conn)
-    conn.close()
-    return HTMLResponse(f"<pre>level={emerg.level} reason={emerg.reason or ''}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        emerg = storage.load_emergency(conn)
+    finally:
+        conn.close()
+    return _system_template(request, "system/emergency.html", emerg=emerg)
 
 
 @router.get("/system/regime", response_class=HTMLResponse, response_model=None)
 def system_regime(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    regime = storage.load_market_regime(conn)
-    conn.close()
-    return HTMLResponse(f"<pre>state={regime.state} expires={regime.expires_at or ''}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        regime = storage.load_market_regime(conn)
+    finally:
+        conn.close()
+    return _system_template(request, "system/regime.html", regime=regime)
 
 
 @router.get("/system/positions", response_class=HTMLResponse, response_model=None)
@@ -635,160 +740,137 @@ def system_positions(request: Request) -> Any:
     denied = _need_auth(request)
     if denied:
         return denied
-    _, config_path, data_dir = _paths(request)
-    cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    rows = storage.list_open_positions(conn)
-    conn.close()
-    lines = "\n".join(f"{r['signal_id']} {r['symbol']} qty={r['qty']} stop={r['has_stop']}" for r in rows)
-    return HTMLResponse(f"<pre>{lines or 'none'}</pre>")
+    payload = _status_payload(request)
+    return templates.TemplateResponse(
+        request,
+        "system/positions.html",
+        _ctx(request, **payload, positions=payload["positions"]),
+    )
 
 
 @router.get("/system/performance", response_class=HTMLResponse, response_model=None)
 def system_performance(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
 
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    reg = PortfolioRiskRegistry()
-    reg.refresh(conn, venue=cfg.exchange.name)
-    risk = storage.load_risk_state(conn)
-    conn.close()
-    body = f"venue={cfg.exchange.name} notional={reg.total_notional_usdt():.2f} session_pnl={risk.session_realized_pnl}"
-    return HTMLResponse(f"<pre>{body}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    notional = 0.0
+    session_pnl = 0.0
+    try:
+        reg = PortfolioRiskRegistry()
+        reg.refresh(conn, venue=cfg.exchange.name)
+        notional = reg.total_notional_usdt()
+        risk = storage.load_risk_state(conn)
+        session_pnl = risk.session_realized_pnl
+    finally:
+        conn.close()
+    return _system_template(
+        request,
+        "system/performance.html",
+        notional=notional,
+        session_pnl=session_pnl,
+    )
 
 
 @router.get("/system/orders", response_class=HTMLResponse, response_model=None)
 def system_orders(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
-    _, config_path, data_dir = _paths(request)
-    cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    rows = storage.list_open_orders(conn)
-    conn.close()
-    lines = "\n".join(
-        f"{r['client_order_id']} {r.get('leg')} {r.get('status')} sig={r.get('signal_id')}"
-        for r in rows
-    )
-    return HTMLResponse(f"<pre>{lines or 'none'}</pre>")
+    payload = _status_payload(request)
+    return _system_template(request, "system/orders.html", rows=payload["orders"])
 
 
 @router.get("/system/signals", response_class=HTMLResponse, response_model=None)
 def system_signals_inbox(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    cur = conn.execute(
-        "SELECT signal_id, status, received_at FROM signal_queue ORDER BY id DESC LIMIT 50"
-    )
-    rows = cur.fetchall()
-    conn.close()
-    lines = "\n".join(f"{r['signal_id']} {r['status']} {r['received_at']}" for r in rows)
-    return HTMLResponse(f"<pre>{lines or 'empty queue'}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        cur = conn.execute(
+            "SELECT signal_id AS id, status, received_at FROM signal_queue "
+            "ORDER BY id DESC LIMIT 50"
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    return _system_template(request, "system/signals.html", rows=rows)
 
 
 @router.get("/system/queue", response_class=HTMLResponse, response_model=None)
 def system_queue(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    cur = conn.execute(
-        "SELECT status, COUNT(*) AS n FROM signal_queue GROUP BY status ORDER BY status"
-    )
-    rows = cur.fetchall()
-    dlq = conn.execute("SELECT COUNT(*) FROM signal_dlq").fetchone()[0]
-    conn.close()
-    lines = "\n".join(f"{r['status']}={r['n']}" for r in rows)
-    return HTMLResponse(f"<pre>queue:\n{lines or 'empty'}\nDLQ={dlq}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        cur = conn.execute(
+            "SELECT status, COUNT(*) AS n FROM signal_queue GROUP BY status ORDER BY status"
+        )
+        counts = [dict(r) for r in cur.fetchall()]
+        dlq = int(conn.execute("SELECT COUNT(*) FROM signal_dlq").fetchone()[0])
+    finally:
+        conn.close()
+    return _system_template(request, "system/queue.html", counts=counts, dlq=dlq)
 
 
 @router.get("/system/guardian", response_class=HTMLResponse, response_model=None)
 def system_guardian(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     from signalpilot.execution.guardian import audit_protection
 
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    report = audit_protection(conn)
-    conn.close()
-    body = (
-        f"unprotected={report.unprotected} qty_mismatch={report.qty_mismatch} "
-        f"repaired={report.repaired}"
-    )
-    return HTMLResponse(f"<pre>{body}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        report = audit_protection(conn)
+    finally:
+        conn.close()
+    return _system_template(request, "system/guardian.html", report=report)
 
 
 @router.get("/system/unknown", response_class=HTMLResponse, response_model=None)
 def system_unknown(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     from signalpilot.execution.unknown_guard import count_unresolved_unknown
 
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    n = count_unresolved_unknown(conn)
-    rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
-        conn, "UNKNOWN"
-    )
-    conn.close()
-    lines = "\n".join(f"{r['client_order_id']} {r.get('leg')} sig={r.get('signal_id')}" for r in rows)
-    return HTMLResponse(f"<pre>unresolved={n}\n{lines or 'none'}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        unresolved = count_unresolved_unknown(conn)
+        rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
+            conn, "UNKNOWN"
+        )
+    finally:
+        conn.close()
+    return _system_template(request, "system/unknown.html", unresolved=unresolved, rows=rows)
 
 
 @router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
 def system_transitions(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    cur = conn.execute(
-        "SELECT entity_type, entity_id, from_state, to_state, detail, created_at "
-        "FROM state_transitions ORDER BY id DESC LIMIT 40"
-    )
-    rows = cur.fetchall()
-    conn.close()
-    lines = "\n".join(
-        f"{r['created_at']} {r['entity_type']}/{r['entity_id']} "
-        f"{r['from_state']}->{r['to_state']} {r['detail'] or ''}"
-        for r in rows
-    )
-    return HTMLResponse(f"<pre>{lines or 'empty'}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        cur = conn.execute(
+            "SELECT entity_type, entity_id, from_state, to_state, detail, created_at "
+            "FROM state_transitions ORDER BY id DESC LIMIT 40"
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    return _system_template(request, "system/transitions.html", rows=rows)
 
 
 @router.get("/system/audit", response_class=HTMLResponse, response_model=None)
 def system_audit(request: Request) -> Any:
-    denied = _need_auth(request)
-    if denied:
-        return denied
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
-    cur = conn.execute(
-        "SELECT action, detail, created_at FROM risk_audit ORDER BY id DESC LIMIT 50"
-    )
-    rows = cur.fetchall()
-    conn.close()
-    lines = "\n".join(f"{r['created_at']} {r['action']} {r['detail'] or ''}" for r in rows)
-    return HTMLResponse(f"<pre>{lines or 'empty'}</pre>")
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        cur = conn.execute(
+            "SELECT action, detail, created_at FROM risk_audit ORDER BY id DESC LIMIT 50"
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
+    return _system_template(request, "system/audit.html", rows=rows)
 
 
 __all__ = ["TEMPLATES_DIR", "router"]

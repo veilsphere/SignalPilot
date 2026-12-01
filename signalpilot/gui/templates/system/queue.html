@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_queue") }}</h1>
+    <p class="muted"><a href="/system/signals">{{ t("nav_signals") }}</a></p>
+  </div>
+  <div class="card-row">
+    <div class="card metric">
+      <span class="metric-label">{{ t("queue_dlq") }}</span>
+      <strong>{{ dlq_count }}</strong>
+    </div>
+  </div>
+  <div class="card table-card">
+    <h2>{{ t("queue_counts") }}</h2>
+    {% if counts %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>{{ t("col_status") }}</th>
+            <th>{{ t("col_qty") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in counts %}
+          <tr>
+            <td>{{ r.status }}</td>
+            <td>{{ r.n }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty">{{ t("empty_signals") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

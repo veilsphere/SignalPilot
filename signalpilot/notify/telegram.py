@@ -1,4 +1,4 @@
-"""Telegram control plane: allowlist, dedup alerts, sensitive confirm tokens."""
+"""Telegram remote control: read-mostly, L1 pause, L2 with timed confirm."""
 
 from __future__ import annotations
 
@@ -11,22 +11,20 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-SENSITIVE_COMMANDS = frozenset({"/closeall", "/emergency", "/close"})
-COMMANDS = (
-    "/status",
-    "/balance",
-    "/positions",
-    "/orders",
-    "/pnl",
-    "/risk",
-    "/signals",
-    "/health",
-    "/pause",
-    "/resume",
-    "/close",
-    "/closeall",
-    "/emergency",
-    "/report",
+CONFIRM_TTL_SEC = 30.0
+SENSITIVE_COMMANDS = frozenset({"/emergency"})
+PUBLIC_COMMANDS = frozenset(
+    {
+        "/status",
+        "/positions",
+        "/health",
+        "/pause",
+        "/resume",
+        "/emergency",
+        "/confirm",
+        "/language",
+        "/help",
+    }
 )
 
 
@@ -54,19 +52,43 @@ class TelegramNotifier:
             else None
         )
         self._dedup: dict[str, float] = {}
-        self._confirm_tokens: dict[int, str] = {}
-        self._pending_sensitive: dict[int, str] = {}
+        self._pending_confirm: dict[int, dict[str, Any]] = {}
+        self._chat_lang: dict[int, str] = {}
 
     def is_allowed(self, chat_id: int) -> bool:
+        if chat_id <= 0:
+            return False
         return not self.allowed_chat_ids or chat_id in self.allowed_chat_ids
 
-    def issue_confirm_token(self, chat_id: int) -> str:
+    def issue_confirm_token(self, chat_id: int, cmd: str) -> str:
         token = hashlib.sha256(f"{chat_id}{time.time()}".encode()).hexdigest()[:8]
-        self._confirm_tokens[chat_id] = token
+        self._pending_confirm[chat_id] = {
+            "cmd": cmd,
+            "token": token,
+            "expires": time.monotonic() + CONFIRM_TTL_SEC,
+        }
         return token
 
     def confirm_sensitive(self, chat_id: int, token: str) -> bool:
-        return self._confirm_tokens.pop(chat_id, None) == token
+        """Validate token without consuming (tests / legacy)."""
+        pending = self._pending_confirm.get(chat_id)
+        if not pending:
+            return False
+        if time.monotonic() > float(pending["expires"]):
+            return False
+        return pending["token"] == token
+
+    def consume_confirm(self, chat_id: int, token: str) -> str:
+        pending = self._pending_confirm.get(chat_id)
+        if not pending:
+            return ""
+        if time.monotonic() > float(pending["expires"]):
+            self._pending_confirm.pop(chat_id, None)
+            return ""
+        if pending["token"] != token:
+            return ""
+        self._pending_confirm.pop(chat_id, None)
+        return str(pending.get("cmd") or "")
 
     def send(self, message: str, *, chat_id: int, level: str = "INFO") -> bool:
         if not self._client or not self.token:
@@ -96,54 +118,72 @@ class TelegramNotifier:
             return self.context_provider()
         return {}
 
+    def _lang(self, chat_id: int) -> str:
+        return self._chat_lang.get(chat_id, "en")
+
     def handle_command(self, text: str, *, chat_id: int) -> str:
+        if not self.is_allowed(chat_id):
+            return "chat not allowed"
         parts = (text or "").strip().split()
         cmd = parts[0].lower() if parts else ""
-        if cmd not in COMMANDS and cmd != "/confirm":
-            return "Unknown command"
+        if cmd not in PUBLIC_COMMANDS:
+            return self._tr(chat_id, "telegram_unknown_cmd")
         if cmd in SENSITIVE_COMMANDS:
-            tok = self.issue_confirm_token(chat_id)
-            self._pending_sensitive[chat_id] = cmd
-            return f"Send /confirm {tok} to run {cmd}"
+            tok = self.issue_confirm_token(chat_id, cmd)
+            return self._tr(chat_id, "telegram_emergency_confirm").format(
+                token=tok, seconds=int(CONFIRM_TTL_SEC)
+            )
         if cmd == "/confirm":
-            if len(parts) < 2 or not self.confirm_sensitive(chat_id, parts[1]):
-                return "Invalid confirm token"
-            pending = self._pending_sensitive.pop(chat_id, "")
+            if len(parts) < 2:
+                return self._tr(chat_id, "telegram_confirm_invalid")
+            pending = self.consume_confirm(chat_id, parts[1])
             if pending == "/emergency" and self.execution_control is not None:
-                self.execution_control.apply_emergency_l2()
-                return "emergency L2 applied"
-            if pending == "/pause" and self.execution_control is not None:
-                self.execution_control.pause()
-                return "paused"
-            if pending in ("/close", "/closeall"):
-                return f"Confirmed: {pending} (use site close signals)"
-            return f"Confirmed: {pending or 'ok'}"
+                if self.execution_control.apply_emergency_l2():
+                    return self._tr(chat_id, "telegram_emergency_applied")
+                return self._tr(chat_id, "telegram_emergency_noop")
+            return self._tr(chat_id, "telegram_confirm_invalid")
+        if cmd == "/help":
+            return self._tr(chat_id, "telegram_help_text")
+        if cmd == "/language":
+            if len(parts) < 2:
+                return self._tr(chat_id, "telegram_language_usage")
+            code = parts[1].lower().split("-", 1)[0]
+            if code not in ("en", "fa"):
+                return self._tr(chat_id, "telegram_language_usage")
+            self._chat_lang[chat_id] = code
+            return self._tr(chat_id, "telegram_language_set").format(lang=code)
+
         ctx = self._ctx()
         if cmd == "/status":
-            return f"mode={ctx.get('mode', 'paper')} state={ctx.get('state', 'unknown')}"
-        if cmd == "/balance":
-            return f"balance_usdt={ctx.get('balance', 'n/a')}"
+            return self._tr(chat_id, "telegram_status_line").format(
+                mode=ctx.get("mode", "paper"),
+                state=ctx.get("state", "unknown"),
+                emergency=ctx.get("emergency_level", 0),
+            )
         if cmd == "/positions":
-            return f"open_positions={ctx.get('open_positions', 0)}"
-        if cmd == "/orders":
-            return f"open_orders={ctx.get('open_orders', 0)}"
-        if cmd == "/risk":
-            return f"killed={ctx.get('killed', False)} emergency_L={ctx.get('emergency_level', 0)}"
+            return self._tr(chat_id, "telegram_positions_line").format(
+                n=ctx.get("open_positions", 0),
+            )
         if cmd == "/health":
-            return f"regime={ctx.get('regime', 'NORMAL')} reconciled={ctx.get('reconciled', True)}"
+            return self._tr(chat_id, "telegram_health_line").format(
+                regime=ctx.get("regime", "NORMAL"),
+                reconciled=ctx.get("reconciled", True),
+                killed=ctx.get("killed", False),
+            )
         if cmd == "/pause":
             if self.execution_control is not None:
                 self.execution_control.pause()
-                return "paused"
-            return "pause unavailable (no execution control)"
+                return self._tr(chat_id, "telegram_paused")
+            return self._tr(chat_id, "telegram_pause_unavailable")
         if cmd == "/resume":
             if self.execution_control is not None:
                 if self.execution_control.resume():
-                    return "resumed"
-                return "resume blocked (kill switch or killed state)"
-            return "resume unavailable (no execution control)"
-        if cmd == "/report":
-            return f"pnl_session={ctx.get('session_pnl', 0)}"
-        if cmd in ("/pnl", "/signals", "/emergency"):
-            return f"{cmd}: see dashboard /system/*"
+                    return self._tr(chat_id, "telegram_resumed")
+                return self._tr(chat_id, "telegram_resume_blocked")
+            return self._tr(chat_id, "telegram_resume_unavailable")
         return "ok"
+
+    def _tr(self, chat_id: int, key: str) -> str:
+        from signalpilot.gui.i18n import t
+
+        return t(key, self._lang(chat_id))

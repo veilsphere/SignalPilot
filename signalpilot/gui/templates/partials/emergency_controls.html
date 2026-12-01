@@ -1,0 +1,39 @@
+<div class="emergency-stack">
+  <article class="card emergency-panel emergency-l1">
+    <h2>{{ t("emergency_l1_title") }}</h2>
+    <p class="muted">{{ t("emergency_l1_body") }}</p>
+    <form method="post" action="/control/pause-l1">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button type="submit" class="btn primary">{{ t("btn_pause_l1") }}</button>
+    </form>
+  </article>
+
+  <article class="card emergency-panel emergency-l2">
+    <h2>{{ t("emergency_l2_title") }}</h2>
+    <p class="muted">{{ t("emergency_l2_body") }}</p>
+    <form method="post" action="/control/emergency/l2" class="confirm-form"
+          data-phrase="{{ t('emergency_confirm_l2_phrase') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <label>{{ t("emergency_confirm_label") }}
+        <input name="confirm_phrase" autocomplete="off" required
+               placeholder="{{ t('emergency_confirm_l2_phrase') }}" />
+      </label>
+      <button type="submit" class="btn warn">{{ t("emergency_l2_submit") }}</button>
+    </form>
+  </article>
+
+  <article class="card emergency-panel emergency-l3">
+    <h2>{{ t("emergency_l3_title") }}</h2>
+    <p class="muted">{{ t("emergency_l3_body") }}</p>
+    <form method="post" action="/control/emergency/l3" class="confirm-form"
+          data-phrase="{{ t('emergency_confirm_l3_phrase') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <label>{{ t("emergency_confirm_label") }}
+        <input name="confirm_phrase" autocomplete="off" required
+               placeholder="{{ t('emergency_confirm_l3_phrase') }}" />
+      </label>
+      <button type="submit" class="btn danger">{{ t("emergency_l3_submit") }}</button>
+    </form>
+  </article>
+</div>
+<p class="muted emergency-foot">{{ t("emergency_telegram_note") }}</p>

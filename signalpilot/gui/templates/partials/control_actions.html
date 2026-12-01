@@ -1,0 +1,35 @@
+<div class="card actions-card{% if emergency_card %} emergency-card{% endif %}">
+  {% if emergency_card %}
+  <h2 class="emergency-title">{{ t("panel_heading_emergency") }}</h2>
+  <p class="muted emergency-copy">{{ t("emergency_warn") }}</p>
+  {% endif %}
+  <div class="row actions">
+    <form method="post" action="/control/start">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn primary" type="submit">{{ t("btn_start") }}</button>
+    </form>
+    <form method="post" action="/control/stop">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn" type="submit">{{ t("btn_stop") }}</button>
+    </form>
+    <form method="post" action="/control/kill" class="kill-form"
+          data-confirm="{{ t('btn_kill_confirm') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn danger kill-btn" type="submit" aria-label="{{ t('aria_kill') }}">{{ t("btn_kill") }}</button>
+    </form>
+    {% if show_probe | default(true) %}
+    <form
+      hx-post="/test-connection"
+      hx-target="#probe-result"
+      hx-swap="innerHTML"
+      hx-indicator="#probe-loading">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <button class="btn" type="submit">{{ t("btn_test") }}</button>
+    </form>
+    <span id="probe-loading" class="htmx-indicator muted">{{ t("loading") }}</span>
+    {% endif %}
+  </div>
+  {% if show_probe | default(true) %}
+  <div id="probe-result"></div>
+  {% endif %}
+</div>

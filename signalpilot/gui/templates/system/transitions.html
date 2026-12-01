@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_transitions") }}</h1>
+  </div>
+  <div class="card table-card">
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data-table" data-sortable>
+        <thead>
+          <tr>
+            <th data-sort>{{ t("col_created") }}</th>
+            <th data-sort>{{ t("col_entity") }}</th>
+            <th data-sort>{{ t("col_from") }}</th>
+            <th data-sort>{{ t("col_to") }}</th>
+            <th data-sort>{{ t("col_detail") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.created_at }}</td>
+            <td>{{ r.entity_type }}/{{ r.entity_id }}</td>
+            <td>{{ r.from_state }}</td>
+            <td>{{ r.to_state }}</td>
+            <td>{{ r.detail or "" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty">{{ t("empty_signals") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

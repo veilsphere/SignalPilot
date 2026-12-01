@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_orders") }}</h1>
+  </div>
+  <div class="card table-card">
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data-table" data-sortable>
+        <thead>
+          <tr>
+            <th data-sort>{{ t("col_client_id") }}</th>
+            <th data-sort>{{ t("col_leg") }}</th>
+            <th data-sort>{{ t("col_status") }}</th>
+            <th data-sort>{{ t("col_signal") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in rows %}
+          <tr>
+            <td>{{ r.client_order_id }}</td>
+            <td>{{ r.leg or "" }}</td>
+            <td>{{ r.status or "" }}</td>
+            <td>{{ r.signal_id or "" }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="empty">{{ t("empty_orders") }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

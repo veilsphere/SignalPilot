@@ -1,0 +1,24 @@
+<div class="card panel-glance">
+  <div class="table-toolbar">
+    <h2>{{ t("panel_glance_title") }}</h2>
+    <a class="btn" href="/system/health">{{ t("nav_health") }}</a>
+  </div>
+  <div class="glance-grid">
+    <a class="glance-tile" href="/system/positions">
+      <span class="glance-label">{{ t("nav_positions") }}</span>
+      <strong>{{ positions|length }}</strong>
+    </a>
+    <a class="glance-tile" href="/system/signals">
+      <span class="glance-label">{{ t("nav_signals") }}</span>
+      <strong>{{ signals|length }}</strong>
+    </a>
+    <a class="glance-tile" href="/system/performance">
+      <span class="glance-label">{{ t("nav_performance") }}</span>
+      <strong class="{% if pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}">{{ "%.4f"|format(pnl) }}</strong>
+    </a>
+    <a class="glance-tile glance-danger" href="/system/emergency">
+      <span class="glance-label">{{ t("nav_emergency") }}</span>
+      <strong>{% if killed %}{{ t("killed") }}{% else %}—{% endif %}</strong>
+    </a>
+  </div>
+</div>

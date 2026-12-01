@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg">
+  <div class="page-head">
+    <h1>{{ t("panel_heading_guardian") }}</h1>
+  </div>
+  <div class="card-row">
+    <div class="card metric">
+      <span class="metric-label">{{ t("guardian_unprotected") }}</span>
+      <strong>{{ report.unprotected }}</strong>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("guardian_qty_mismatch") }}</span>
+      <strong>{{ report.qty_mismatch }}</strong>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("guardian_repaired") }}</span>
+      <strong>{{ report.repaired|length }}</strong>
+    </div>
+  </div>
+</section>
+{% endblock %}

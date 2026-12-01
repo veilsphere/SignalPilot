@@ -1,0 +1,25 @@
+{% if glance is defined %}
+<section class="overview-incidents">
+  {% if glance.critical_count %}
+  <div class="incident-banner status-crit" role="alert">
+    <strong>{{ t("overview_incidents_title") }}</strong>
+    <ul>
+      {% if glance.unresolved_unknown %}
+      <li><a href="/system/unknown">{{ t("unknown_unresolved") }}: {{ glance.unresolved_unknown }}</a></li>
+      {% endif %}
+      {% for sid in glance.unprotected_signals %}
+      <li><a href="/system/guardian">{{ t("guardian_unprotected") }}: {{ sid }}</a></li>
+      {% endfor %}
+      {% if killed %}<li>{{ t("killed") }} {{ kill_reason or "" }}</li>{% endif %}
+    </ul>
+  </div>
+  {% elif not glance.entry_gate_open %}
+  <div class="incident-banner status-warn" role="status">
+    {{ t("overview_entry_paused") }}
+    <a href="/system/emergency">{{ t("nav_emergency") }}</a>
+  </div>
+  {% else %}
+  <div class="incident-banner status-ok" role="status">{{ t("overview_no_incidents") }}</div>
+  {% endif %}
+</section>
+{% endif %}
