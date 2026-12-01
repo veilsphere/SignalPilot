@@ -103,6 +103,50 @@ def test_logout_clears_session(gui_root: Path) -> None:
         assert "/login" in denied.headers["location"]
 
 
+def test_get_logout_redirects_instead_of_405_json(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        for path in ("/logout", "/logout?error=csrf"):
+            r = client.get(path, follow_redirects=False)
+            assert r.status_code == 303, path
+            assert r.headers["location"].startswith("/login"), path
+            body = r.text or ""
+            assert "Method Not Allowed" not in body
+            ctype = r.headers.get("content-type", "")
+            assert "application/json" not in ctype
+        # GET must not clear the session (that would be a CSRF logout).
+        home = client.get("/", follow_redirects=False)
+        assert home.status_code == 200
+
+
+def test_logout_csrf_failure_redirects_to_login(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        r = client.post("/logout", data={"csrf_token": "bogus"}, follow_redirects=False)
+        assert r.status_code == 303
+        assert r.headers["location"] == "/login?error=csrf"
+        # Session remains until a valid POST.
+        home = client.get("/", follow_redirects=False)
+        assert home.status_code == 200
+
+
+def test_header_ticker_partial_does_not_invalidate_logout_csrf(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        home = client.get("/")
+        token = csrf_from_html(home.text)
+        tickers = client.get("/partials/tickers")
+        assert tickers.status_code == 200
+        out = client.post("/logout", data={"csrf_token": token}, follow_redirects=False)
+        assert out.status_code == 303
+        assert out.headers["location"] == "/login"
+        denied = client.get("/", follow_redirects=False)
+        assert denied.status_code == 303
+
+
 def test_logout_control_lives_in_header_not_sidebar(gui_root: Path) -> None:
     app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
     with TestClient(app) as client:
@@ -121,6 +165,14 @@ def test_logout_control_lives_in_header_not_sidebar(gui_root: Path) -> None:
             assert "side-footer" not in html
             assert "sp-sidebar-tools" not in html
             assert "sp-lang-pill" not in html
+            form_start = html.find('class="sp-header-logout"')
+            assert form_start != -1
+            form = html[max(0, form_start - 80) : html.find("</form>", form_start) + 7]
+            assert "method=" in form.lower() and "post" in form.lower()
+            assert 'name="csrf_token"' in form
+            assert 'action="/logout"' in form
+            token = csrf_from_html(form)
+            assert token
 
 
 def test_analytics_and_view_require_login(fresh_client: TestClient, gui_root: Path) -> None:
@@ -226,6 +278,19 @@ def test_client_ip_honors_forwarded_from_trusted_proxy(
 
 def test_session_cookie_not_secure_on_loopback_http() -> None:
     req = _fake_request(client_host="127.0.0.1", scheme="http")
+    assert not session_cookie_secure(req)
+
+
+def test_session_cookie_not_secure_on_public_http() -> None:
+    req = _fake_request(client_host="203.0.113.9", scheme="http")
+    assert not session_cookie_secure(req)
+
+
+def test_session_cookie_not_secure_on_public_http_even_if_https_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SIGNALPILOT_GUI_HTTPS", "1")
+    req = _fake_request(client_host="203.0.113.9", scheme="http")
     assert not session_cookie_secure(req)
 
 

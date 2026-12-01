@@ -256,6 +256,9 @@ def clear_session(request: Request) -> None:
 
 
 def issue_csrf(request: Request) -> str:
+    existing = request.session.get(_CSRF_SESSION_KEY)
+    if existing:
+        return str(existing)
     token = secrets.token_urlsafe(32)
     request.session[_CSRF_SESSION_KEY] = token
     return token

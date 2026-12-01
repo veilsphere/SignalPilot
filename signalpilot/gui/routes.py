@@ -196,7 +196,10 @@ def _need_auth(request: Request) -> RedirectResponse | None:
 def _check_csrf(request: Request, token: str | None) -> RedirectResponse | None:
     if validate_csrf(request, token):
         return None
-    return RedirectResponse(f"{request.url.path}?error=csrf", status_code=303)
+    path = request.url.path
+    if path.rstrip("/") == "/logout":
+        return RedirectResponse("/login?error=csrf", status_code=303)
+    return RedirectResponse(f"{path}?error=csrf", status_code=303)
 
 
 def _paths(request: Request) -> tuple[Path, Path, Path]:
@@ -453,6 +456,14 @@ def login_submit(
         return RedirectResponse("/", status_code=303)
     record_login_failure(ip)
     return RedirectResponse("/login?error=wrong", status_code=303)
+
+
+@router.get("/logout")
+def logout_get(request: Request) -> RedirectResponse:
+    """A mistaken GET must not return JSON 405; the session is not cleared."""
+    error = request.query_params.get("error")
+    target = "/login?error=csrf" if error == "csrf" else "/login"
+    return RedirectResponse(target, status_code=303)
 
 
 @router.post("/logout")

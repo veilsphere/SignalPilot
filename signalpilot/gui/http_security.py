@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from signalpilot.gui.auth import is_loopback_host, session_https_only
+from signalpilot.gui.auth import is_loopback_host
 
 _SESSION_COOKIE = "session"
 _SET_COOKIE_RE = re.compile(rb"^set-cookie$", re.I)
@@ -70,11 +70,12 @@ def is_direct_loopback_http(request: Request) -> bool:
 
 
 def session_cookie_secure(request: Request) -> bool:
-    """Whether the session cookie should include Secure (never on plain HTTP loopback)."""
-    if is_direct_loopback_http(request):
-        return False
-    if session_https_only():
-        return True
+    """Set the Secure flag only when the request is actually HTTPS.
+
+    Plain HTTP — loopback or a public IP bind — never gets Secure, even if
+    SIGNALPILOT_GUI_HTTPS is set. Trusted-proxy HTTPS (X-Forwarded-Proto) is
+    honored only when the peer is in SIGNALPILOT_GUI_TRUSTED_PROXIES.
+    """
     if request.url.scheme == "https":
         return True
     peer = peer_ip(request)
