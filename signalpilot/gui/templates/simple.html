@@ -73,13 +73,7 @@
   <div class="sp-midgrid">
     <section class="card sp-card">
       <h2>{{ t("session_chart_title") }}</h2>
-      {% if result_tiles.has_history %}
-      <div class="sp-chart-wrap">
-        <canvas id="pnl-chart" height="120" data-pnl-value="{{ pnl }}"></canvas>
-      </div>
-      {% else %}
-      <div class="sp-chart-empty">{{ t("chart_no_data") }}</div>
-      {% endif %}
+      {% include "partials/session_pnl_chart.html" %}
     </section>
     <section class="card sp-card" id="results">
       <h2>{{ t("results_so_far_title") }}</h2>

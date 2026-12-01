@@ -1,11 +1,8 @@
 {% from "partials/sp_icons.html" import nav_ico %}
 <div class="pro-overview-grid">
-  <section class="card pro-panel">
-    <h2>{{ nav_ico('chart') }} {{ t("equity_chart") }}</h2>
-    <div class="sp-chart-wrap pro-equity-chart">
-      <canvas id="pnl-chart" height="140" aria-label="{{ t('equity_chart') }}"></canvas>
-    </div>
-    {% if not stats.has_history %}<p class="muted small">{{ t("chart_no_data") }}</p>{% endif %}
+  <section class="card pro-panel perf-chart-card" aria-labelledby="overview-chart-title">
+    <h2 id="overview-chart-title">{{ nav_ico('chart') }} {{ t("equity_chart") }}</h2>
+    {% include "partials/session_pnl_chart.html" %}
   </section>
   <section class="card pro-panel">
     <h2>{{ nav_ico('filter') }} {{ t("overview_pairs_title") }}</h2>

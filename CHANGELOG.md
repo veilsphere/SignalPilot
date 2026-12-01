@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Performance page UX (2026-12-01)
+
+- Redesign `/system/performance` with a session hero, activity counts, and plain-language explanations. Missing fields stay omitted; no invented balances, PnL, or win rates.
+- Fix the session PnL chart (performance, Pro overview, and simple dashboard): draw stored points with a readable height, show a designed empty state when there is no history, and refresh every 60 seconds via `/partials/session-pnl`.
+- `tests/test_gui_performance.py`; pytest **517** passed.
+
 ### ChatGPT visual pass (2026-12-01)
 
 - Sidebar shell layout, operator pill strip, mockup tokens/cards/tables/alerts; fa uses local Vazirmatn only. No LIVE CTA. pytest **371**.

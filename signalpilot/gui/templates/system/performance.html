@@ -1,45 +1,124 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg pro-surface">
+{% set view = perf_view %}
+<section class="stack-lg pro-surface perf-page">
   {% set pro_kicker = t("pro_kicker_operations") %}
   {% set pro_title = t("panel_heading_performance") %}
   {% set pro_intro = t("intro_performance") %}
   {% set pro_help_key = "pro_help_performance" %}
   {% include "partials/pro_page_header.html" %}
+
   <p class="muted small">{{ t("perf_no_promises") }}</p>
-  {% if cfg.mode.value == "paper" %}
-  <p class="muted"><span class="sp-status-chip mode-pill mode-paper">{{ t("mode_subtitle_paper") }}</span></p>
+  {% if view.is_paper %}
+  <p class="muted small">{{ t("perf_context_paper") }}</p>
   {% endif %}
 
-  {% set pro_chips = [
-    {"label": t("positions"), "value": positions|length},
-    {"label": t("orders"), "value": orders|length},
-    {"label": t("signals"), "value": signals|length},
-    {"label": t("perf_notional"), "value": "%.2f"|format(notional)},
-    {"label": t("perf_session_pnl"), "value": "%.4f"|format(session_pnl), "modifier": "chip-ok" if session_pnl >= 0 else "chip-warn"},
-  ] %}
-  {% include "partials/pro_summary_strip.html" %}
-
-  <div class="card-row">
-    <div class="card metric">
-      <span class="metric-label">{{ t("label_mode") }}</span>
-      <span class="badge mode-pill mode-{{ cfg.mode.value }}">
-        {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-        {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
-        {% else %}{{ t("mode_banner_paper") }}{% endif %}
-      </span>
-    </div>
-    <div class="card metric">
-      <span class="metric-label">{{ t("label_exchange") }}</span>
-      <strong>{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</strong>
-    </div>
-    <div class="card metric">
-      <span class="metric-label">{{ t("health_bot_process") }}</span>
-      <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
-        {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
-        {% if bot.pid %} · {{ t("pid") }} {{ bot.pid }}{% endif %}
-      </span>
-    </div>
+  {% if view.killed %}
+  <div class="regime-banner is-expired perf-killed" role="status">
+    <strong>{{ t("perf_killed_title") }}</strong>
+    {% if view.kill_reason %}
+    <p>{{ view.kill_reason }}</p>
+    {% endif %}
   </div>
+  {% endif %}
+
+  <article class="card pro-panel perf-hero{% if not view.has_history %} is-empty{% elif view.session_pnl is not none and view.session_pnl < 0 %} is-loss{% else %} is-gain{% endif %}" aria-labelledby="perf-session-title">
+    <p class="perf-kicker">{{ t("perf_hero_kicker") }}</p>
+    {% if view.has_history and view.session_pnl is not none %}
+    <h2 id="perf-session-title" class="perf-hero-value tabular-nums {% if view.session_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">
+      {{ "%.4f"|format(view.session_pnl) }}
+      <span class="perf-hero-unit">USDT</span>
+    </h2>
+    <p class="perf-hero-label">{{ t("perf_session_pnl") }}</p>
+    <ul class="perf-hero-chips">
+      {% if view.week_pnl is not none %}
+      <li>
+        <span>{{ t("perf_week_pnl") }}</span>
+        <strong class="tabular-nums {% if view.week_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{{ "%.4f"|format(view.week_pnl) }}</strong>
+        {% if view.week_anchor %}
+        <em class="tabular-nums" dir="ltr">{{ t("perf_week_since") }} {{ view.week_anchor }}</em>
+        {% endif %}
+      </li>
+      {% endif %}
+      <li>
+        <span>{{ t("perf_notional") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ "%.2f"|format(view.notional) }}</strong>
+      </li>
+      <li>
+        <span>{{ t("perf_open_positions") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ view.open_positions }}</strong>
+      </li>
+      {% if view.equity_high_water is not none %}
+      <li>
+        <span>{{ t("perf_equity_hw") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ "%.4f"|format(view.equity_high_water) }}</strong>
+      </li>
+      {% endif %}
+      {% if view.balance_amount is not none and not view.balance_unavailable %}
+      <li>
+        <span>{{ t(view.balance_label_key) if view.balance_label_key else t("overview_balance_title") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ "%.4f"|format(view.balance_amount) }}</strong>
+      </li>
+      {% endif %}
+      {% if view.updated_iso %}
+      <li>
+        <span>{{ t("perf_updated") }}</span>
+        <strong class="tabular-nums" dir="ltr">
+          <time datetime="{{ view.updated_iso }}">{{ view.updated_iso | format_feed_timestamp }}</time>
+        </strong>
+      </li>
+      {% endif %}
+    </ul>
+    {% else %}
+    <h2 id="perf-session-title" class="perf-hero-empty-title">{{ t("perf_hero_empty_title") }}</h2>
+    <p class="perf-hero-meaning">{{ t("perf_hero_empty_body") }}</p>
+    {% endif %}
+  </article>
+
+  <section class="card pro-panel perf-chart-card" aria-labelledby="perf-chart-title">
+    <h2 id="perf-chart-title">{{ t("equity_chart") }}</h2>
+    {% include "partials/session_pnl_chart.html" %}
+  </section>
+
+  {% if view.has_history %}
+  <section class="card pro-panel perf-activity" aria-labelledby="perf-activity-title">
+    <h2 id="perf-activity-title">{{ t("perf_activity_title") }}</h2>
+    <p class="muted">{{ t("perf_activity_intro") }}</p>
+    <ul class="perf-activity-grid">
+      <li>
+        <span>{{ t("results_signals_taken") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ view.signals_taken }}</strong>
+      </li>
+      <li>
+        <span>{{ t("results_signals_skipped") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ view.signals_skipped }}</strong>
+      </li>
+      <li>
+        <span>{{ t("results_tp_hits") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ view.tp_hits }}</strong>
+      </li>
+      {% if view.win_rate is not none %}
+      <li>
+        <span>{{ t("overview_win_rate") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ "%.2f"|format(view.win_rate) }}%</strong>
+      </li>
+      {% endif %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="card pro-panel perf-legend" aria-labelledby="perf-meaning-title">
+    <h2 id="perf-meaning-title">{{ t("perf_meaning_title") }}</h2>
+    <ul class="perf-legend-list">
+      <li>{{ t("perf_meaning_session") }}</li>
+      <li>{{ t("perf_meaning_week") }}</li>
+      <li>{{ t("perf_meaning_tp_rate") }}</li>
+      <li>{{ t("perf_meaning_notional") }}</li>
+      {% if view.equity_high_water is not none %}
+      <li>{{ t("perf_meaning_equity") }}</li>
+      {% endif %}
+    </ul>
+    <p class="muted small">{{ t("regime_times_tz") }}</p>
+  </section>
 </section>
 {% endblock %}

@@ -95,19 +95,75 @@
     } catch (e) { /* ignore quota */ }
   }
 
+  function cssVar(name, fallback) {
+    var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value || fallback;
+  }
+
+  function formatSampleTime(ms) {
+    try {
+      return new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Europe/Berlin",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).format(new Date(ms));
+    } catch (e) {
+      var iso = new Date(ms).toISOString();
+      return iso.slice(11, 16);
+    }
+  }
+
+  function readStoredPnl(root) {
+    var node = (root && root.querySelector && (root.querySelector("#pnl-chart") || root.querySelector("[data-pnl-value]"))) ||
+      qs("#pnl-chart", root) || qs("[data-pnl-value]", root) || qs("#pnl-chart") || qs("[data-pnl-value]");
+    if (!node) return null;
+    var hasHistory = node.getAttribute("data-has-history");
+    if (hasHistory === "0" || hasHistory === "false") return null;
+    var raw = node.getAttribute("data-pnl-value");
+    if (raw === null || raw === "") return null;
+    var pnl = parseFloat(raw);
+    if (isNaN(pnl)) return null;
+    if (hasHistory !== "1" && hasHistory !== "true") return null;
+    return pnl;
+  }
+
   function initChart(root) {
     var canvas = qs("#pnl-chart", root) || qs("#pnl-chart");
     if (!canvas || typeof window.Chart === "undefined") return;
-    var node = qs("[data-pnl-value]", root) || qs("[data-pnl-value]");
-    var pnl = node ? parseFloat(node.getAttribute("data-pnl-value") || "0") : 0;
-    if (isNaN(pnl)) pnl = 0;
-    var samples = readPnlSamples();
-    samples.push({ t: Date.now(), v: pnl });
-    writePnlSamples(samples);
-    samples = readPnlSamples();
-    var labels = samples.map(function (_, i) { return String(i + 1); });
+    var pnl = readStoredPnl(canvas) ;
+    if (pnl === null) pnl = readStoredPnl(root);
+    if (pnl === null) {
+      if (pnlChart) {
+        try { pnlChart.destroy(); } catch (e) { /* ignore */ }
+        pnlChart = null;
+      }
+      return;
+    }
+    var samples = readPnlSamples().filter(function (s) {
+      return s && typeof s.v === "number" && !isNaN(s.v) && typeof s.t === "number";
+    });
+    var now = Date.now();
+    var last = samples.length ? samples[samples.length - 1] : null;
+    if (!last || last.v !== pnl || now - last.t >= 2000) {
+      samples.push({ t: now, v: pnl });
+      writePnlSamples(samples);
+      samples = readPnlSamples();
+    }
+    if (!samples.length) return;
+    var labels = samples.map(function (s) { return formatSampleTime(s.t); });
     var data = samples.map(function (s) { return s.v; });
-    var color = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2fbf8a";
+    var color = cssVar("--sp-green", cssVar("--accent", "#0c8a6e"));
+    var muted = cssVar("--muted", "#526174");
+    var grid = cssVar("--line", cssVar("--sp-border", "#dce3eb"));
+    var min = Math.min.apply(null, data);
+    var max = Math.max.apply(null, data);
+    var scales = {};
+    if (min === max) {
+      var pad = Math.max(0.01, Math.abs(min) * 0.08);
+      scales.min = min - pad;
+      scales.max = max + pad;
+    }
     if (pnlChart) {
       try { pnlChart.destroy(); } catch (e) { /* ignore */ }
       pnlChart = null;
@@ -120,25 +176,39 @@
           label: "PnL",
           data: data,
           borderColor: color,
-          backgroundColor: "transparent",
+          backgroundColor: color,
+          fill: false,
           tension: 0.25,
-          pointRadius: 0,
-          borderWidth: 2,
-        }],
+          pointRadius: samples.length <= 12 ? 3.5 : 2,
+          pointHoverRadius: 5,
+          pointBackgroundColor: color,
+          pointBorderColor: cssVar("--bg-card", cssVar("--surface", "#ffffff")),
+          pointBorderWidth: 1,
+          borderWidth: 2
+        }]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-          x: { display: false },
-          y: {
-            ticks: { color: getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() },
-            grid: { color: getComputedStyle(document.documentElement).getPropertyValue("--line").trim() },
+          x: {
+            display: true,
+            ticks: { color: muted, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 },
+            grid: { display: false },
+            border: { color: grid }
           },
+          y: {
+            display: true,
+            min: scales.min,
+            max: scales.max,
+            ticks: { color: muted },
+            grid: { color: grid },
+            border: { color: grid }
+          }
         },
-        animation: { duration: 250 },
-      },
+        animation: { duration: 250 }
+      }
     });
   }
 
@@ -359,7 +429,7 @@
     initSortable(ev.target);
     initWizard(ev.target);
     initSimpleDashboard(ev.target);
-    if (ev.target && (ev.target.id === "status-root" || qs("#pnl-chart", ev.target))) {
+    if (ev.target && (ev.target.id === "status-root" || ev.target.id === "session-pnl-chart" || qs("#pnl-chart", ev.target) || qs("#session-pnl-chart", ev.target))) {
       initChart(ev.target);
     }
   });

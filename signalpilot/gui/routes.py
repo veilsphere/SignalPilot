@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, Form, Request
@@ -39,6 +40,7 @@ from signalpilot.gui.account_feed import (
     format_feed_timestamp,
     skip_reason_i18n_key,
 )
+from signalpilot.gui.performance_view import build_performance_view
 from signalpilot.gui.regime_view import build_regime_view
 from signalpilot.gui.configio import (
     apply_filters_form,
@@ -302,6 +304,14 @@ def _status_payload(request: Request) -> dict[str, Any]:
             open_positions=len(positions),
         )
         signal_cards = build_signal_cards(conn, limit=50)
+        perf_view = build_performance_view(
+            conn,
+            cfg=cfg,
+            risk=risk,
+            stats=stats,
+            positions=positions,
+            orders=orders,
+        )
     finally:
         conn.close()
     try:
@@ -314,6 +324,13 @@ def _status_payload(request: Request) -> dict[str, Any]:
         session_pnl=pnl,
         equity_high_water=equity_hw,
         has_history=bool(stats.get("has_history")),
+    )
+    raw_balance = balance.get("amount")
+    perf_view = replace(
+        perf_view,
+        balance_amount=None if raw_balance is None else float(raw_balance),
+        balance_label_key=str(balance.get("label_key") or "") or None,
+        balance_unavailable=bool(balance.get("unavailable", raw_balance is None)),
     )
     connections = connection_summaries(probe)
     preset_selected = bool(cfg.ui.preset)
@@ -349,6 +366,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "watch_symbols": watch_symbols(cfg, positions),
         "win_rate": win_rate,
         "ticker_symbols": ("BTC/USDT", "ETH/USDT", "BNB/USDT"),
+        "perf_view": perf_view,
     }
 
 
@@ -1168,27 +1186,7 @@ def system_positions(request: Request) -> Any:
 
 @router.get("/system/performance", response_class=HTMLResponse, response_model=None)
 def system_performance(request: Request) -> Any:
-    from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
-
-    _, config_path, data_dir = _paths(request)
-    cfg = load_app_config(config_path if config_path.is_file() else None)
-    conn = db_conn_for_cfg(cfg, data_dir)
-    notional = 0.0
-    session_pnl = 0.0
-    try:
-        reg = PortfolioRiskRegistry()
-        reg.refresh(conn, venue=cfg.exchange.name)
-        notional = reg.total_notional_usdt()
-        risk = storage.load_risk_state(conn)
-        session_pnl = risk.session_realized_pnl
-    finally:
-        conn.close()
-    return _system_template(
-        request,
-        "system/performance.html",
-        notional=notional,
-        session_pnl=session_pnl,
-    )
+    return _system_template(request, "system/performance.html")
 
 
 @router.get("/system/orders", response_class=HTMLResponse, response_model=None)
@@ -1328,6 +1326,25 @@ def tickers_partial(request: Request) -> Any:
         request,
         "partials/header_tickers.html",
         _ctx(request, header_tickers=fetch_header_tickers()),
+    )
+
+
+@router.get("/partials/session-pnl", response_class=HTMLResponse, response_model=None)
+def session_pnl_partial(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        view = build_performance_view(conn, cfg=cfg)
+    finally:
+        conn.close()
+    return templates.TemplateResponse(
+        request,
+        "partials/session_pnl_chart.html",
+        _ctx(request, perf_view=view),
     )
 
 @router.get("/system/updates", response_class=HTMLResponse, response_model=None)

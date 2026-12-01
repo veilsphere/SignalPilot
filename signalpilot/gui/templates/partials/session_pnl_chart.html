@@ -1,0 +1,29 @@
+{% set view = perf_view %}
+<div
+  id="session-pnl-chart"
+  class="perf-chart-body"
+  hx-get="/partials/session-pnl"
+  hx-trigger="every 60s"
+  hx-swap="outerHTML"
+  hx-sync="this:replace"
+  data-has-history="{% if view.has_history %}1{% else %}0{% endif %}"
+  {% if view.has_history and view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
+>
+  {% if view.has_history and view.session_pnl is not none %}
+  <div class="sp-chart-wrap perf-chart-wrap">
+    <canvas
+      id="pnl-chart"
+      height="240"
+      data-has-history="1"
+      data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"
+      aria-label="{{ t('equity_chart') }}"
+    ></canvas>
+  </div>
+  {% else %}
+  <div class="perf-chart-empty" role="status">
+    <p class="perf-chart-empty-title">{{ t("perf_chart_empty") }}</p>
+    <p class="muted">{{ t("perf_hero_empty_body") }}</p>
+  </div>
+  {% endif %}
+  <p class="muted small perf-chart-note">{{ t("perf_chart_help") }}</p>
+</div>

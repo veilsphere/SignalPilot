@@ -1632,6 +1632,21 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
   height: 100% !important;
   max-height: 180px !important;
 }
+.perf-chart-wrap {
+  position: relative;
+  height: 240px;
+  max-height: none;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--inset-bg, var(--bg-elevated));
+  border: 1px solid var(--sp-border, var(--line));
+}
+.perf-chart-wrap canvas,
+.perf-chart-wrap #pnl-chart {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+}
 
 /* Signal list — complete real fields with local symbol icons */
 .sp-sig-list {
@@ -1980,4 +1995,163 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
   .regime-details,
   .regime-legend { padding: 16px; }
   .regime-hero-state { font-size: 1.6rem; }
+}
+
+
+/* Performance page */
+.perf-page { gap: 16px; }
+.perf-hero,
+.perf-chart-card,
+.perf-activity,
+.perf-legend {
+  background: var(--bg-card);
+  border: 1px solid var(--sp-border, var(--line));
+  box-shadow: var(--metric-shadow, var(--shadow));
+  border-radius: 18px;
+}
+.perf-hero,
+.perf-chart-card,
+.perf-activity,
+.perf-legend {
+  padding: 22px 24px 20px;
+}
+.perf-hero {
+  display: grid;
+  gap: 8px;
+}
+.perf-hero.is-gain {
+  border-color: color-mix(in srgb, var(--ok) 42%, var(--line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ok) 10%, var(--bg-card)),
+    var(--bg-card) 58%
+  );
+}
+.perf-hero.is-loss {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--danger) 10%, var(--bg-card)),
+    var(--bg-card) 58%
+  );
+}
+.perf-hero.is-empty {
+  border-color: var(--sp-border, var(--line));
+  background: var(--empty-bg, var(--bg-card));
+}
+.perf-kicker {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.perf-hero-value {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.2vw, 2.6rem);
+  font-weight: 800;
+  line-height: 1.1;
+}
+.perf-hero-unit {
+  margin-inline-start: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.perf-hero-label,
+.perf-hero-meaning {
+  margin: 0;
+  max-width: 44rem;
+  color: var(--fg);
+}
+.perf-hero-empty-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 2.2vw, 1.8rem);
+  font-weight: 800;
+  color: var(--fg);
+}
+.perf-hero-chips,
+.perf-activity-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.perf-hero-chips li,
+.perf-activity-grid li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--inset-bg, var(--bg-elevated));
+}
+.perf-hero-chips span,
+.perf-activity-grid span {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.perf-hero-chips strong,
+.perf-activity-grid strong {
+  font-size: 1.05rem;
+}
+.perf-hero-chips em {
+  font-style: normal;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.perf-chart-card h2,
+.perf-activity h2,
+.perf-legend h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+.perf-chart-body { display: grid; gap: 10px; }
+.perf-chart-empty {
+  min-height: 180px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  padding: 20px 18px;
+  border-radius: 14px;
+  border: 1px dashed var(--line);
+  background: var(--empty-bg, var(--inset-bg, var(--bg-elevated)));
+}
+.perf-chart-empty-title {
+  margin: 0;
+  font-weight: 700;
+  color: var(--fg);
+}
+.perf-chart-empty p { margin: 0; max-width: 40rem; }
+.perf-chart-note { margin: 0; max-width: 44rem; }
+.perf-activity p,
+.perf-legend p { margin: 0 0 12px; max-width: 46rem; }
+.perf-legend-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.perf-legend-list li {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--inset-bg, var(--bg-elevated));
+  color: var(--fg);
+}
+.perf-killed { margin: 0; }
+@media (max-width: 640px) {
+  .perf-hero,
+  .perf-chart-card,
+  .perf-activity,
+  .perf-legend { padding: 16px; }
+  .perf-hero-value { font-size: 1.7rem; }
+  .perf-chart-wrap { height: 200px; }
 }
