@@ -61,6 +61,12 @@ When updating an existing `/opt/signalpilot` tree, always
 runs as `signalpilot`; without the chown, saving Setup returns HTTP 500.
 Do not overwrite `.env`, `data/`, or `configs/local.yaml`. See `RUNBOOK.md`.
 
+Re-running `install_server.sh` does **not** stop a running
+`signalpilot-trader.service`. It only disables the unit without `--now`
+(clears the boot symlink) and prints a warning if the trader is already
+active. First-time LIVE still requires the dashboard or CLI arm file;
+ordinary Stop does not delete `data/live_start_armed`.
+
 From a laptop via SSH tunnel:
 
 ```bash
@@ -139,6 +145,12 @@ docker compose up -d --build
 کاربر `signalpilot` اجرا می‌شود؛ بدون این chown، ذخیرهٔ صفحهٔ راه‌اندازی
 خطای HTTP 500 می‌دهد. `.env`، `data/` و `configs/local.yaml` را بازنویسی
 نکنید. جزئیات در `RUNBOOK.md`.
+
+اجرای دوبارهٔ `install_server.sh` یک `signalpilot-trader.service` در حال
+اجرا را **متوقف نمی‌کند**. فقط واحد را بدون `--now` غیرفعال می‌کند (پیوند
+راه‌اندازی را پاک می‌کند) و اگر کارگر فعال باشد هشدار می‌دهد. اولین ورود به
+حالت زنده همچنان به فایل مسلح‌سازی از داشبورد یا CLI نیاز دارد؛ توقف معمولی
+`data/live_start_armed` را حذف نمی‌کند.
 
 از لپ‌تاپ با تونل SSH:
 

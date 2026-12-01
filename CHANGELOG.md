@@ -2,6 +2,11 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Installer and operator docs for a fresh server install (2026-12-01)
+
+- Packaged GUI and Telegram units omit `NoNewPrivileges` and set `SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service`; status uses unprivileged `systemctl is-active`. The trader unit keeps `NoNewPrivileges=true`.
+- `install_server.sh` does not stop a running trader (`disable` without `--now`, plus a warning if the unit is active). RUNBOOK and README now document that. Ordinary Stop still keeps `data/live_start_armed`. Packaged `follow_api` stays off; `symbol_deny` stays empty. The project default remains paper.
+
 ### Operator symbol denylist in the dashboard (2026-12-01)
 
 - The dashboard can add or remove one or more banned symbols (Filters page, and the simple account home after setup). The worker skips new entry signals for those symbols with skip reason `symbol_denied`. Matching is venue-safe: `BTC/USDT`, `btcusdt`, and `BTC/USDT:USDT` are the same symbol.

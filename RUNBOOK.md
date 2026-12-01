@@ -33,20 +33,26 @@ systemctl restart signalpilot-telegram.service   # getUpdates owner (when enable
 `install_server.sh` already performs this chown/chmod after its rsync. Default
 mode stays paper; do not start live from a deploy.
 
+Re-running `install_server.sh` is an update, not a stop of trading: it
+installs the unit files, then runs `systemctl disable signalpilot-trader.service`
+**without** `--now`. If the trader is already active, the script prints a
+warning and leaves it running. It never runs `systemctl stop` or `restart` on
+`signalpilot-trader.service`.
+
 ### Systemd units (server)
 
 | Unit | Role | Boot default |
 |------|------|----------------|
 | `signalpilot.service` | GUI dashboard (`127.0.0.1:8765`); sets `SIGNALPILOT_TRADER_UNIT` and `SIGNALPILOT_TELEGRAM_POLL_OWNER=worker` | enabled |
 | `signalpilot-telegram.service` | Sole Telegram `getUpdates` + digest (`signalpilot telegram-worker`) | enabled by install script |
-| `signalpilot-trader.service` | Trading worker (`signalpilot trader-service`); **not** enabled on boot | installed, **disabled/stopped** |
+| `signalpilot-trader.service` | Trading worker (`signalpilot trader-service`); **not** enabled on boot | installed, **disabled on boot** (re-running the installer does not stop a running trader) |
 
 The GUI does **not** poll Telegram when `SIGNALPILOT_TELEGRAM_POLL_OWNER=worker`. Saving Telegram
 settings in the dashboard sends `SIGHUP` to the telegram worker (pid file under `data/`).
 
 Starting LIVE trading from the dashboard arms `data/live_start_armed` (gitignored tree) for
 `trader-service` only. A raw `systemctl start signalpilot-trader` without that arm file refuses
-live mode (same CLI gate). Use `signalpilot-trader-ctl` via sudoers for start/stop from the GUI user or the telegram worker. The GUI and telegram units must not set `NoNewPrivileges=true`; that flag blocks `sudo -n`. Both units set `SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service`. Status uses unprivileged `systemctl is-active`, so a running trader is still visible if sudo fails. After changing the telegram unit, restart only `signalpilot-telegram.service`. The trader unit keeps `NoNewPrivileges=true`.
+live mode (same CLI gate). Ordinary Stop (dashboard, Telegram, or `signalpilot-trader-ctl stop`) must not delete `data/live_start_armed`, so an already-armed unit can be started again. First-time LIVE still requires the dashboard or CLI arm if that file is absent. Use `signalpilot-trader-ctl` via sudoers for start/stop from the GUI user or the telegram worker. The GUI and telegram units must not set `NoNewPrivileges=true`; that flag blocks `sudo -n`. Both units set `SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service`. Status uses unprivileged `systemctl is-active`, so a running trader is still visible if sudo fails. After changing the telegram unit, restart only `signalpilot-telegram.service`. The trader unit keeps `NoNewPrivileges=true`.
 
 **Warning:** `configs/local.yaml` on a server may already be `mode: live`. Never
 `systemctl enable signalpilot-trader` on deploy.
