@@ -103,6 +103,20 @@ def test_logout_clears_session(gui_root: Path) -> None:
         assert "/login" in denied.headers["location"]
 
 
+def test_logout_control_lives_in_header_not_sidebar(gui_root: Path) -> None:
+    app = create_app(host="127.0.0.1", root=gui_root, data_dir=gui_root / "data")
+    with TestClient(app) as client:
+        ensure_gui_password_and_login(client, gui_root / "data")
+        for path in ("/", "/view/simple", "/view/pro"):
+            page = client.get(path, follow_redirects=True)
+            assert page.status_code == 200
+            html = page.text
+            assert 'class="sp-header-logout"' in html
+            assert 'action="/logout"' in html
+            assert "side-logout" not in html
+            assert "side-footer" not in html
+
+
 def test_analytics_and_view_require_login(fresh_client: TestClient, gui_root: Path) -> None:
     set_password(gui_root / "data", "correct-horse")
     r1 = fresh_client.get("/view/pro", follow_redirects=False)

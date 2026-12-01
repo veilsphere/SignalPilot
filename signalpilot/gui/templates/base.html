@@ -135,14 +135,6 @@
         </div>
         {% endif %}
       </nav>
-      {% if authenticated %}
-      <div class="side-footer sp-side-footer">
-        <form method="post" action="/logout" class="inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-          <button type="submit" class="btn side-logout">{{ t("nav_logout") }}</button>
-        </form>
-      </div>
-      {% endif %}
     </aside>
     <div class="workspace">
       <div class="sp-chrome{% if ui_view == 'simple' %} sp-chrome-simple{% endif %}">
@@ -183,6 +175,15 @@
                 {% endfor %}
               </select>
             </label>
+            {% if authenticated %}
+            <form method="post" action="/logout" class="sp-header-logout">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+              <button type="submit" class="sp-header-logout-btn" title="{{ t('nav_logout') }}">
+                {{ nav_ico('logout') }}
+                <span>{{ t("nav_logout") }}</span>
+              </button>
+            </form>
+            {% endif %}
           </div>
         </header>
         {% include "partials/operator_bar.html" %}
