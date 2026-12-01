@@ -2155,3 +2155,24 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
   .perf-hero-value { font-size: 1.7rem; }
   .perf-chart-wrap { height: 200px; }
 }
+
+/* telegram operator page */
+.telegram-page .telegram-layout {
+  align-items: start;
+}
+.telegram-page .pro-form-panel h2 {
+  margin-bottom: 0.85rem;
+}
+.telegram-page .telegram-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.9rem;
+}
+.telegram-page .telegram-test-form {
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+.telegram-page .masked {
+  margin-bottom: 0.25rem;
+}

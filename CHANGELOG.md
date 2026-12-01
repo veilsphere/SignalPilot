@@ -7,6 +7,7 @@
 - `/system/telegram` dashboard: masked token, admin chat id, digest settings, getMe probe; GUI-owned single `getUpdates` poller and daily digest.
 - Strict allowlist (empty list denies all); confirmed pause/resume/start/stop/emergency; `/report` `/digest` from sqlite; callback keyboards; 12-locale bot strings.
 - `tests/test_telegram_operator.py`, `tests/test_gui_telegram.py`.
+- Follow-up: CSRF field on the Telegram forms uses the session token; save/test flash and error messages are wired; reports/digests use the operator language (Persian included); probe errors never include the bot token.
 
 ### Performance page UX (2026-12-01)
 

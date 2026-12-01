@@ -180,3 +180,55 @@ def test_live_start_refused() -> None:
     tok = bot._pending_confirm[1]["token"]
     out = bot.handle_command(f"/confirm {tok}", chat_id=1)
     assert t("telegram_live_start_refused", "en") in out.text
+
+def test_digest_language_and_empty_day(tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    conn = storage.connect(tmp_path / "lang.db")
+    storage.init_schema(conn)
+    now = datetime.now(UTC).isoformat()
+    conn.execute(
+        """
+        INSERT INTO processed_signals
+        (id, first_seen_at, last_seen_at, last_status, raw_hash, skip_reason, symbol, side)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        ("s1", now, now, "open", "h1", None, "BTCUSDT", "long"),
+    )
+    conn.commit()
+    fa = build_report_bundle(
+        conn,
+        mode="paper",
+        bot_running=False,
+        process_state="stopped",
+        for_digest=True,
+        lang="fa",
+    )
+    assert "گزارش روزانه" in fa.digest_text
+    assert "Daily digest" not in fa.digest_text
+    assert "واردشده" in fa.full_report_text
+    empty = build_report_bundle(
+        conn,
+        mode="paper",
+        bot_running=False,
+        process_state="stopped",
+        for_digest=True,
+        day=datetime.now(UTC) - timedelta(days=3),
+        lang="fa",
+    )
+    assert "هیچ فعالیت سیگنالی" in empty.digest_text
+    conn.close()
+
+
+def test_probe_error_does_not_leak_token() -> None:
+    from signalpilot.notify.telegram_probe import probe_bot_token
+
+    token = "123456789:ABCDEFghijklmnopqrstuvwxyz-leak"
+
+    def _boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"failed {request.url}", request=request)
+
+    result = probe_bot_token(token, transport=httpx.MockTransport(_boom))
+    assert result.ok is False
+    assert token not in (result.error or "")
+    assert "ABCDEFghijklmnopqrstuvwxyz" not in (result.error or "")

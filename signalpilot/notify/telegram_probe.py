@@ -22,10 +22,10 @@ def probe_bot_token(token: str, *, transport: httpx.BaseTransport | None = None)
         return TelegramProbeResult(ok=False, error="invalid_format")
     url = f"{_TELEGRAM_API}/bot{token}/getMe"
     try:
-        with httpx.Client(transport=transport, timeout=12.0) as client:
+        with httpx.Client(transport=transport, timeout=8.0) as client:
             resp = client.get(url)
-    except httpx.HTTPError as exc:
-        return TelegramProbeResult(ok=False, error=str(exc))
+    except httpx.HTTPError:
+        return TelegramProbeResult(ok=False, error="network")
     if resp.status_code >= 300:
         return TelegramProbeResult(ok=False, error=f"http_{resp.status_code}")
     try:

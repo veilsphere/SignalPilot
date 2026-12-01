@@ -132,6 +132,9 @@ _ERROR_KEYS = {
     "keys_live": "error_keys_live",
     "updates_confirm": "updates_error_confirm",
     "config_write": "error_config_write",
+    "telegram_token": "telegram_error_token",
+    "telegram_chat": "telegram_error_chat_id",
+    "telegram_test": "telegram_error_test",
 }
 
 _FLASH_KEYS = {
@@ -140,6 +143,8 @@ _FLASH_KEYS = {
     "started_keys_warn": "flash_started_keys_warn",
     "stopped": "stopped",
     "killed": "killed",
+    "telegram_saved": "telegram_flash_saved",
+    "telegram_test": "telegram_flash_test_sent",
 }
 
 logger = logging.getLogger(__name__)

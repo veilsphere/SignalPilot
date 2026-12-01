@@ -109,7 +109,7 @@ class TelegramOperatorService:
             finally:
                 conn.close()
 
-        def _report_provider() -> str:
+        def _report_provider(lang: str) -> str:
             conn = storage.connect(cfg.db_path)
             try:
                 bundle = build_report_bundle(
@@ -118,12 +118,13 @@ class TelegramOperatorService:
                     bot_running=gui_ctl.bot_running(),
                     process_state="running" if gui_ctl.bot_running() else "stopped",
                     for_digest=False,
+                    lang=lang,
                 )
                 return bundle.full_report_text
             finally:
                 conn.close()
 
-        def _digest_provider() -> str:
+        def _digest_provider(lang: str) -> str:
             conn = storage.connect(cfg.db_path)
             try:
                 bundle = build_report_bundle(
@@ -132,6 +133,7 @@ class TelegramOperatorService:
                     bot_running=gui_ctl.bot_running(),
                     process_state="running" if gui_ctl.bot_running() else "stopped",
                     for_digest=True,
+                    lang=lang,
                 )
                 return bundle.digest_text
             finally:

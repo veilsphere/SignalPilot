@@ -61,7 +61,7 @@ def format_last_report(iso: str | None) -> str | None:
     except ValueError:
         return iso
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=_BERLIN)
+        dt = dt.replace(tzinfo=ZoneInfo("UTC"))
     return dt.astimezone(_BERLIN).strftime("%Y-%m-%d %H:%M %Z")
 
 

@@ -62,8 +62,8 @@ class TelegramNotifier:
         execution_control: Any | None = None,
         chat_languages: dict[int, str] | None = None,
         lang_persist: Callable[[int, str], None] | None = None,
-        report_provider: Callable[[], str] | None = None,
-        digest_provider: Callable[[], str] | None = None,
+        report_provider: Callable[[str], str] | None = None,
+        digest_provider: Callable[[str], str] | None = None,
         status_extra: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.token = token
@@ -185,14 +185,14 @@ class TelegramNotifier:
 
     def build_report_text(self, chat_id: int) -> str:
         if self._report_provider:
-            text = self._report_provider().strip()
+            text = self._report_provider(self._lang(chat_id)).strip()
             if text:
                 return text
         return self._tr(chat_id, "telegram_report_empty")
 
     def build_digest_text(self, chat_id: int) -> str:
         if self._digest_provider:
-            text = self._digest_provider().strip()
+            text = self._digest_provider(self._lang(chat_id)).strip()
             if text:
                 return text
         return self._tr(chat_id, "telegram_report_empty")

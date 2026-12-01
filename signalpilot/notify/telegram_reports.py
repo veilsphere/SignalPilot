@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from signalpilot.gui.i18n import t
 from signalpilot.storage import db as storage
 
 _BERLIN = ZoneInfo("Europe/Berlin")
@@ -65,6 +66,7 @@ def build_report_bundle(
     process_state: str,
     for_digest: bool = False,
     day: datetime | None = None,
+    lang: str = "en",
 ) -> ReportBundle:
     storage.init_schema(conn)
     risk = storage.load_risk_state(conn)
@@ -115,15 +117,14 @@ def build_report_bundle(
         detail = (tr.get("detail") or "").strip()
         eid = str(tr.get("entity_id") or "")
         if et == "position" and to_s == "PARTIALLY_CLOSED":
-            if detail:
-                targets.append(f"• {eid}: {detail}")
-            else:
-                targets.append(f"• {eid}: partial close")
+            targets.append(
+                f"• {eid}: {detail or t('telegram_report_partial_close', lang)}"
+            )
         if et == "position" and to_s == "CLOSED":
-            if detail and ("stop" in detail.lower() or "sl" in detail.lower()):
+            if detail:
                 stops.append(f"• {eid}: {detail}")
-            elif detail:
-                stops.append(f"• {eid}: {detail}")
+            else:
+                stops.append(f"• {eid}")
         if et == "regime":
             regime_lines.append(f"• {to_s}" + (f" ({detail})" if detail else ""))
         if et == "emergency":
@@ -138,49 +139,55 @@ def build_report_bundle(
         )
 
     local_date = (day or datetime.now(_BERLIN)).astimezone(_BERLIN).strftime("%Y-%m-%d")
+    worker = t(
+        "telegram_report_worker_running" if bot_running else "telegram_report_worker_stopped",
+        lang,
+    )
+    none = t("telegram_report_none", lang)
     status_lines = [
-        f"mode: {mode}",
-        f"worker: {'running' if bot_running else 'stopped'} ({process_state})",
-        f"emergency: L{int(emerg.level)}",
-        f"regime: {regime.state}",
-        f"open positions: {len(positions)}",
-        f"open orders: {len(orders)}",
-        f"killed: {risk.killed}",
+        t("telegram_report_mode", lang).format(mode=mode),
+        t("telegram_report_worker", lang).format(worker=worker, state=process_state),
+        t("telegram_report_emergency", lang).format(level=int(emerg.level)),
+        t("telegram_report_regime", lang).format(regime=regime.state),
+        t("telegram_report_open_positions", lang).format(n=len(positions)),
+        t("telegram_report_open_orders", lang).format(n=len(orders)),
+        t("telegram_report_killed", lang).format(killed=risk.killed),
     ]
     if last_signal:
-        status_lines.append(f"last signal: {last_signal}")
+        status_lines.append(t("telegram_report_last_signal", lang).format(signal=last_signal))
 
     report_sections = [
-        "— Status —",
+        t("telegram_report_heading_status", lang),
         *status_lines,
         "",
-        f"— Activity ({local_date}) —",
-        f"entered ({len(entered)}):",
-        *(entered or ["(none)"]),
+        t("telegram_report_heading_activity", lang).format(date=local_date),
+        t("telegram_report_entered", lang).format(n=len(entered)),
+        *(entered or [none]),
         "",
-        f"skipped ({len(skipped)}):",
-        *(skipped or ["(none)"]),
+        t("telegram_report_skipped", lang).format(n=len(skipped)),
+        *(skipped or [none]),
         "",
-        f"targets / partial ({len(targets)}):",
-        *(targets or ["(none)"]),
+        t("telegram_report_targets", lang).format(n=len(targets)),
+        *(targets or [none]),
         "",
-        f"stops / closes ({len(stops)}):",
-        *(stops or ["(none)"]),
+        t("telegram_report_stops", lang).format(n=len(stops)),
+        *(stops or [none]),
     ]
     if regime_lines:
-        report_sections.extend(["", "— Regime —", *regime_lines])
+        report_sections.extend(["", t("telegram_report_heading_regime", lang), *regime_lines])
     if emerg_lines:
-        report_sections.extend(["", "— Emergency —", *emerg_lines])
+        report_sections.extend(["", t("telegram_report_heading_emergency", lang), *emerg_lines])
 
+    worker_short = t("telegram_digest_worker_on" if bot_running else "telegram_digest_worker_off", lang)
     digest_lines = [
-        f"Daily digest ({local_date})",
-        f"mode {mode} · worker {'on' if bot_running else 'off'}",
-        f"entered: {len(entered)} · skipped: {len(skipped)}",
-        f"open positions: {len(positions)}",
-        f"targets/partials: {len(targets)} · stops/closes: {len(stops)}",
+        t("telegram_digest_title", lang).format(date=local_date),
+        t("telegram_digest_mode_worker", lang).format(mode=mode, worker=worker_short),
+        t("telegram_digest_counts", lang).format(entered=len(entered), skipped=len(skipped)),
+        t("telegram_digest_open", lang).format(n=len(positions)),
+        t("telegram_digest_exits", lang).format(targets=len(targets), stops=len(stops)),
     ]
     if not entered and not skipped and not targets and not stops:
-        digest_lines.append("No signal activity recorded for this day.")
+        digest_lines.append(t("telegram_digest_empty_day", lang))
 
     return ReportBundle(
         status_text="\n".join(status_lines),
