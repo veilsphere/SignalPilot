@@ -1,0 +1,36 @@
+<section class="card stack pro-form-panel sp-symbol-deny" id="symbol-deny">
+  <style>
+    .sp-symbol-deny-chip { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+    .sp-symbol-deny-chip button { border: 0; background: transparent; cursor: pointer; padding: 0 2px; font: inherit; color: inherit; }
+    .sp-symbol-deny-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+    .sp-symbol-deny-add label { flex: 1 1 16rem; margin: 0; }
+    .sp-symbol-deny-list { margin: 0 0 12px; }
+  </style>
+  <h2>{{ t("filters_symbol_deny_title") }}</h2>
+  <p class="muted small">{{ t("filters_symbol_deny_help") }}</p>
+  {% set deny_list = cfg.signals.symbol_deny if cfg and cfg.signals else [] %}
+  {% set deny_next = deny_next|default("/filters") %}
+  {% if deny_list %}
+  <div class="sp-chips sp-symbol-deny-list" role="list">
+    {% for sym in deny_list %}
+    <form class="sp-chip sp-symbol-deny-chip" method="post" action="/filters/symbol-deny/remove" role="listitem">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <input type="hidden" name="symbol" value="{{ sym }}" />
+      <input type="hidden" name="next" value="{{ deny_next }}" />
+      <span>{{ sym }}</span>
+      <button type="submit" aria-label="{{ t('filters_symbol_deny_remove') }}: {{ sym }}">{{ t("filters_symbol_deny_remove") }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted small">{{ t("filters_symbol_deny_empty") }}</p>
+  {% endif %}
+  <form class="sp-symbol-deny-add" method="post" action="/filters/symbol-deny/add">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <input type="hidden" name="next" value="{{ deny_next }}" />
+    <label>{{ t("filters_symbol_deny_add") }}
+      <input type="text" name="symbols" value="" placeholder="{{ t('filters_symbol_deny_placeholder') }}" autocomplete="off" />
+    </label>
+    <button class="btn primary" type="submit">{{ t("filters_symbol_deny_add") }}</button>
+  </form>
+</section>

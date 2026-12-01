@@ -7,17 +7,18 @@
   {% set pro_help_key = "pro_help_filters" %}
   {% include "partials/pro_page_header.html" %}
 
+  {% set deny_next = "/filters" %}
+  {% include "partials/symbol_deny.html" %}
+
   <form class="stack card pro-form-panel" method="post" action="/filters">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    <input type="hidden" name="symbol_deny" value="{{ symbol_deny }}" />
     <h2>{{ t("pro_filters_rules_title") }}</h2>
     <label>{{ t("filters_strategy_ids") }}
       <input type="text" name="strategy_ids" value="{{ strategy_ids }}" />
     </label>
     <label>{{ t("filters_symbol_allow") }}
       <input type="text" name="symbol_allow" value="{{ symbol_allow }}" />
-    </label>
-    <label>{{ t("filters_symbol_deny") }}
-      <input type="text" name="symbol_deny" value="{{ symbol_deny }}" />
     </label>
     <fieldset>
       <legend>{{ t("filters_sides") }}</legend>
@@ -30,6 +31,13 @@
         </label>
       </div>
     </fieldset>
+    {% if cfg and cfg.signals and "follow_api" in cfg.signals.__class__.model_fields %}
+    <label class="check">
+      <input type="checkbox" name="follow_api" value="1" {% if cfg.signals.follow_api %}checked{% endif %} />
+      <span>{{ t("filters_follow_api") }}</span>
+    </label>
+    <p class="muted small">{{ t("filters_follow_api_hint") }}</p>
+    {% endif %}
     <button class="btn primary" type="submit">{{ t("btn_save") }}</button>
   </form>
 </section>

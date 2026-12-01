@@ -11,8 +11,9 @@ from datetime import UTC, datetime
 from signalpilot.config import AppConfig, SignalsFilterConfig
 from signalpilot.signals.client import MtbClient, MtbRateLimitError
 from signalpilot.signals.events import SignalEvent, SignalEventHandler, SignalEventKind
-from signalpilot.signals.filters import apply_filters
+from signalpilot.signals.filters import FilterResult, apply_filters
 from signalpilot.signals.models import NormalizedSignal, SignalListPage
+from signalpilot.signals.symbol_denylist import denied_symbol_reason
 from signalpilot.signals import gateway as signal_gateway
 from signalpilot.storage import db as storage
 
@@ -124,6 +125,11 @@ class SignalPoller:
 
         op_mode = self.app_config.mode if self.app_config is not None else None
         result = apply_filters(signal, self.filters, now=now, operator_mode=op_mode)
+        # Operator denylist still applies if other filters were bypassed (follow-API).
+        if result.accepted:
+            deny_reason = denied_symbol_reason(signal.symbol, self.filters.symbol_deny)
+            if deny_reason:
+                result = FilterResult(False, deny_reason)
         if not result.accepted:
             is_new, changed = storage.upsert_processed(
                 self.conn,

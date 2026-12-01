@@ -8,6 +8,7 @@ from typing import Any
 
 from signalpilot.config import Mode, SignalsFilterConfig
 from signalpilot.signals.models import NormalizedSignal
+from signalpilot.signals.symbol_denylist import denied_symbol_reason
 
 # Operator modes that accept MyTraderBot paper-channel signals when drop flag is on.
 _ACCEPTS_SITE_PAPER_CHANNELS = frozenset({Mode.paper, Mode.backtest, Mode.shadow})
@@ -86,6 +87,11 @@ def _is_inactive(signal: NormalizedSignal) -> bool:
     return False
 
 
+def _follow_api_enabled(config: Any) -> bool:
+    """True when T-38 follow-API mode (or an equivalent flag) is on."""
+    return bool(getattr(config, "follow_api", False) or getattr(config, "follow_api_mode", False))
+
+
 def apply_filters(
     signal: NormalizedSignal,
     config: SignalsFilterConfig,
@@ -97,14 +103,25 @@ def apply_filters(
 
     Score / site-stat gates apply only when the field is present on the signal.
     Missing ``created_at`` skips the age filter (first-seen handling is elsewhere).
+
+    The operator symbol denylist is a targeted block and always runs first,
+    including when follow-API mode skips the other local filters.
     """
     mode = Mode(operator_mode) if isinstance(operator_mode, str) else (operator_mode or Mode.live)
-    if config.drop_paper_or_inactive:
+    blocked = denied_symbol_reason(signal.symbol, config.symbol_deny)
+    if blocked:
+        return FilterResult(False, blocked)
+    # Follow-the-API still obeys paper/inactive labels (API obedience, not a local extra gate).
+    if config.drop_paper_or_inactive or _follow_api_enabled(config):
         if _is_inactive(signal):
             # Distinct from paper-channel so the dashboard does not look "disabled".
             return FilterResult(False, "signal_inactive")
         if mode not in _ACCEPTS_SITE_PAPER_CHANNELS and _is_site_paper(signal):
             return FilterResult(False, "site_paper")
+    if _follow_api_enabled(config):
+        # Bypass local metadata filters (allow/deny lists, score, age, require SL/TP).
+        # The operator symbol denylist above still applies.
+        return FilterResult(accepted=True)
 
     if config.require_known_side and signal.side is None:
         return FilterResult(False, "side_unknown")
@@ -122,8 +139,6 @@ def apply_filters(
 
     if config.symbol_allow and signal.symbol not in config.symbol_allow:
         return FilterResult(False, "symbol_not_allowed")
-    if config.symbol_deny and signal.symbol in config.symbol_deny:
-        return FilterResult(False, "symbol_denied")
 
     if signal.side is not None and signal.side not in config.side_allow:
         return FilterResult(False, "side_not_allowed")

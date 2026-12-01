@@ -8,6 +8,7 @@ import yaml
 
 from signalpilot.config import AppConfig, load_config
 from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
+from signalpilot.signals.symbol_denylist import parse_symbol_list
 
 ENV_TELEGRAM_BOT_TOKEN = "SIGNALPILOT_TELEGRAM_BOT_TOKEN"
 
@@ -211,14 +212,28 @@ def apply_filters_form(
     symbol_allow: list[str],
     symbol_deny: list[str],
     side_allow: list[str],
+    follow_api: bool | None = None,
 ) -> AppConfig:
     sides = [s for s in side_allow if s in ("long", "short")]
     data = cfg.model_dump(mode="json")
-    data["signals"] = {
+    signals = {
         **data.get("signals", {}),
         "strategy_ids": strategy_ids,
         "symbol_allow": symbol_allow,
-        "symbol_deny": symbol_deny,
+        "symbol_deny": parse_symbol_list(symbol_deny),
         "side_allow": sides or ["long", "short"],
+    }
+    if follow_api is not None:
+        signals["follow_api"] = bool(follow_api)
+    data["signals"] = signals
+    return AppConfig.model_validate(data)
+
+
+def apply_symbol_deny_list(cfg: AppConfig, symbol_deny: list[str]) -> AppConfig:
+    """Replace the operator symbol denylist only; leave other filters untouched."""
+    data = cfg.model_dump(mode="json")
+    data["signals"] = {
+        **data.get("signals", {}),
+        "symbol_deny": parse_symbol_list(symbol_deny),
     }
     return AppConfig.model_validate(data)
