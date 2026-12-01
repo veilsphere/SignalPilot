@@ -184,23 +184,68 @@ def merge_mode_into_config(
     return AppConfig.model_validate(data)
 
 
+def risk_settings_are_risky(
+    current: AppConfig,
+    *,
+    leverage: int,
+    margin_mode: str,
+    risk_pct: float,
+    max_portfolio_risk_pct: float,
+    daily_loss_limit_pct: float,
+    weekly_loss_limit_pct: float,
+    max_drawdown_pct: float,
+) -> bool:
+    """True when the operator should confirm they understand higher liquidation / loss caps."""
+    if leverage > current.leverage or leverage >= 5:
+        return True
+    if margin_mode == "cross" and current.margin_mode == "isolated":
+        return True
+    if risk_pct > 1.0 or risk_pct > current.sizing.risk_pct:
+        return True
+    if max_portfolio_risk_pct > current.risk.max_portfolio_risk_pct:
+        return True
+    if daily_loss_limit_pct > current.risk.daily_loss_limit_pct:
+        return True
+    if weekly_loss_limit_pct > current.risk.weekly_loss_limit_pct:
+        return True
+    if max_drawdown_pct > current.risk.max_drawdown_pct:
+        return True
+    return False
+
+
 def apply_risk_form(
     cfg: AppConfig,
     *,
-    max_concurrent_positions: int,
-    daily_loss_limit_pct: float,
-    max_drawdown_pct: float,
     leverage: int,
+    margin_mode: str,
+    risk_pct: float,
+    max_concurrent_positions: int,
+    max_positions_per_symbol: int,
+    max_portfolio_risk_pct: float,
+    daily_loss_limit_pct: float,
+    weekly_loss_limit_pct: float,
+    max_drawdown_pct: float,
     flatten_on_kill: bool,
+    on_daily_limit: str,
 ) -> AppConfig:
     data = cfg.model_dump(mode="json")
     data["leverage"] = leverage
+    data["margin_mode"] = margin_mode
+    data["sizing"] = {
+        **data.get("sizing", {}),
+        "mode": "risk_pct",
+        "risk_pct": risk_pct,
+    }
     data["risk"] = {
         **data.get("risk", {}),
         "max_concurrent_positions": max_concurrent_positions,
+        "max_positions_per_symbol": max_positions_per_symbol,
+        "max_portfolio_risk_pct": max_portfolio_risk_pct,
         "daily_loss_limit_pct": daily_loss_limit_pct,
+        "weekly_loss_limit_pct": weekly_loss_limit_pct,
         "max_drawdown_pct": max_drawdown_pct,
         "flatten_on_kill": flatten_on_kill,
+        "on_daily_limit": on_daily_limit,
     }
     return AppConfig.model_validate(data)
 

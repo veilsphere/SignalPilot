@@ -10,6 +10,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from signalpilot.config import Mode
 from signalpilot.gui.live_arm import arm_live_start, disarm_live_start
@@ -32,6 +33,9 @@ class BotStatus:
     running: bool
     pid: int | None = None
     log_path: Path | None = None
+
+
+ReloadResult = Literal["idle", "reloaded", "reload_failed"]
 
 
 class BotController:
@@ -148,6 +152,24 @@ class BotController:
         self._clear_pid()
         logger.info("gui stopped bot pid=%s", pid)
         return self.status()
+
+    def reload_running_trader(
+        self,
+        config_path: Path,
+        *,
+        mode: Mode,
+        cwd: Path | None = None,
+    ) -> ReloadResult:
+        """Stop then start when a worker is already running so YAML changes load."""
+        if not self.status().running:
+            return "idle"
+        self.stop()
+        if self.status().running:
+            return "reload_failed"
+        started = self.start(config_path, mode=mode, cwd=cwd)
+        if started.running:
+            return "reloaded"
+        return "reload_failed"
 
     def read_log_tail(self, *, max_lines: int = 200) -> str:
         if self._unit:

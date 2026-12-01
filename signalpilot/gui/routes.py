@@ -49,6 +49,7 @@ from signalpilot.gui.regime_view import build_regime_view
 from signalpilot.gui.configio import (
     apply_filters_form,
     apply_risk_form,
+    risk_settings_are_risky,
     is_simple_setup_complete,
     list_to_csv,
     load_app_config,
@@ -158,6 +159,8 @@ _ERROR_KEYS = {
     "close_no_signal": "error_close_no_signal",
     "unknown_missing": "error_unknown_missing",
     "unknown_review_failed": "error_unknown_review_failed",
+    "risk_confirm": "error_risk_confirm",
+    "risk_invalid": "error_risk_invalid",
 }
 
 _FLASH_KEYS = {
@@ -171,6 +174,9 @@ _FLASH_KEYS = {
     "closed": "flash_position_closed",
     "unknown_reviewed": "flash_unknown_reviewed",
     "unknown_not_on_exchange": "flash_unknown_not_on_exchange",
+    "risk_saved_reloaded": "flash_risk_saved_reloaded",
+    "risk_saved_reload_failed": "flash_risk_saved_reload_failed",
+    "risk_saved_worker_stopped": "flash_risk_saved_worker_stopped",
 }
 
 logger = logging.getLogger(__name__)
@@ -888,11 +894,18 @@ def risk_page(request: Request) -> Any:
 def risk_save(
     request: Request,
     csrf_token: str = Form(...),
-    max_concurrent_positions: int = Form(...),
-    daily_loss_limit_pct: float = Form(...),
-    max_drawdown_pct: float = Form(...),
+    risk_pct: float = Form(...),
     leverage: int = Form(...),
+    margin_mode: str = Form(...),
+    max_concurrent_positions: int = Form(...),
+    max_positions_per_symbol: int = Form(...),
+    max_portfolio_risk_pct: float = Form(...),
+    daily_loss_limit_pct: float = Form(...),
+    weekly_loss_limit_pct: float = Form(...),
+    max_drawdown_pct: float = Form(...),
+    on_daily_limit: str = Form(...),
     flatten_on_kill: str | None = Form(None),
+    confirm_risky: str | None = Form(None),
 ) -> RedirectResponse:
     denied = _need_auth(request)
     if denied:
@@ -900,21 +913,80 @@ def risk_save(
     bad = _check_csrf(request, csrf_token)
     if bad:
         return bad
-    _, config_path, _ = _paths(request)
+    root, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    cfg = apply_risk_form(
+
+    if leverage < 1 or leverage > 20:
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    if risk_pct <= 0.0 or risk_pct > 5.0:
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    if margin_mode not in ("isolated", "cross"):
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    if on_daily_limit not in ("stop_new", "flatten"):
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    if max_concurrent_positions < 1 or max_positions_per_symbol < 1:
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    for cap in (
+        max_portfolio_risk_pct,
+        daily_loss_limit_pct,
+        weekly_loss_limit_pct,
+        max_drawdown_pct,
+    ):
+        if cap < 0.0 or cap > 100.0:
+            return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+
+    risky = risk_settings_are_risky(
         cfg,
-        max_concurrent_positions=max(1, max_concurrent_positions),
-        daily_loss_limit_pct=max(0.0, daily_loss_limit_pct),
-        max_drawdown_pct=max(0.0, max_drawdown_pct),
-        leverage=max(1, leverage),
-        flatten_on_kill=bool(flatten_on_kill),
+        leverage=leverage,
+        margin_mode=margin_mode,
+        risk_pct=risk_pct,
+        max_portfolio_risk_pct=max_portfolio_risk_pct,
+        daily_loss_limit_pct=daily_loss_limit_pct,
+        weekly_loss_limit_pct=weekly_loss_limit_pct,
+        max_drawdown_pct=max_drawdown_pct,
     )
-    failed = _save_config_or_redirect(cfg, config_path, error_target="/risk")
+    if risky and not confirm_risky:
+        return RedirectResponse("/risk?error=risk_confirm", status_code=303)
+
+    try:
+        new_cfg = apply_risk_form(
+            cfg,
+            leverage=leverage,
+            margin_mode=margin_mode,
+            risk_pct=risk_pct,
+            max_concurrent_positions=max_concurrent_positions,
+            max_positions_per_symbol=max_positions_per_symbol,
+            max_portfolio_risk_pct=max_portfolio_risk_pct,
+            daily_loss_limit_pct=daily_loss_limit_pct,
+            weekly_loss_limit_pct=weekly_loss_limit_pct,
+            max_drawdown_pct=max_drawdown_pct,
+            flatten_on_kill=bool(flatten_on_kill),
+            on_daily_limit=on_daily_limit,
+        )
+    except Exception:
+        logger.exception("invalid risk form payload")
+        return RedirectResponse("/risk?error=risk_invalid", status_code=303)
+    failed = _save_config_or_redirect(new_cfg, config_path, error_target="/risk")
     if failed:
         return failed
-    _audit_event(request, action="config_change", category="changes", detail="risk settings saved")
-    return RedirectResponse("/risk?flash=saved", status_code=303)
+
+    reload = BotController(data_dir).reload_running_trader(
+        config_path, mode=new_cfg.mode, cwd=root
+    )
+    detail = "risk settings saved"
+    flash = "saved"
+    if reload == "reloaded":
+        flash = "risk_saved_reloaded"
+        detail = "risk settings saved; worker reloaded"
+    elif reload == "reload_failed":
+        flash = "risk_saved_reload_failed"
+        detail = "risk settings saved; worker reload failed"
+    elif reload == "idle":
+        flash = "risk_saved_worker_stopped"
+        detail = "risk settings saved (worker stopped)"
+
+    _audit_event(request, action="config_change", category="changes", detail=detail)
+    return RedirectResponse(f"/risk?flash={flash}", status_code=303)
 
 
 @router.get("/filters", response_class=HTMLResponse, response_model=None)

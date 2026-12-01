@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Futures risk & capital settings panel (Pro `/risk`)
+
+- Expanded the existing Risk page into a mobile-friendly futures capital panel: per-trade risk %, leverage, margin mode, position caps, daily/weekly/drawdown limits, kill flatten, and daily-limit behavior.
+- Server-side “risky change” confirmation (higher leverage, cross margin, looser caps) with CSRF unchanged; invalid values redirect with friendly errors instead of HTTP 500.
+- Saving writes `configs/local.yaml`, preserves unrelated fields, and stop-then-starts a running local worker so YAML reloads without disarming live start.
+- Locales: new/edited copy in all 12 languages; approximate isolated liquidation hint in the UI (not a guarantee).
+- Tests: `tests/test_gui_risk.py`.
+
 ### Order audit logs + lighter KuCoin private API usage (2026-12-02)
 
 - New `exchange_order_events` table and `signalpilot/execution/order_audit.py`: durable

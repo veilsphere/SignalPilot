@@ -463,6 +463,151 @@
     });
   }
 
+  function approxIsolatedLiqPct(leverage) {
+    var L = Number(leverage);
+    if (!L || L < 1) return null;
+    var MMR = 0.005;
+    var raw = ((1 / L - MMR) / (1 - MMR)) * 100;
+    return raw > 0 ? raw : 0;
+  }
+
+  function parseNum(el) {
+    if (!el) return NaN;
+    var v = parseFloat(String(el.value).replace(",", "."));
+    return isNaN(v) ? NaN : v;
+  }
+
+  function initRiskForm(root) {
+    var form = qs("[data-risk-form]", root);
+    if (!form || form.dataset.bound === "1") return;
+    form.dataset.bound = "1";
+
+    var levInput = qs("[data-risk-leverage]", form);
+    var marginSel = qs("[data-risk-margin]", form);
+    var confirmWrap = qs("[data-risk-confirm-wrap]", form);
+    var confirmBox = qs("[data-risk-confirm]", form);
+    var liqEst = qs("[data-liq-estimate]", form);
+    var liqWarn = qs("[data-liq-warn]", form);
+
+    function initLev() {
+      return parseFloat(form.getAttribute("data-initial-leverage") || "1");
+    }
+    function initMargin() {
+      return form.getAttribute("data-initial-margin") || "isolated";
+    }
+    function initRiskPct() {
+      return parseFloat(form.getAttribute("data-initial-risk-pct") || "0.5");
+    }
+    function initPortfolio() {
+      return parseFloat(form.getAttribute("data-initial-portfolio") || "2");
+    }
+    function initDaily() {
+      return parseFloat(form.getAttribute("data-initial-daily") || "3");
+    }
+    function initWeekly() {
+      return parseFloat(form.getAttribute("data-initial-weekly") || "5");
+    }
+    function initDd() {
+      return parseFloat(form.getAttribute("data-initial-dd") || "8");
+    }
+
+    function updateLiq() {
+      if (!levInput || !liqEst) return;
+      var margin = marginSel ? marginSel.value : "isolated";
+      var lev = parseInt(levInput.value, 10);
+      if (margin !== "isolated" || !lev || lev < 1) {
+        liqEst.textContent = "";
+        if (liqWarn) {
+          liqWarn.hidden = true;
+          liqWarn.textContent = "";
+        }
+        return;
+      }
+      var pct = approxIsolatedLiqPct(lev);
+      var label = form.getAttribute("data-liq-label") || "Approx. liquidation move";
+      if (pct != null) {
+        liqEst.textContent = label.replace("{pct}", pct.toFixed(1));
+      }
+      if (liqWarn) {
+        var msg = "";
+        if (pct != null && pct < 12) {
+          msg = form.getAttribute("data-liq-warn-high") || "";
+        } else if (pct != null && pct < 20) {
+          msg = form.getAttribute("data-liq-warn-mid") || "";
+        }
+        liqWarn.textContent = msg;
+        liqWarn.hidden = !msg;
+      }
+    }
+
+    function changeIsRisky() {
+      var lev = parseInt(levInput && levInput.value, 10) || 1;
+      var margin = marginSel ? marginSel.value : "isolated";
+      var riskPct = parseNum(qs('[name="risk_pct"]', form));
+      var port = parseNum(qs('[name="max_portfolio_risk_pct"]', form));
+      var daily = parseNum(qs('[name="daily_loss_limit_pct"]', form));
+      var weekly = parseNum(qs('[name="weekly_loss_limit_pct"]', form));
+      var dd = parseNum(qs('[name="max_drawdown_pct"]', form));
+
+      if (lev > initLev() || lev >= 5) return true;
+      if (margin === "cross" && initMargin() === "isolated") return true;
+      if (riskPct > 1.0 || riskPct > initRiskPct()) return true;
+      if (port > initPortfolio()) return true;
+      if (daily > initDaily()) return true;
+      if (weekly > initWeekly()) return true;
+      if (dd > initDd()) return true;
+      return false;
+    }
+
+    function syncConfirmVisibility() {
+      if (!confirmWrap) return;
+      var risky = changeIsRisky();
+      confirmWrap.hidden = !risky;
+      if (!risky && confirmBox) confirmBox.checked = false;
+    }
+
+    function onFieldChange() {
+      updateLiq();
+      syncConfirmVisibility();
+    }
+
+    qsa("input, select", form).forEach(function (el) {
+      el.addEventListener("input", onFieldChange);
+      el.addEventListener("change", onFieldChange);
+    });
+    updateLiq();
+    syncConfirmVisibility();
+
+    var recBtn = qs("[data-risk-recommended]", form);
+    if (recBtn) {
+      recBtn.addEventListener("click", function () {
+        qsa("[data-rec]", form).forEach(function (el) {
+          var v = el.getAttribute("data-rec");
+          if (v == null) return;
+          if (el.tagName === "SELECT") {
+            qsa("option", el).forEach(function (opt) {
+              opt.selected = opt.value === v;
+            });
+          } else {
+            el.value = v;
+          }
+        });
+        onFieldChange();
+      });
+    }
+
+    form.addEventListener("submit", function (ev) {
+      if (changeIsRisky() && confirmBox && !confirmBox.checked) {
+        ev.preventDefault();
+        return;
+      }
+      var extra = form.getAttribute("data-confirm-msg");
+      if (changeIsRisky() && extra && !window.confirm(extra)) {
+        ev.preventDefault();
+      }
+    });
+  }
+
   function initNavGroups(root) {
     var nav = qs(".sp-nav-accordion", root);
     if (!nav) return;
@@ -520,6 +665,7 @@
     initChart(document.getElementById("status-root") || root);
     initNavGroups(root);
     initNavDrawer();
+    initRiskForm(root);
   }
 
   function bootPage() {
@@ -540,6 +686,7 @@
     initSortable(ev.target);
     initWizard(ev.target);
     initSimpleDashboard(ev.target);
+    initRiskForm(ev.target);
     if (ev.target && (ev.target.id === "status-root" || ev.target.id === "session-pnl-chart" || qs("#pnl-chart", ev.target) || qs("#session-pnl-chart", ev.target))) {
       initChart(ev.target);
     }

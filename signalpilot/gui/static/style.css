@@ -2463,3 +2463,55 @@ html[dir="rtl"] .sp-pager-controls {
   .sp-order-main { flex-direction: column; }
   .sp-order-flags { width: 100%; }
 }
+
+.risk-page .risk-fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 0 0 1rem;
+}
+.risk-page .form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  max-width: 100%;
+}
+.risk-page .form-field input,
+.risk-page .form-field select {
+  width: 100%;
+  max-width: 20rem;
+  box-sizing: border-box;
+}
+.risk-page .field-help { margin: 0; line-height: 1.4; }
+.risk-recommended-bar {
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.risk-recommended-blurb { flex: 1 1 12rem; margin: 0; }
+.risk-liq-warn {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.risk-confirm-risky {
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn, #d97706);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn, #d97706) 8%, transparent);
+}
+.risk-oneway-note,
+.risk-leverage-note {
+  margin: 6px 0 0;
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .risk-page .form-field input,
+  .risk-page .form-field select { max-width: none; }
+}
