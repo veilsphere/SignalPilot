@@ -135,7 +135,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
             revision INTEGER,
             confidence REAL,
             expires_at TEXT,
-            received_at TEXT NOT NULL
+            received_at TEXT NOT NULL,
+            label_v1 TEXT,
+            macro_state TEXT,
+            breadth_state TEXT,
+            highvol_dir TEXT,
+            candle_close_time TEXT,
+            as_of TEXT
         );
 
         CREATE TABLE IF NOT EXISTS emergency_state (
@@ -219,6 +225,18 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN symbol TEXT")
     if "side" not in pcols:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN side TEXT")
+    cur = conn.execute("PRAGMA table_info(market_regime)")
+    rcols = {row[1] for row in cur.fetchall()}
+    for col in (
+        "label_v1",
+        "macro_state",
+        "breadth_state",
+        "highvol_dir",
+        "candle_close_time",
+        "as_of",
+    ):
+        if col not in rcols:
+            conn.execute(f"ALTER TABLE market_regime ADD COLUMN {col} TEXT")
     conn.commit()
 
 
@@ -833,12 +851,19 @@ class PersistedRegime:
     confidence: float | None = None
     expires_at: str | None = None
     received_at: str = ""
+    label_v1: str | None = None
+    macro_state: str | None = None
+    breadth_state: str | None = None
+    highvol_dir: str | None = None
+    candle_close_time: str | None = None
+    as_of: str | None = None
 
 
 def load_market_regime(conn: sqlite3.Connection) -> PersistedRegime:
     init_schema(conn)
     cur = conn.execute(
-        "SELECT state, source, revision, confidence, expires_at, received_at "
+        "SELECT state, source, revision, confidence, expires_at, received_at, "
+        "label_v1, macro_state, breadth_state, highvol_dir, candle_close_time, as_of "
         "FROM market_regime WHERE id = 1"
     )
     row = cur.fetchone()
@@ -851,6 +876,12 @@ def load_market_regime(conn: sqlite3.Connection) -> PersistedRegime:
         confidence=row["confidence"],
         expires_at=row["expires_at"],
         received_at=str(row["received_at"]),
+        label_v1=row["label_v1"],
+        macro_state=row["macro_state"],
+        breadth_state=row["breadth_state"],
+        highvol_dir=row["highvol_dir"],
+        candle_close_time=row["candle_close_time"],
+        as_of=row["as_of"],
     )
 
 
@@ -859,7 +890,9 @@ def save_market_regime(conn: sqlite3.Connection, regime: PersistedRegime) -> Non
     conn.execute(
         """
         UPDATE market_regime
-        SET state = ?, source = ?, revision = ?, confidence = ?, expires_at = ?, received_at = ?
+        SET state = ?, source = ?, revision = ?, confidence = ?, expires_at = ?, received_at = ?,
+            label_v1 = ?, macro_state = ?, breadth_state = ?, highvol_dir = ?,
+            candle_close_time = ?, as_of = ?
         WHERE id = 1
         """,
         (
@@ -869,6 +902,12 @@ def save_market_regime(conn: sqlite3.Connection, regime: PersistedRegime) -> Non
             regime.confidence,
             regime.expires_at,
             regime.received_at or _utc_now_iso(),
+            regime.label_v1,
+            regime.macro_state,
+            regime.breadth_state,
+            regime.highvol_dir,
+            regime.candle_close_time,
+            regime.as_of,
         ),
     )
     conn.commit()

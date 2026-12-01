@@ -1,28 +1,106 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="stack-lg pro-surface">
+<section class="stack-lg pro-surface regime-page">
   {% set pro_kicker = t("pro_kicker_diagnostics") %}
   {% set pro_title = t("panel_heading_regime") %}
   {% set pro_intro = t("intro_regime") %}
   {% set pro_help_key = "pro_help_regime" %}
   {% include "partials/pro_page_header.html" %}
 
-  <div class="pro-mode-grid">
-    <div class="card pro-regime-card pro-panel">
-      <h2>{{ t("pro_regime_card_title") }}</h2>
-      <span class="metric-label">{{ t("regime_state") }}</span>
-      <strong class="tabular-nums">
-        {% if regime.state|upper == 'UNKNOWN' %}{{ t("regime_unknown_label") }}{% else %}{{ regime.state }}{% endif %}
-      </strong>
-      {% if regime.state|upper == 'UNKNOWN' %}
-      <p class="muted small">{{ t("regime_unknown_help") }}</p>
-      <span class="sp-status-chip sp-outcome-pending">{{ t("pro_regime_feed_missing") }}</span>
+  {% set view = regime_view %}
+  {% set slug = view.state_slug %}
+
+  <article class="card pro-panel regime-hero is-{{ slug }}" aria-labelledby="regime-current-title">
+    {% if view.expired %}
+    <div class="regime-banner is-expired" role="status">
+      <strong>{{ t("regime_expired_title") }}</strong>
+      <p>{{ t("regime_expired_help") }}</p>
+    </div>
+    {% endif %}
+
+    <p class="regime-hero-kicker">{{ t("regime_current_label") }}</p>
+    <div class="regime-hero-title-row">
+      <h2 id="regime-current-title" class="regime-hero-state">{{ t(view.title_key) }}</h2>
+      <span class="regime-token" dir="ltr">{{ view.effective_state }}</span>
+    </div>
+    <p class="regime-hero-meaning">{{ t(view.meaning_key) }}</p>
+    <p class="regime-hero-not">{{ t("regime_not_a_trade") }}</p>
+    {% if view.feed_missing %}
+    <p class="regime-hero-missing">{{ t("regime_feed_unavailable_body") }}</p>
+    {% endif %}
+
+    {% if view.expires_iso or view.received_iso or view.confidence_display %}
+    <ul class="regime-hero-chips">
+      {% if view.expires_iso %}
+      <li>
+        <span>{{ t("regime_expires") if view.expired else t("regime_valid_until") }}</span>
+        <strong class="tabular-nums" dir="ltr">
+          <time datetime="{{ view.expires_iso }}">{{ view.expires_iso | format_feed_timestamp }}</time>
+        </strong>
+      </li>
       {% endif %}
-    </div>
-    <div class="card metric pro-panel">
-      <span class="metric-label">{{ t("regime_expires") }}</span>
-      <strong class="tabular-nums">{{ regime.expires_at or t("state_unavailable") }}</strong>
-    </div>
-  </div>
+      {% if view.received_iso %}
+      <li>
+        <span>{{ t("regime_received") }}</span>
+        <strong class="tabular-nums" dir="ltr">
+          <time datetime="{{ view.received_iso }}">{{ view.received_iso | format_feed_timestamp }}</time>
+        </strong>
+      </li>
+      {% endif %}
+      {% if view.confidence_display %}
+      <li>
+        <span>{{ t("regime_confidence") }}</span>
+        <strong class="tabular-nums" dir="ltr">{{ view.confidence_display }}</strong>
+      </li>
+      {% endif %}
+    </ul>
+    {% endif %}
+  </article>
+
+  {% if view.metadata %}
+  <section class="card pro-panel regime-details" aria-labelledby="regime-details-title">
+    <h2 id="regime-details-title">{{ t("regime_details_title") }}</h2>
+    <dl class="regime-facts">
+      {% for row in view.metadata %}
+      <div>
+        <dt>{{ t(row.label_key) }}</dt>
+        {% if row.kind == "time" %}
+        <dd class="tabular-nums" dir="ltr"><time datetime="{{ row.value }}">{{ row.value | format_feed_timestamp }}</time></dd>
+        {% elif row.kind == "token" %}
+        <dd dir="ltr">{{ row.value }}</dd>
+        {% else %}
+        <dd{% if row.key in ["source", "revision", "confidence"] %} class="tabular-nums" dir="ltr"{% endif %}>{{ row.value }}</dd>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </dl>
+    <p class="muted small regime-tz-note">{{ t("regime_times_tz") }}</p>
+  </section>
+  {% endif %}
+
+  <section class="card pro-panel regime-legend" aria-labelledby="regime-legend-title">
+    <h2 id="regime-legend-title">{{ t("regime_legend_title") }}</h2>
+    <p class="muted regime-legend-intro">{{ t("regime_legend_intro") }}</p>
+    <ul class="regime-legend-grid">
+      {% for item_slug, token in [
+        ("normal", "NORMAL"),
+        ("caution", "CAUTION"),
+        ("high_risk", "HIGH_RISK"),
+        ("crisis", "CRISIS"),
+        ("unknown", "UNKNOWN")
+      ] %}
+      <li class="regime-legend-item is-{{ item_slug }}{% if item_slug == slug %} is-current{% endif %}">
+        {% if item_slug == slug %}
+        <p class="regime-legend-current">{{ t("regime_current_label") }}</p>
+        {% endif %}
+        <p class="regime-legend-name">
+          <span>{{ t("regime_state_" ~ item_slug) }}</span>
+          <span class="regime-token" dir="ltr">{{ token }}</span>
+        </p>
+        <p class="regime-legend-meaning">{{ t("regime_meaning_" ~ item_slug) }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
 </section>
 {% endblock %}

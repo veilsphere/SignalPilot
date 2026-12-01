@@ -13,6 +13,13 @@ from signalpilot.storage import db as storage
 logger = logging.getLogger(__name__)
 
 
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 class RegimeState(StrEnum):
     normal = "NORMAL"
     caution = "CAUTION"
@@ -41,6 +48,12 @@ class MarketRegimeConsumer:
             confidence=float(payload["confidence"]) if payload.get("confidence") is not None else None,
             expires_at=str(expires) if expires else None,
             received_at=received,
+            label_v1=_optional_text(payload.get("label_v1")),
+            macro_state=_optional_text(payload.get("macro_state")),
+            breadth_state=_optional_text(payload.get("breadth_state")),
+            highvol_dir=_optional_text(payload.get("highvol_dir")),
+            candle_close_time=_optional_text(payload.get("candle_close_time")),
+            as_of=_optional_text(payload.get("as_of")),
         )
         storage.save_market_regime(self.conn, regime)
         self._cached = regime

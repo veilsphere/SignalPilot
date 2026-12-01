@@ -38,6 +38,7 @@ from signalpilot.gui.account_feed import (
     format_feed_timestamp,
     skip_reason_i18n_key,
 )
+from signalpilot.gui.regime_view import build_regime_view
 from signalpilot.gui.configio import (
     apply_filters_form,
     apply_risk_form,
@@ -1096,7 +1097,12 @@ def system_regime(request: Request) -> Any:
         regime = storage.load_market_regime(conn)
     finally:
         conn.close()
-    return _system_template(request, "system/regime.html", regime=regime)
+    return _system_template(
+        request,
+        "system/regime.html",
+        regime=regime,
+        regime_view=build_regime_view(regime),
+    )
 
 
 @router.get("/system/positions", response_class=HTMLResponse, response_model=None)

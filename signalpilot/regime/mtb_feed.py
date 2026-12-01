@@ -25,12 +25,32 @@ def poll_mtb_regime(conn: sqlite3.Connection, client: MtbClient) -> bool:
     return True
 
 
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _first(inner: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if inner.get(key) is not None:
+            return inner.get(key)
+    return None
+
+
 def _normalize_regime_payload(payload: dict[str, Any]) -> dict[str, Any]:
     inner = payload.get("regime") if isinstance(payload.get("regime"), dict) else payload
     return {
         "state": inner.get("state") or inner.get("regime") or payload.get("state"),
-        "expires_at": inner.get("expires_at") or inner.get("expiresAt"),
+        "expires_at": _first(inner, "expires_at", "expiresAt"),
         "revision": inner.get("revision"),
         "confidence": inner.get("confidence"),
         "source": inner.get("source") or "mtb_api",
+        "label_v1": _optional_text(_first(inner, "label_v1", "labelV1")),
+        "macro_state": _optional_text(_first(inner, "macro_state", "macroState")),
+        "breadth_state": _optional_text(_first(inner, "breadth_state", "breadthState")),
+        "highvol_dir": _optional_text(_first(inner, "highvol_dir", "highvolDir")),
+        "candle_close_time": _optional_text(_first(inner, "candle_close_time", "candleCloseTime")),
+        "as_of": _optional_text(_first(inner, "as_of", "asOf")),
     }
