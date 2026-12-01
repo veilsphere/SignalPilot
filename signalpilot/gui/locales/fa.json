@@ -542,5 +542,17 @@
   "label_username": "نام کاربری",
   "login_first_run_intro": "قبل از دسترسی به داشبورد، برای حساب ثابت admin یک رمز عبور انتخاب کنید.",
   "login_first_run_title": "تنظیم رمز داشبورد",
-  "login_lockout": "تلاش‌های ناموفق زیاد بود. حدود یک دقیقه صبر کنید و دوباره تلاش کنید."
+  "login_lockout": "تلاش‌های ناموفق زیاد بود. حدود یک دقیقه صبر کنید و دوباره تلاش کنید.",
+  "signal_view_all": "مشاهده همه سیگنال‌ها",
+  "signal_field_sl": "حد ضرر",
+  "signal_field_tps": "حد سود",
+  "signal_field_strategy": "استراتژی",
+  "signal_field_timeframe": "تایم‌فریم",
+  "signal_field_order": "سفارش صرافی",
+  "signal_field_position": "پوزیشن",
+  "signal_field_queue": "صف",
+  "signal_field_score": "امتیاز",
+  "signal_field_channel": "کانال",
+  "signal_field_close_reason": "دلیل بسته شدن",
+  "signal_field_close_price": "قیمت خروج"
 }

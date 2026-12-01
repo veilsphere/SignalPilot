@@ -542,5 +542,17 @@
   "label_username": "Nom d'utilisateur",
   "login_first_run_intro": "Choisissez un mot de passe pour le compte fixe admin avant d'ouvrir le tableau de bord.",
   "login_first_run_title": "Définir le mot de passe du tableau de bord",
-  "login_lockout": "Trop d'échecs. Attendez environ une minute."
+  "login_lockout": "Trop d'échecs. Attendez environ une minute.",
+  "signal_view_all": "View all signals",
+  "signal_field_sl": "Stop loss",
+  "signal_field_tps": "Take profit",
+  "signal_field_strategy": "Strategy",
+  "signal_field_timeframe": "Timeframe",
+  "signal_field_order": "Exchange order",
+  "signal_field_position": "Position",
+  "signal_field_queue": "Queue",
+  "signal_field_score": "Score",
+  "signal_field_channel": "Channel",
+  "signal_field_close_reason": "Close reason",
+  "signal_field_close_price": "Close price"
 }

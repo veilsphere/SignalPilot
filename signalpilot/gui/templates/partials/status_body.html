@@ -109,38 +109,12 @@
   <div class="table-toolbar">
     <div>
       <h2>{{ t("signals") }}</h2>
-      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ signals|length }}</span>
+      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ signal_cards|length }}</span>
     </div>
-    <input type="search" class="table-filter" data-table="signals-table"
-           placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
   </div>
-  {% if signals %}
-  <div class="table-wrap">
-    <table id="signals-table" class="data-table" data-sortable>
-      <thead>
-        <tr>
-          <th data-sort>{{ t("col_id") }}</th>
-          <th data-sort>{{ t("col_status") }}</th>
-          <th data-sort>{{ t("col_last_seen") }}</th>
-          <th data-sort>{{ t("col_skip") }}</th>
-        </tr>
-      </thead>
-      <tbody>
-      {% for s in signals %}
-        <tr>
-          <td>{{ s.id }}</td>
-          <td><span class="sp-status-chip">{{ s.last_status }}</span></td>
-          <td class="tabular-nums">{{ s.last_seen_at }}</td>
-          <td>{{ s.skip_reason or "—" }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  {% with empty_title_key="empty_signals_title", empty_body_key="empty_signals", empty_hint_key="signal_feed_empty_hint" %}
-  {% include "partials/pro_empty.html" %}
-  {% endwith %}
-  {% endif %}
+  {% set signal_list_compact = true %}
+  {% set signal_list_limit = 12 %}
+  {% set signal_view_all = true %}
+  {% include "partials/signal_list.html" %}
 </div>
 </div>

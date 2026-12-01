@@ -8,6 +8,8 @@ from datetime import datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from signalpilot.gui.symbol_icons import icon_slug, icon_url
+
 _FEED_TZ = ZoneInfo("Europe/Berlin")
 
 from signalpilot.storage import db as storage
@@ -15,13 +17,18 @@ from signalpilot.storage import db as storage
 OutcomeKind = Literal["entered", "skipped", "pending", "closed"]
 
 
-def _payload_fields(payload_json: str | None) -> tuple[str | None, str | None, str | None]:
+def _load_payload(payload_json: str | None) -> dict[str, Any]:
     if not payload_json:
-        return None, None, None
+        return {}
     try:
         data = json.loads(payload_json)
     except json.JSONDecodeError:
-        return None, None, None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _payload_fields(payload_json: str | None) -> tuple[str | None, str | None, str | None]:
+    data = _load_payload(payload_json)
     symbol = data.get("symbol")
     side = data.get("side")
     status = data.get("status")
@@ -30,6 +37,96 @@ def _payload_fields(payload_json: str | None) -> tuple[str | None, str | None, s
         str(side) if side is not None else None,
         str(status) if status is not None else None,
     )
+
+
+def _nonempty(value: Any) -> Any | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    return value
+
+
+def _as_number(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def format_compact_number(value: Any) -> str | None:
+    """Format a stored number without inventing precision or units."""
+    number = _as_number(value)
+    if number is None:
+        if value is None or value == "":
+            return None
+        return str(value)
+    if number.is_integer() and abs(number) < 1e12:
+        return str(int(number))
+    text = f"{number:.10f}".rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _tp_prices(raw: Any) -> list[float]:
+    if not isinstance(raw, list):
+        return []
+    prices: list[float] = []
+    for item in raw:
+        if isinstance(item, dict):
+            price = _as_number(item.get("price"))
+        else:
+            price = _as_number(item)
+        if price is not None:
+            prices.append(price)
+    return prices
+
+
+def _payload_info(payload_json: str | None) -> dict[str, Any]:
+    data = _load_payload(payload_json)
+    if not data:
+        return {}
+    info: dict[str, Any] = {}
+    for key in (
+        "symbol",
+        "side",
+        "status",
+        "exchange",
+        "market_type",
+        "timeframe",
+        "strategy_name",
+        "strategy_id",
+        "channel",
+        "close_reason",
+    ):
+        value = _nonempty(data.get(key))
+        if value is not None:
+            info[key] = value
+    for key in (
+        "entry",
+        "sl",
+        "initial_sl",
+        "leverage",
+        "score",
+        "close_price",
+        "account_risk_pct",
+    ):
+        number = _as_number(data.get(key))
+        if number is not None:
+            info[key] = number
+    tps = _tp_prices(data.get("tps"))
+    if tps:
+        info["tps"] = tps
+    zone = data.get("entry_zone")
+    if isinstance(zone, dict):
+        low = _as_number(zone.get("low"))
+        high = _as_number(zone.get("high"))
+        if low is not None or high is not None:
+            info["entry_zone"] = {"low": low, "high": high}
+    return info
 
 
 def _normalize_reason_code(raw: str | None) -> str | None:
@@ -99,21 +196,70 @@ def classify_outcome(row: dict[str, Any]) -> tuple[OutcomeKind, str | None]:
     return "pending", None
 
 
+def _pick(*values: Any) -> Any:
+    for value in values:
+        if _nonempty(value) is not None:
+            return value
+    return None
+
+
+def _qty_value(row: dict[str, Any]) -> Any:
+    pos_qty = _as_number(row.get("pos_qty"))
+    if pos_qty is not None:
+        return pos_qty
+    filled = _as_number(row.get("order_filled"))
+    if filled is not None and filled > 0:
+        return filled
+    return _as_number(row.get("order_qty"))
+
+
 def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     for row in storage.fetch_signal_feed_rows(conn, limit=limit):
-        payload_symbol, payload_side, payload_status = _payload_fields(row.get("payload_json"))
-        dlq_symbol, dlq_side, _ = _payload_fields(row.get("dlq_payload_json"))
-        symbol = (
-            row.get("pos_symbol")
-            or row.get("order_symbol")
-            or row.get("symbol")
-            or payload_symbol
-            or dlq_symbol
+        payload = _payload_info(row.get("payload_json"))
+        dlq = _payload_info(row.get("dlq_payload_json"))
+        symbol = _pick(
+            row.get("pos_symbol"),
+            row.get("order_symbol"),
+            row.get("symbol"),
+            payload.get("symbol"),
+            dlq.get("symbol"),
         )
-        side = row.get("pos_side") or row.get("order_side") or row.get("side") or payload_side or dlq_side
-        status = row.get("last_status") or payload_status or "unknown"
+        side = _pick(
+            row.get("pos_side"),
+            row.get("order_side"),
+            row.get("side"),
+            payload.get("side"),
+            dlq.get("side"),
+        )
+        status = _pick(row.get("last_status"), payload.get("status"), dlq.get("status")) or "unknown"
         outcome, reason_code = classify_outcome(row)
+        entry = _pick(row.get("pos_entry_price"), payload.get("entry"), dlq.get("entry"))
+        sl = _pick(payload.get("initial_sl"), payload.get("sl"), dlq.get("initial_sl"), dlq.get("sl"))
+        tps = payload.get("tps") or dlq.get("tps")
+        leverage = _pick(payload.get("leverage"), dlq.get("leverage"))
+        qty = _qty_value(row)
+        exchange = _pick(payload.get("exchange"), dlq.get("exchange"))
+        market_type = _pick(payload.get("market_type"), dlq.get("market_type"))
+        timeframe = _pick(payload.get("timeframe"), dlq.get("timeframe"))
+        strategy_name = _pick(payload.get("strategy_name"), payload.get("strategy_id"), dlq.get("strategy_name"))
+        score = _pick(payload.get("score"), dlq.get("score"))
+        channel = _pick(payload.get("channel"), dlq.get("channel"))
+        close_reason = _pick(payload.get("close_reason"), dlq.get("close_reason"))
+        close_price = _pick(payload.get("close_price"), dlq.get("close_price"))
+        entry_zone = payload.get("entry_zone") or dlq.get("entry_zone")
+        tps_display = None
+        if tps:
+            tps_display = " · ".join(format_compact_number(p) or str(p) for p in tps)
+        leverage_display = None
+        if leverage is not None:
+            lev_text = format_compact_number(leverage)
+            leverage_display = f"{lev_text}×" if lev_text else None
+        entry_zone_display = None
+        if isinstance(entry_zone, dict) and (entry_zone.get("low") is not None or entry_zone.get("high") is not None):
+            low = format_compact_number(entry_zone.get("low")) or "—"
+            high = format_compact_number(entry_zone.get("high")) or "—"
+            entry_zone_display = f"{low} – {high}"
         cards.append(
             {
                 "signal_id": row["signal_id"],
@@ -123,6 +269,33 @@ def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
                 "outcome": outcome,
                 "reason_code": reason_code,
                 "last_seen_at": row.get("last_seen_at"),
+                "first_seen_at": row.get("first_seen_at"),
+                "icon_url": icon_url(symbol if isinstance(symbol, str) else None),
+                "icon_slug": icon_slug(symbol if isinstance(symbol, str) else None),
+                "entry": entry,
+                "entry_display": format_compact_number(entry),
+                "sl": sl,
+                "sl_display": format_compact_number(sl),
+                "tps": tps,
+                "tps_display": tps_display,
+                "leverage": leverage,
+                "leverage_display": leverage_display,
+                "qty": qty,
+                "qty_display": format_compact_number(qty),
+                "exchange": exchange,
+                "market_type": market_type,
+                "timeframe": timeframe,
+                "strategy_name": strategy_name,
+                "score": score,
+                "score_display": format_compact_number(score),
+                "channel": channel,
+                "close_reason": close_reason,
+                "close_price": close_price,
+                "close_price_display": format_compact_number(close_price),
+                "entry_zone_display": entry_zone_display,
+                "order_status": _nonempty(row.get("order_status")),
+                "pos_status": _nonempty(row.get("pos_status")),
+                "queue_status": _nonempty(row.get("queue_status")),
             }
         )
     return cards

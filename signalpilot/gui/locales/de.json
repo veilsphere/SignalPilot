@@ -542,5 +542,17 @@
   "label_username": "Benutzername",
   "login_first_run_intro": "Legen Sie ein Passwort für das feste Konto admin fest, bevor das Dashboard verfügbar ist.",
   "login_first_run_title": "Dashboard-Passwort festlegen",
-  "login_lockout": "Zu viele Fehlversuche. Warten Sie etwa eine Minute."
+  "login_lockout": "Zu viele Fehlversuche. Warten Sie etwa eine Minute.",
+  "signal_view_all": "View all signals",
+  "signal_field_sl": "Stop loss",
+  "signal_field_tps": "Take profit",
+  "signal_field_strategy": "Strategy",
+  "signal_field_timeframe": "Timeframe",
+  "signal_field_order": "Exchange order",
+  "signal_field_position": "Position",
+  "signal_field_queue": "Queue",
+  "signal_field_score": "Score",
+  "signal_field_channel": "Channel",
+  "signal_field_close_reason": "Close reason",
+  "signal_field_close_price": "Close price"
 }

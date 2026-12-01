@@ -7,42 +7,19 @@
   {% set pro_help_key = "pro_help_signals" %}
   {% include "partials/pro_page_header.html" %}
 
-  {% set pro_chips = [{"label": t("pro_summary_total"), "value": rows|length}] %}
+  {% set entered = signal_cards | selectattr("outcome", "equalto", "entered") | list | length %}
+  {% set skipped = signal_cards | selectattr("outcome", "equalto", "skipped") | list | length %}
+  {% set pending = signal_cards | selectattr("outcome", "equalto", "pending") | list | length %}
+  {% set pro_chips = [
+    {"label": t("pro_summary_total"), "value": signal_cards|length},
+    {"label": t("signal_outcome_entered"), "value": entered, "modifier": "chip-ok"},
+    {"label": t("signal_outcome_skipped"), "value": skipped},
+    {"label": t("signal_outcome_pending"), "value": pending, "modifier": "chip-warn"}
+  ] %}
   {% include "partials/pro_summary_strip.html" %}
 
   <div class="card table-card pro-table-panel">
-    {% if rows %}
-    <div class="table-wrap">
-      <table class="data-table" data-sortable>
-        <thead>
-          <tr>
-            <th data-sort>{{ t("col_signal") }}</th>
-            <th data-sort>{{ t("col_status") }}</th>
-            <th data-sort>{{ t("col_skip_reason") }}</th>
-            <th data-sort>{{ t("col_received") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-        {% for r in rows %}
-          <tr>
-            <td>{{ r.signal_id }}</td>
-            <td><span class="sp-status-chip">{{ r.status or "—" }}</span></td>
-            <td>
-              {% if r.skip_reason %}
-              {{ t(skip_reason_i18n_key(r.skip_reason)) }}
-              {% else %}<span class="muted">—</span>{% endif %}
-            </td>
-            <td class="tabular-nums">{{ r.received_at or "—" }}</td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% else %}
-    {% with empty_title_key="empty_signals_title", empty_body_key="empty_signals", empty_hint_key="signal_feed_empty_hint" %}
-    {% include "partials/pro_empty.html" %}
-    {% endwith %}
-    {% endif %}
+    {% include "partials/signal_list.html" %}
   </div>
 </section>
 {% endblock %}

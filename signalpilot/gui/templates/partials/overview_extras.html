@@ -12,7 +12,7 @@
     {% if watch_symbols %}
     <ul class="pro-pair-list">
       {% for sym in watch_symbols %}
-      <li dir="ltr">{{ sym }}</li>
+      <li dir="ltr"><img class="pro-pair-icon" src="{{ symbol_icon_url(sym) }}" alt="" width="22" height="22" />{{ sym }}</li>
       {% endfor %}
     </ul>
     {% else %}

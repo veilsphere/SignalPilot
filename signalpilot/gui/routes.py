@@ -32,6 +32,7 @@ from signalpilot.gui.auth import (
     verify_username,
 )
 from signalpilot.gui.botctl import BotController
+from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
 from signalpilot.gui.account_feed import (
     build_signal_cards,
     format_feed_timestamp,
@@ -183,6 +184,8 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
         "error_text": t(_ERROR_KEYS[error_raw], lang) if error_raw in _ERROR_KEYS else None,
         "cfg": cfg,
         "ui_view": ui_view,
+        "skip_reason_i18n_key": skip_reason_i18n_key,
+        "symbol_icon_url": symbol_icon_url,
         **extra,
     }
 
@@ -193,12 +196,48 @@ def _need_auth(request: Request) -> RedirectResponse | None:
     return RedirectResponse("/login?error=auth", status_code=303)
 
 
+# POST-only form actions. A GET (including ?error=csrf) must never yield JSON 405.
+POST_ONLY_FORM_TARGETS: dict[str, str] = {
+    "/logout": "/login",
+    "/simple/start": "/",
+    "/control/start": "/",
+    "/control/stop": "/",
+    "/control/kill": "/",
+    "/test-connection": "/",
+    "/control/pause-l1": "/system/emergency",
+    "/control/emergency/l2": "/system/emergency",
+    "/control/emergency/l3": "/system/emergency",
+    "/system/updates/check": "/",
+    "/system/updates/apply": "/",
+}
+
+
+def safe_get_for_post_form(path: str, *, error: str | None = None) -> str:
+    """Return the HTML page a mistaken GET or CSRF failure should show."""
+    key = path.rstrip("/") or "/"
+    target = POST_ONLY_FORM_TARGETS.get(key, key)
+    if error == "csrf":
+        return f"{target}?error=csrf" if "?" not in target else f"{target}&error=csrf"
+    return target
+
+
+def redirect_post_only_form_get(request: Request) -> RedirectResponse:
+    """GET handler for POST-only forms: redirect to a safe page, do not mutate state."""
+    return RedirectResponse(
+        safe_get_for_post_form(
+            request.url.path, error=request.query_params.get("error")
+        ),
+        status_code=303,
+    )
+
+
 def _check_csrf(request: Request, token: str | None) -> RedirectResponse | None:
     if validate_csrf(request, token):
         return None
     path = request.url.path
-    if path.rstrip("/") == "/logout":
-        return RedirectResponse("/login?error=csrf", status_code=303)
+    key = path.rstrip("/") or "/"
+    if key in POST_ONLY_FORM_TARGETS:
+        return RedirectResponse(safe_get_for_post_form(path, error="csrf"), status_code=303)
     return RedirectResponse(f"{path}?error=csrf", status_code=303)
 
 
@@ -241,7 +280,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
             stats=stats,
             open_positions=len(positions),
         )
-        signal_cards = build_signal_cards(conn, limit=40)
+        signal_cards = build_signal_cards(conn, limit=50)
     finally:
         conn.close()
     try:
@@ -338,10 +377,13 @@ def _system_template(request: Request, name: str, **extra: Any) -> Any:
     denied = _need_auth(request)
     if denied:
         return denied
+    payload = _status_payload(request)
+    payload.update(extra)
+    payload["ui_view"] = "pro"
     return templates.TemplateResponse(
         request,
         name,
-        _ctx(request, **_status_payload(request), ui_view="pro", **extra),
+        _ctx(request, **payload),
     )
 
 
@@ -461,9 +503,7 @@ def login_submit(
 @router.get("/logout")
 def logout_get(request: Request) -> RedirectResponse:
     """A mistaken GET must not return JSON 405; the session is not cleared."""
-    error = request.query_params.get("error")
-    target = "/login?error=csrf" if error == "csrf" else "/login"
-    return RedirectResponse(target, status_code=303)
+    return redirect_post_only_form_get(request)
 
 
 @router.post("/logout")
@@ -1101,18 +1141,13 @@ def system_signals_inbox(request: Request) -> Any:
     cfg = load_app_config(config_path if config_path.is_file() else None)
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        cur = conn.execute(
-            "SELECT id AS signal_id, last_status AS status, skip_reason, "
-            "last_seen_at AS received_at FROM processed_signals "
-            "ORDER BY last_seen_at DESC LIMIT 50"
-        )
-        rows = [dict(r) for r in cur.fetchall()]
+        cards = build_signal_cards(conn, limit=80)
     finally:
         conn.close()
     return _system_template(
         request,
         "system/signals.html",
-        rows=rows,
+        signal_cards=cards,
         skip_reason_i18n_key=skip_reason_i18n_key,
     )
 
@@ -1259,4 +1294,28 @@ def updates_apply(
     )
 
 
-__all__ = ["TEMPLATES_DIR", "router"]
+def _register_post_only_form_get_handlers() -> None:
+    """Expose GET aliases so CSRF redirects and typed URLs are HTML, not JSON 405."""
+    for path in POST_ONLY_FORM_TARGETS:
+        if path == "/logout":
+            continue
+        name = "get_" + path.strip("/").replace("/", "_")
+        router.add_api_route(
+            path,
+            redirect_post_only_form_get,
+            methods=["GET"],
+            include_in_schema=False,
+            name=name,
+        )
+
+
+_register_post_only_form_get_handlers()
+
+
+__all__ = [
+    "POST_ONLY_FORM_TARGETS",
+    "TEMPLATES_DIR",
+    "redirect_post_only_form_get",
+    "router",
+    "safe_get_for_post_form",
+]

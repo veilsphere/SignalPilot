@@ -458,7 +458,17 @@ def fetch_signal_feed_rows(conn: sqlite3.Connection, *, limit: int = 50) -> list
             (
                 SELECT side FROM orders ord
                 WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
-            ) AS order_side
+            ) AS order_side,
+            pos.qty AS pos_qty,
+            pos.entry_price AS pos_entry_price,
+            (
+                SELECT qty FROM orders ord
+                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+            ) AS order_qty,
+            (
+                SELECT filled FROM orders ord
+                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+            ) AS order_filled
         FROM processed_signals ps
         LEFT JOIN positions pos ON pos.signal_id = ps.id
         ORDER BY ps.last_seen_at DESC

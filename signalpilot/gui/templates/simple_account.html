@@ -73,35 +73,10 @@
         <p class="muted small">{{ t("account_mtb_signals_sub") }}</p>
       </div>
     </div>
-    {% if signal_cards %}
-    <div class="sp-signal-cards">
-      {% for card in signal_cards %}
-      <article class="sp-signal-card outcome-{{ card.outcome }}">
-        <header>
-          <span class="sp-sym tabular-nums">{{ card.symbol or "—" }}</span>
-          {% if card.side %}
-          <span class="sp-side side-{{ card.side }}">{{ t("side_" ~ card.side) if card.side in ['long','short'] else card.side }}</span>
-          {% endif %}
-          <span class="sp-status-chip">{{ card.status }}</span>
-        </header>
-        <div class="sp-outcome-row">
-          <span class="sp-outcome sp-outcome-{{ card.outcome }}">{{ t("signal_outcome_" ~ card.outcome) }}</span>
-          {% if card.reason_code %}
-          <p class="sp-reason muted small">{{ t(skip_reason_i18n_key(card.reason_code)) }}</p>
-          {% endif %}
-        </div>
-        {% if card.last_seen_at %}
-        <time class="muted small tabular-nums" datetime="{{ card.last_seen_at }}">{{ card.last_seen_at | format_feed_timestamp }}</time>
-        {% endif %}
-      </article>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="sp-feed-empty">
-      <p>{{ t("signal_feed_empty") }}</p>
-      <p class="muted small">{{ t("signal_feed_empty_hint") }}</p>
-    </div>
-    {% endif %}
+    {% set signal_empty_style = "simple" %}
+    {% include "partials/signal_list.html" %}
+  </section>
+
   </section>
 
   <section class="card sp-card emergency-stack-wrap">

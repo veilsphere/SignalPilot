@@ -1,0 +1,108 @@
+{% set cards = signal_cards if signal_cards is defined else [] %}
+{% if signal_list_limit is defined and signal_list_limit %}
+  {% set cards = cards[:signal_list_limit] %}
+{% endif %}
+{% set compact = signal_list_compact|default(false) %}
+
+{% if signal_cards %}
+<ul class="sp-sig-list{% if compact %} is-compact{% endif %}">
+  {% for card in cards %}
+  <li class="sp-sig-row outcome-{{ card.outcome }}">
+    <div class="sp-sig-main">
+      <span class="sp-sig-icon" aria-hidden="true">
+        <img src="{{ card.icon_url }}" width="32" height="32" alt="" />
+      </span>
+      <div class="sp-sig-ident">
+        <div class="sp-sig-symbol-row">
+          <span class="sp-sig-symbol tabular-nums" dir="ltr">{{ card.symbol or "—" }}</span>
+          {% if card.side %}
+          <span class="sp-side side-{{ card.side }}">{{ t("side_" ~ card.side) if card.side in ["long", "short"] else card.side }}</span>
+          {% endif %}
+        </div>
+        {% if card.exchange or card.market_type or card.strategy_name or card.timeframe or card.channel %}
+        <p class="sp-sig-meta muted small">
+          {% if card.exchange %}<span dir="ltr">{{ card.exchange }}</span>{% endif %}
+          {% if card.market_type %}<span dir="ltr">{{ card.market_type }}</span>{% endif %}
+          {% if card.strategy_name %}<span>{{ card.strategy_name }}</span>{% endif %}
+          {% if card.timeframe %}<span dir="ltr">{{ card.timeframe }}</span>{% endif %}
+          {% if card.channel %}<span dir="ltr">{{ card.channel }}</span>{% endif %}
+        </p>
+        {% endif %}
+      </div>
+      <div class="sp-sig-flags">
+        <span class="sp-outcome sp-outcome-{{ card.outcome }}">{{ t("signal_outcome_" ~ card.outcome) }}</span>
+        {% if card.status %}
+        <span class="sp-status-chip">{{ card.status }}</span>
+        {% endif %}
+      </div>
+      {% if card.last_seen_at %}
+      <time class="sp-sig-time muted small tabular-nums" datetime="{{ card.last_seen_at }}" dir="ltr">{{ card.last_seen_at | format_feed_timestamp }}</time>
+      {% endif %}
+    </div>
+
+    {% if card.reason_code %}
+    <p class="sp-reason muted small">{{ t(skip_reason_i18n_key(card.reason_code)) }}</p>
+    {% endif %}
+
+    {% if card.entry_display or card.entry_zone_display or card.sl_display or card.tps_display or card.qty_display or card.leverage_display or card.score_display or card.order_status or card.pos_status or card.queue_status or card.close_reason or card.close_price_display %}
+    <dl class="sp-sig-facts">
+      {% if card.entry_display %}
+      <div><dt>{{ t("col_entry") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.entry_display }}</dd></div>
+      {% endif %}
+      {% if card.entry_zone_display and not card.entry_display %}
+      <div><dt>{{ t("col_entry") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.entry_zone_display }}</dd></div>
+      {% endif %}
+      {% if card.sl_display %}
+      <div><dt>{{ t("signal_field_sl") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.sl_display }}</dd></div>
+      {% endif %}
+      {% if card.tps_display %}
+      <div><dt>{{ t("signal_field_tps") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.tps_display }}</dd></div>
+      {% endif %}
+      {% if card.qty_display %}
+      <div><dt>{{ t("col_qty") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.qty_display }}</dd></div>
+      {% endif %}
+      {% if card.leverage_display %}
+      <div><dt>{{ t("risk_leverage") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.leverage_display }}</dd></div>
+      {% endif %}
+      {% if card.score_display %}
+      <div><dt>{{ t("signal_field_score") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.score_display }}</dd></div>
+      {% endif %}
+      {% if card.order_status %}
+      <div><dt>{{ t("signal_field_order") }}</dt><dd dir="ltr">{{ card.order_status }}</dd></div>
+      {% endif %}
+      {% if card.pos_status %}
+      <div><dt>{{ t("signal_field_position") }}</dt><dd dir="ltr">{{ card.pos_status }}</dd></div>
+      {% endif %}
+      {% if card.queue_status %}
+      <div><dt>{{ t("signal_field_queue") }}</dt><dd dir="ltr">{{ card.queue_status }}</dd></div>
+      {% endif %}
+      {% if card.close_reason %}
+      <div><dt>{{ t("signal_field_close_reason") }}</dt><dd>{{ card.close_reason }}</dd></div>
+      {% endif %}
+      {% if card.close_price_display %}
+      <div><dt>{{ t("signal_field_close_price") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.close_price_display }}</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
+
+    <p class="sp-sig-id muted" dir="ltr" title="{{ card.signal_id }}">{{ card.signal_id }}</p>
+  </li>
+  {% endfor %}
+</ul>
+{% if signal_view_all and signal_cards|length > (signal_list_limit or 0) %}
+<p class="sp-sig-more">
+  <a class="btn sp-btn-outline" href="/system/signals">{{ t("signal_view_all") }}</a>
+</p>
+{% endif %}
+{% else %}
+  {% if signal_empty_style|default("pro") == "simple" %}
+  <div class="sp-feed-empty">
+    <p>{{ t("signal_feed_empty") }}</p>
+    <p class="muted small">{{ t("signal_feed_empty_hint") }}</p>
+  </div>
+  {% else %}
+    {% with empty_title_key="empty_signals_title", empty_body_key="empty_signals", empty_hint_key="signal_feed_empty_hint" %}
+    {% include "partials/pro_empty.html" %}
+    {% endwith %}
+  {% endif %}
+{% endif %}

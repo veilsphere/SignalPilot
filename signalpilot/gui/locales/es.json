@@ -542,5 +542,17 @@
   "label_username": "Usuario",
   "login_first_run_intro": "Elija una contraseña para la cuenta fija admin antes de usar el panel.",
   "login_first_run_title": "Establecer contraseña del panel",
-  "login_lockout": "Demasiados intentos fallidos. Espere un minuto."
+  "login_lockout": "Demasiados intentos fallidos. Espere un minuto.",
+  "signal_view_all": "View all signals",
+  "signal_field_sl": "Stop loss",
+  "signal_field_tps": "Take profit",
+  "signal_field_strategy": "Strategy",
+  "signal_field_timeframe": "Timeframe",
+  "signal_field_order": "Exchange order",
+  "signal_field_position": "Position",
+  "signal_field_queue": "Queue",
+  "signal_field_score": "Score",
+  "signal_field_channel": "Channel",
+  "signal_field_close_reason": "Close reason",
+  "signal_field_close_price": "Close price"
 }
