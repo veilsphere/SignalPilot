@@ -84,15 +84,18 @@ def execute_authorized_reduction(
     market_type: Literal["spot", "usdt_swap"] = "spot",
 ) -> list[str]:
     """L3: reduce or close open positions (market), reduce-only on swap."""
+    from decimal import Decimal
+
     closed_signals: list[str] = []
+    pct = Decimal(str(reduce_pct)) / Decimal("100")
     for pos in storage.list_open_positions(conn):
         signal_id = str(pos["signal_id"])
         symbol = str(pos["symbol"])
-        qty = float(pos["qty"] or 0.0)
+        qty = Decimal(str(pos["qty"] or 0))
         if qty <= 0:
             continue
         side = pos.get("side")
-        reduce_qty = qty * (reduce_pct / 100.0)
+        reduce_qty = float(qty * pct)
         close_side = "sell" if side == "long" else "buy"
         try:
             adapter.create_order(
@@ -102,7 +105,7 @@ def execute_authorized_reduction(
                 reduce_qty,
                 reduce_only=market_type == "usdt_swap",
             )
-            new_qty = max(0.0, qty - reduce_qty)
+            new_qty = float(max(Decimal(0), qty - Decimal(str(reduce_qty))))
             storage.upsert_position(
                 conn,
                 signal_id=signal_id,

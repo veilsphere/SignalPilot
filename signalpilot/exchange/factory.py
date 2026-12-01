@@ -36,6 +36,13 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
         raise SandboxUnsupportedError(
             f"{venue} has no verified distinct sandbox; refusing testnet"
         )
+    if mode == Mode.shadow and not caps.sandbox_supported:
+        paper = PaperBroker(
+            starting_balance_usdt=config.paper.starting_balance_usdt,
+            max_slippage_pct=config.entry.max_slippage_pct,
+            underlying_venue=venue,
+        )
+        return ShadowExchangeWrapper(paper)
 
     if mode == Mode.live:
         live_or_test: Literal["testnet", "live"] = "live"

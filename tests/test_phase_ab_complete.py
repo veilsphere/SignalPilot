@@ -27,6 +27,13 @@ def test_paper_factory_never_live_adapter(venue: str) -> None:
     assert isinstance(ad, PaperBroker)
 
 
+@pytest.mark.parametrize("venue", SUPPORTED_VENUES)
+def test_backtest_factory_never_live_adapter(venue: str) -> None:
+    cfg = load_config(overrides={"mode": "backtest", "exchange": {"name": venue}})
+    ad = create_adapter(cfg, Secrets())
+    assert isinstance(ad, BacktestBroker)
+
+
 def test_l3_reduction_skipped_without_auto_apply(tmp_path: Path) -> None:
     from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 
