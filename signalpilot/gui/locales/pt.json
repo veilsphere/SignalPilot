@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Tamanho fracionário fixo: perde ~este % do equity se o stop bater. Sem garantia de lucro.",
   "tip_portfolio_risk": "Teto de risco aberto total; com 0,5% e 2% cabem ~4 posições em risco pleno.",
   "tip_weekly_loss": "Perda de sessão na semana móvel além do limite diário.",
-  "tip_max_positions_per_symbol": "Geralmente 1 em futuros one-way para não empilhar entradas."
+  "tip_max_positions_per_symbol": "Geralmente 1 em futuros one-way para não empilhar entradas.",
+  "skip_reason_stop_beyond_liquidation": "Entrada bloqueada: stop dentro ou na faixa estimada de liquidação isolada (aproximado).",
+  "skip_reason_definite_venue_reject": "A bolsa rejeitou a ordem com código de erro definitivo; sem nova tentativa automática.",
+  "skip_reason_insufficient_free_margin": "Margem livre insuficiente para o tamanho planejado (pode liberar quando houver fundos).",
+  "skip_reason_free_margin_unavailable": "Não foi possível ler a margem disponível; tentar de novo quando o feed da conta voltar.",
+  "operator_positions_cap_title": "Posições abertas",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Limites de risco (configurados)",
+  "operator_risk_caps_value": "Por trade {trade_pct}% · Carteira {portfolio_pct}%",
+  "operator_isolated_liq_title": "Dist. liquidação isolada (aprox.)",
+  "operator_isolated_liq_value": "~{pct}% na alavancagem configurada",
+  "operator_isolated_liq_hint": "Distância aproximada da entrada à liquidação estimada na alavancagem configurada. Mais alavancagem não multiplica lucro se o % de risco for o mesmo."
 }

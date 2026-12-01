@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "固定分数仓位：止损触发约损失账户权益的这一百分比（运行时由交易所计算）。非盈利保证。",
   "tip_portfolio_risk": "总 open 风险上限；0.5% 单笔与 2% 组合时通常最多约 4 个满仓风险。",
   "tip_weekly_loss": "滚动一周会话亏损，除日上限外也会触发 kill。",
-  "tip_max_positions_per_symbol": "单向合约通常为 1，避免同一合约叠仓。"
+  "tip_max_positions_per_symbol": "单向合约通常为 1，避免同一合约叠仓。",
+  "skip_reason_stop_beyond_liquidation": "入场被拒绝：止损位于估算的逐仓清算缓冲区内或边界上。",
+  "skip_reason_definite_venue_reject": "交易所以明确错误码拒绝了订单；不会自动重试。",
+  "skip_reason_insufficient_free_margin": "可用保证金不足以按规划规模下单（资金释放后可能可再试）。",
+  "skip_reason_free_margin_unavailable": "无法读取可用保证金；账户数据恢复后再试。",
+  "operator_positions_cap_title": "持仓数量",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "风险上限（配置）",
+  "operator_risk_caps_value": "单笔 {trade_pct}% · 组合 {portfolio_pct}%",
+  "operator_isolated_liq_title": "逐仓清算距离（约）",
+  "operator_isolated_liq_value": "按配置杠杆约 {pct}%",
+  "operator_isolated_liq_hint": "按配置杠杆估算的入场至清算距离。风险百分比不变时，提高杠杆不会放大盈利。"
 }

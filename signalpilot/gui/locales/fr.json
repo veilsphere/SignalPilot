@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Sizing fractionnaire fixe : perte d’environ ce % d’equity au stop. Pas de garantie de profit.",
   "tip_portfolio_risk": "Plafond de risque ouvert total ; avec 0,5 % et 2 % environ 4 positions pleines.",
   "tip_weekly_loss": "Perte de session sur semaine glissante en plus du plafond journalier.",
-  "tip_max_positions_per_symbol": "Souvent 1 en futures one-way pour éviter l’empilement."
+  "tip_max_positions_per_symbol": "Souvent 1 en futures one-way pour éviter l’empilement.",
+  "skip_reason_stop_beyond_liquidation": "Entrée bloquée : le stop est dans ou sur la zone estimée de liquidation isolée (approximatif).",
+  "skip_reason_definite_venue_reject": "La plateforme a rejeté l'ordre avec un code d'erreur définitif ; pas de nouvel essai automatique.",
+  "skip_reason_insufficient_free_margin": "Marge libre insuffisante pour la taille prévue (peut se résoudre quand des fonds se libèrent).",
+  "skip_reason_free_margin_unavailable": "Marge disponible illisible ; réessayer quand le flux compte revient.",
+  "operator_positions_cap_title": "Positions ouvertes",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Plafonds de risque (configurés)",
+  "operator_risk_caps_value": "Par trade {trade_pct}% · Portefeuille {portfolio_pct}%",
+  "operator_isolated_liq_title": "Distance liq. isolée (approx.)",
+  "operator_isolated_liq_value": "~{pct}% au levier configuré",
+  "operator_isolated_liq_hint": "Distance approximative de l'entrée à la liquidation estimée au levier configuré. Un levier plus élevé ne multiplie pas le profit si le % de risque est inchangé."
 }

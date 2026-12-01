@@ -20,6 +20,19 @@
 - Locales: new/edited copy in all 12 languages; approximate isolated liquidation hint in the UI (not a guarantee).
 - Tests: `tests/test_gui_risk.py`.
 
+### Execution intelligence (liquidation guard, margin fit, protective plan) (2026-12-02)
+
+- Isolated USDT-M liquidation-aware entry guard (`signalpilot/risk/liquidation.py`): conservative
+  mark-style estimate, skip reason `stop_beyond_liquidation` (permanent).
+- Margin-fit clamp when free USDT is below planned margin (`signalpilot/risk/margin_fit.py`);
+  definite venue rejects use stable `definite_venue_reject` and are no longer sticky-transient.
+- Local leftover SL/TP hygiene (`signalpilot/execution/leftover_hygiene.py`) after site close and
+  startup reconcile; protective placement uses `protective_plan.py` (fail-closed snap, 1-lot TP).
+- Operator bar: positions vs cap, configured risk labels, approximate isolated liquidation distance
+  at configured leverage (read-only).
+- Tests: `test_liquidation_guard`, `test_margin_fit`, `test_leftover_hygiene`,
+  `test_protective_plan`, `test_entry_reasons`; locale keys in all 12 catalogs.
+
 ### Order audit logs + lighter KuCoin private API usage (2026-12-02)
 
 - New `exchange_order_events` table and `signalpilot/execution/order_audit.py`: durable

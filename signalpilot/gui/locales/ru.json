@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Фиксированная доля: при стопе теряете ~этот % equity (с биржи в рантайме). Не гарантия прибыли.",
   "tip_portfolio_risk": "Потолок открытого риска; при 0,5% и 2% обычно ~4 полных позиции.",
   "tip_weekly_loss": "Скользящий недельный убыток сессии, дополнительно к дневному лимиту.",
-  "tip_max_positions_per_symbol": "Обычно 1 для one-way, чтобы не накапливать входы."
+  "tip_max_positions_per_symbol": "Обычно 1 для one-way, чтобы не накапливать входы.",
+  "skip_reason_stop_beyond_liquidation": "Вход заблокирован: стоп внутри или на границе оценочной зоны ликвидации (изолированная маржа).",
+  "skip_reason_definite_venue_reject": "Биржа отклонила ордер с однозначным кодом ошибки; повтор не выполняется автоматически.",
+  "skip_reason_insufficient_free_margin": "Недостаточно свободной маржи для запланированного размера (может пройти при освобождении средств).",
+  "skip_reason_free_margin_unavailable": "Не удалось прочитать доступную маржу; повторите, когда появится данные счёта.",
+  "operator_positions_cap_title": "Открытые позиции",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Лимиты риска (в конфиге)",
+  "operator_risk_caps_value": "На сделку {trade_pct}% · Портфель {portfolio_pct}%",
+  "operator_isolated_liq_title": "До ликвидации изол. (прибл.)",
+  "operator_isolated_liq_value": "~{pct}% при настроенном плече",
+  "operator_isolated_liq_hint": "Приблизительное расстояние от входа до оценочной ликвидации при настроенном плече. Большее плечо не умножает прибыль, если риск % не меняется."
 }

@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Sabit kesirli boyut: stop vurulursa equity’nin yaklaşık bu %’si. Kâr garantisi değil.",
   "tip_portfolio_risk": "Toplam açık risk tavanı; 0,5 % ve %2 ile genelde ~4 tam riskli pozisyon.",
   "tip_weekly_loss": "Yuvarlanan haftalık oturum zararı, günlük limite ek kill tetikler.",
-  "tip_max_positions_per_symbol": "One-way vadede genelde 1 — aynı kontratta yığınlamayı önler."
+  "tip_max_positions_per_symbol": "One-way vadede genelde 1 — aynı kontratta yığınlamayı önler.",
+  "skip_reason_stop_beyond_liquidation": "Giriş engellendi: zarar durdurma, izole tasfiye tamponunun (yaklaşık) içinde veya sınırında.",
+  "skip_reason_definite_venue_reject": "Borsa emri kesin bir hata koduyla reddetti; otomatik yeniden denenmez.",
+  "skip_reason_insufficient_free_margin": "Planlanan boyut için yeterli serbest teminat yok (fon açılınca düzelebilir).",
+  "skip_reason_free_margin_unavailable": "Kullanılabilir teminat okunamadı; hesap akışı dönünce yeniden denenecek.",
+  "operator_positions_cap_title": "Açık pozisyonlar",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Risk üst sınırları (yapılandırılmış)",
+  "operator_risk_caps_value": "İşlem başına %{trade_pct} · Portföy %{portfolio_pct}",
+  "operator_isolated_liq_title": "İzole lik. mesafesi (yaklaşık)",
+  "operator_isolated_liq_value": "Yapılandırılmış kaldıraçta ~%{pct}",
+  "operator_isolated_liq_hint": "Yapılandırılmış kaldıraçta girişten tahmini tasfiyeye yaklaşık mesafe. Risk % sabitse daha yüksek kaldıraç kârı artırmaz."
 }

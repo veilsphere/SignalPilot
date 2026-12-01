@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Fixed-fractional sizing: if the stop is hit, you lose about this percent of account equity (computed live from the exchange when the trader runs). Not a profit guarantee.",
   "tip_portfolio_risk": "Cap on total open risk across positions. With 0.5% per trade and 2% here, at most about four full-risk positions can be open — this often binds before the concurrent slot count.",
   "tip_weekly_loss": "Session loss over a rolling week that trips the kill switch (in addition to the daily cap).",
-  "tip_max_positions_per_symbol": "Usually 1 for one-way futures so you do not stack multiple entries on the same contract."
+  "tip_max_positions_per_symbol": "Usually 1 for one-way futures so you do not stack multiple entries on the same contract.",
+  "skip_reason_stop_beyond_liquidation": "Entry blocked: stop is at or inside the estimated isolated liquidation buffer (approximate).",
+  "skip_reason_definite_venue_reject": "Exchange rejected the order with a definite error code; not retried automatically.",
+  "skip_reason_insufficient_free_margin": "Not enough free margin for the planned size (may clear when funds free up).",
+  "skip_reason_free_margin_unavailable": "Could not read available margin; retry when the account feed is back.",
+  "operator_positions_cap_title": "Open positions",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Risk caps (configured)",
+  "operator_risk_caps_value": "Per trade {trade_pct}% · Portfolio {portfolio_pct}%",
+  "operator_isolated_liq_title": "Isolated liq. distance (approx.)",
+  "operator_isolated_liq_value": "~{pct}% at configured leverage",
+  "operator_isolated_liq_hint": "Approximate distance from entry to estimated liquidation at your configured leverage. Higher leverage does not increase profit if risk % is unchanged."
 }

@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "حجم ثابت كسري: خسارة تقريباً بهذه النسبة من حقوق الحساب عند الوقف. ليس ضمان ربح.",
   "tip_portfolio_risk": "سقف المخاطرة المفتوحة؛ مع 0.5٪ و2٪ غالباً ~4 مراكز كاملة.",
   "tip_weekly_loss": "خسارة أسبوع متداول تفعّل القطع بالإضافة للحد اليومي.",
-  "tip_max_positions_per_symbol": "عادة 1 في العقود أحادية الاتجاه لتجنب التكديس."
+  "tip_max_positions_per_symbol": "عادة 1 في العقود أحادية الاتجاه لتجنب التكديس.",
+  "skip_reason_stop_beyond_liquidation": "تم حظر الدخول: وقف الخسارة داخل نطاق تصفية الهامش المعزول التقريبي.",
+  "skip_reason_definite_venue_reject": "رفضت المنصة الأمر برمز خطأ نهائي؛ لا تُعاد المحاولة تلقائياً.",
+  "skip_reason_insufficient_free_margin": "هامش حر غير كافٍ للحجم المخطط (قد يُحل عند توفر الأموال).",
+  "skip_reason_free_margin_unavailable": "تعذر قراءة الهامش المتاح؛ أعد المحاولة عند عودة موجز الحساب.",
+  "operator_positions_cap_title": "مراكز مفتوحة",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "حدود المخاطر (مُعدّة)",
+  "operator_risk_caps_value": "لكل صفقة {trade_pct}% · المحفظة {portfolio_pct}%",
+  "operator_isolated_liq_title": "مسافة تصفية معزولة (تقريباً)",
+  "operator_isolated_liq_value": "~{pct}% بالرافعة المُعدّة",
+  "operator_isolated_liq_hint": "مسافة تقريبية من الدخول إلى التصفية التقديرية عند الرافعة المُعدّة. رفع الرافعة لا يضاعف الربح إذا بقي نسبة المخاطر كما هي."
 }

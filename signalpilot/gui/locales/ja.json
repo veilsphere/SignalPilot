@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "固定比率サイズ：ストップで equity のおよそこの%を失う（実行時に取引所から）。利益保証ではありません。",
   "tip_portfolio_risk": "オープン総リスク上限。0.5%と2%ならフルリスク約4ポジションが目安。",
   "tip_weekly_loss": "日次に加えローリング週のセッション損失でキル。",
-  "tip_max_positions_per_symbol": "one-way 先物では通常1 — 同一契約の積み上げ防止。"
+  "tip_max_positions_per_symbol": "one-way 先物では通常1 — 同一契約の積み上げ防止。",
+  "skip_reason_stop_beyond_liquidation": "エントリー拒否: ストップが隔離清算バッファー（概算）の内側または境界にあります。",
+  "skip_reason_definite_venue_reject": "取引所が明確なエラーコードで注文を拒否しました。自動再試行しません。",
+  "skip_reason_insufficient_free_margin": "計画サイズに対する利用可能証拠金が不足（資金解放後に再試行の余地あり）。",
+  "skip_reason_free_margin_unavailable": "利用可能証拠金を取得できませんでした。口座フィード復旧後に再試行してください。",
+  "operator_positions_cap_title": "オープンポジション",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "リスク上限（設定）",
+  "operator_risk_caps_value": "1トレード {trade_pct}% · ポートフォリオ {portfolio_pct}%",
+  "operator_isolated_liq_title": "隔離清算距離（概算）",
+  "operator_isolated_liq_value": "設定レバレッジで約 {pct}%",
+  "operator_isolated_liq_hint": "設定レバレッジでのエントリーから概算清算までの距離。リスク%が同じならレバレッジを上げても利益は増えません。"
 }

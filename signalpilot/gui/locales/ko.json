@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "고정 분수 사이징: 스탑 시 equity의 약 이 % 손실(실행 시 거래소 기준). 수익 보장 아님.",
   "tip_portfolio_risk": "총 오픈 리스크 상한. 0.5%와 2%면 보통 최대 약 4개 풀리스크 포지션.",
   "tip_weekly_loss": "일일에 더해 롤링 주간 세션 손실로 킬.",
-  "tip_max_positions_per_symbol": "one-way 선물은 보통 1 — 동일 계약 적층 방지."
+  "tip_max_positions_per_symbol": "one-way 선물은 보통 1 — 동일 계약 적층 방지.",
+  "skip_reason_stop_beyond_liquidation": "진입 차단: 손절이 격리 청산 버퍼(근사) 안쪽 또는 경계에 있습니다.",
+  "skip_reason_definite_venue_reject": "거래소가 명확한 오류 코드로 주문을 거부했습니다. 자동 재시도하지 않습니다.",
+  "skip_reason_insufficient_free_margin": "계획 크기에 필요한 가용 증거금 부족(자금이 생기면 해소될 수 있음).",
+  "skip_reason_free_margin_unavailable": "가용 증거금을 읽을 수 없습니다. 계정 피드 복구 후 재시도하세요.",
+  "operator_positions_cap_title": "열린 포지션",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "리스크 상한(설정)",
+  "operator_risk_caps_value": "거래당 {trade_pct}% · 포트폴리오 {portfolio_pct}%",
+  "operator_isolated_liq_title": "격리 청산 거리(근사)",
+  "operator_isolated_liq_value": "설정 레버리지 기준 ~{pct}%",
+  "operator_isolated_liq_hint": "설정 레버리지에서 진입~청산 추정 거리. 리스크 %가 같으면 레버리지를 올려도 수익이 늘지 않습니다."
 }

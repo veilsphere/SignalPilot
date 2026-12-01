@@ -929,5 +929,16 @@
   "tip_per_trade_risk": "Tamaño fraccional fijo: pierde ~este % del equity si toca el stop. Sin garantía de beneficio.",
   "tip_portfolio_risk": "Tope de riesgo abierto total; con 0,5 % y 2 % suelen caber ~4 posiciones a riesgo pleno.",
   "tip_weekly_loss": "Pérdida de sesión en semana móvil que activa el kill además del tope diario.",
-  "tip_max_positions_per_symbol": "Normalmente 1 en futuros one-way para no apilar entradas."
+  "tip_max_positions_per_symbol": "Normalmente 1 en futuros one-way para no apilar entradas.",
+  "skip_reason_stop_beyond_liquidation": "Entrada bloqueada: el stop está dentro o en el margen estimado de liquidación aislada (aproximado).",
+  "skip_reason_definite_venue_reject": "El exchange rechazó la orden con un código de error definitivo; no se reintenta automáticamente.",
+  "skip_reason_insufficient_free_margin": "Margen libre insuficiente para el tamaño planificado (puede resolverse al liberar fondos).",
+  "skip_reason_free_margin_unavailable": "No se pudo leer el margen disponible; reintentar cuando vuelva el feed de cuenta.",
+  "operator_positions_cap_title": "Posiciones abiertas",
+  "operator_positions_cap_value": "{used} / {cap}",
+  "operator_risk_caps_title": "Topes de riesgo (configurados)",
+  "operator_risk_caps_value": "Por operación {trade_pct}% · Cartera {portfolio_pct}%",
+  "operator_isolated_liq_title": "Dist. liquidación aislada (aprox.)",
+  "operator_isolated_liq_value": "~{pct}% con apalancamiento configurado",
+  "operator_isolated_liq_hint": "Distancia aproximada de entrada a liquidación estimada con el apalancamiento configurado. Más apalancamiento no multiplica la ganancia si el % de riesgo no cambia."
 }

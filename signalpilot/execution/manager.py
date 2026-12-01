@@ -376,7 +376,28 @@ class ExecutionManager:
                 }
             sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped.amount})
 
-        margin_block = self._insufficient_free_margin(sizing)
+        from signalpilot.risk.liquidation import entry_blocked_by_liquidation
+
+        if entry_blocked_by_liquidation(
+            market_type=self.config.exchange.market_type,
+            margin_mode=self.config.margin_mode,
+            side=signal.side,
+            entry=sizing.entry,
+            stop=sizing.stop,
+            leverage=self.config.leverage,
+            fee_pct_per_side=self.sizer.settings.fee_pct_per_side,
+            market_info=info,
+        ):
+            self.sizer.close(signal.id)
+            logger.warning("entry blocked signal=%s reason=stop_beyond_liquidation", signal.id)
+            record_event(
+                self.conn,
+                "RISK_REJECTED",
+                {"signal_id": signal.id, "reason": "stop_beyond_liquidation"},
+            )
+            return {"ok": False, "reason": "stop_beyond_liquidation", "sizing": sizing}
+
+        margin_block, sizing = self._apply_free_margin_fit(sizing, limits=limits, signal_id=signal.id)
         if margin_block:
             self.sizer.close(signal.id)
             logger.warning("entry blocked signal=%s reason=%s", signal.id, margin_block)
@@ -490,7 +511,8 @@ class ExecutionManager:
                     http_status=info.http_status,
                     detail=info.safe_text,
                 )
-                return {"ok": False, "reason": f"create_order:{exc}"}
+                reason = "definite_venue_reject" if definite else f"create_order:{exc}"
+                return {"ok": False, "reason": reason}
             order = found
 
         remember_order(
@@ -884,7 +906,17 @@ class ExecutionManager:
         )
         self.on_closed(signal.id)
         self._symbol_by_signal.pop(signal.id, None)
+        self.run_leftover_hygiene()
         return {"ok": True, "inferred": inferred}
+
+    def run_leftover_hygiene(self) -> int:
+        from signalpilot.execution.leftover_hygiene import cleanup_leftover_protective_orders
+
+        try:
+            return cleanup_leftover_protective_orders(self.conn)
+        except Exception:
+            logger.exception("leftover protective hygiene failed")
+            return 0
 
     def _place_protective(
         self,
@@ -893,6 +925,8 @@ class ExecutionManager:
         qty: float,
         entry_avg: float,
     ) -> dict[str, Any]:
+        from signalpilot.execution.protective_plan import plan_protective_orders
+
         out: dict[str, Any] = {"stop_ok": False, "tps": []}
         if signal.side not in ("long", "short"):
             return out
@@ -902,17 +936,25 @@ class ExecutionManager:
 
         live_like = self.config.mode.value not in {"paper", "shadow", "backtest"}
         info = self._market_info(symbol, required=live_like)
-        stop_qty = qty
-        if info is not None:
-            qsnap = snap_amount_for_market(qty, info)
-            if qsnap.ok and qsnap.amount is not None:
-                stop_qty = qsnap.amount
-        if stop is not None:
-            stop_px = float(stop)
-            if info is not None:
-                psnap = snap_price_for_market(stop_px, info, side=signal.side, kind="stop")
-                if psnap.ok and psnap.price is not None:
-                    stop_px = psnap.price
+        tp_prices = [float(tp.price) for tp in signal.tps]
+        plan = plan_protective_orders(
+            side=signal.side,
+            position_qty=qty,
+            entry_avg=entry_avg,
+            stop_raw=float(stop) if stop is not None else None,
+            tp_prices=tp_prices,
+            info=info,
+            tp_split=self.config.tp.split,
+            tp_custom=self.config.tp.custom_portions,
+        )
+        if plan.stop_reject:
+            out["stop_error"] = plan.stop_reject
+        if plan.tp_reject:
+            out.setdefault("tp_errors", []).append(plan.tp_reject)
+
+        if plan.stop is not None:
+            stop_qty = plan.stop.qty
+            stop_px = plan.stop.price
             cid = make_client_order_id(signal.id, "sl", 0)
             try:
                 order = self.adapter.place_protective_stop(
@@ -942,7 +984,7 @@ class ExecutionManager:
                 out["stop_error"] = str(exc)
                 from signalpilot.exchange.venue_error import parse_from_exception
 
-                err_info = parse_from_exception(exc)
+                vinfo = parse_from_exception(exc)
                 self._record_order_event(
                     intent="place",
                     outcome="failure",
@@ -953,52 +995,22 @@ class ExecutionManager:
                     client_order_id=cid,
                     qty=stop_qty,
                     price=stop_px,
-                    venue_code=err_info.official_code,
-                    venue_message=err_info.message,
-                    request_id=err_info.request_id,
-                    http_status=err_info.http_status,
-                    detail=err_info.safe_text,
+                    venue_code=vinfo.official_code,
+                    venue_message=vinfo.message,
+                    request_id=vinfo.request_id,
+                    http_status=vinfo.http_status,
+                    detail=vinfo.safe_text,
                 )
 
-        portions = _tp_portions(
-            len(signal.tps), self.config.tp.split, self.config.tp.custom_portions
-        )
-        remaining = qty
-        placed_any = False
-        tps_list = list(signal.tps)
-        portions_list = list(portions)
-        n_legs = min(len(tps_list), len(portions_list)) if portions_list else 0
-        for i in range(n_legs):
-            tp = tps_list[i]
-            portion = portions_list[i]
-            if i < n_legs - 1:
-                slice_qty = qty * portion
-            else:
-                slice_qty = remaining
-            if slice_qty <= 0:
-                continue
-            if info is not None:
-                tsnap = snap_amount_for_market(slice_qty, info)
-                if not tsnap.ok or tsnap.amount is None or tsnap.amount <= 0:
-                    continue
-                slice_qty = tsnap.amount
-            else:
-                slice_qty = floor_to_step(slice_qty, None)
-            if slice_qty <= 0:
-                continue
-            tp_price = float(tp.price)
-            if info is not None:
-                psnap = snap_price_for_market(
-                    tp_price, info, side=signal.side, kind="take_profit"
-                )
-                if psnap.ok and psnap.price is not None:
-                    tp_price = psnap.price
-            cid = make_client_order_id(signal.id, f"tp{i+1}", 0)
+        for tp_plan in plan.take_profits:
+            cid = make_client_order_id(signal.id, f"tp{tp_plan.leg_index}", 0)
+            tp_qty = tp_plan.qty
+            tp_price = tp_plan.price
             try:
                 order = self.adapter.place_take_profit(
                     symbol,
                     close_side,
-                    slice_qty,
+                    tp_qty,
                     tp_price,
                     client_order_id=cid,
                     reduce_only=reduce_only,
@@ -1008,98 +1020,38 @@ class ExecutionManager:
                     client_order_id=cid,
                     exchange_order_id=str(order.get("id")) if order.get("id") else None,
                     signal_id=signal.id,
-                    leg=f"tp{i+1}",
+                    leg=f"tp{tp_plan.leg_index}",
                     symbol=symbol,
                     side=close_side,
                     status=str(order.get("status")),
-                    qty=slice_qty,
+                    qty=tp_qty,
                     price=tp_price,
                 )
                 out["tps"].append(order)
-                placed_any = True
-                remaining = max(0.0, remaining - slice_qty)
             except Exception as exc:
-                logger.error("TP%d placement failed signal=%s: %s", i + 1, signal.id, exc)
+                logger.error(
+                    "TP%d placement failed signal=%s: %s", tp_plan.leg_index, signal.id, exc
+                )
                 out.setdefault("tp_errors", []).append(str(exc))
                 from signalpilot.exchange.venue_error import parse_from_exception
 
-                err_info = parse_from_exception(exc)
+                vinfo = parse_from_exception(exc)
                 self._record_order_event(
                     intent="place",
                     outcome="failure",
                     signal_id=signal.id,
                     symbol=symbol,
                     side=close_side,
-                    leg=f"tp{i+1}",
+                    leg=f"tp{tp_plan.leg_index}",
                     client_order_id=cid,
-                    qty=slice_qty,
+                    qty=tp_qty,
                     price=tp_price,
-                    venue_code=err_info.official_code,
-                    venue_message=err_info.message,
-                    request_id=err_info.request_id,
-                    http_status=err_info.http_status,
-                    detail=err_info.safe_text,
+                    venue_code=vinfo.official_code,
+                    venue_message=vinfo.message,
+                    request_id=vinfo.request_id,
+                    http_status=vinfo.http_status,
+                    detail=vinfo.safe_text,
                 )
-
-        if not placed_any and remaining > 0 and tps_list:
-            tp_price = float(tps_list[0].price)
-            tp_qty = remaining
-            if info is not None:
-                tsnap = snap_amount_for_market(tp_qty, info)
-                if tsnap.ok and tsnap.amount is not None:
-                    tp_qty = tsnap.amount
-                psnap = snap_price_for_market(
-                    tp_price, info, side=signal.side, kind="take_profit"
-                )
-                if psnap.ok and psnap.price is not None:
-                    tp_price = psnap.price
-            if tp_qty > 0:
-                cid = make_client_order_id(signal.id, "tp1", 0)
-                try:
-                    order = self.adapter.place_take_profit(
-                        symbol,
-                        close_side,
-                        tp_qty,
-                        tp_price,
-                        client_order_id=cid,
-                        reduce_only=reduce_only,
-                    )
-                    remember_order(
-                        self.conn,
-                        client_order_id=cid,
-                        exchange_order_id=str(order.get("id")) if order.get("id") else None,
-                        signal_id=signal.id,
-                        leg="tp1",
-                        symbol=symbol,
-                        side=close_side,
-                        status=str(order.get("status")),
-                        qty=tp_qty,
-                        price=tp_price,
-                    )
-                    out["tps"].append(order)
-                except Exception as exc:
-                    logger.error("TP1 fallback placement failed signal=%s: %s", signal.id, exc)
-                    out.setdefault("tp_errors", []).append(str(exc))
-                    from signalpilot.exchange.venue_error import parse_from_exception
-
-                    err_info = parse_from_exception(exc)
-                    self._record_order_event(
-                        intent="place",
-                        outcome="failure",
-                        signal_id=signal.id,
-                        symbol=symbol,
-                        side=close_side,
-                        leg="tp1",
-                        client_order_id=cid,
-                        qty=tp_qty,
-                        price=tp_price,
-                        venue_code=err_info.official_code,
-                        venue_message=err_info.message,
-                        request_id=err_info.request_id,
-                        http_status=err_info.http_status,
-                        detail=err_info.safe_text,
-                    )
-        _ = entry_avg
         return out
 
     def _occupied_signal_ids(self) -> set[str]:
@@ -1164,20 +1116,42 @@ class ExecutionManager:
             grace_seconds=FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
         )
 
-    def _insufficient_free_margin(self, sizing) -> str | None:
+    def _apply_free_margin_fit(
+        self,
+        sizing: SizingResult,
+        *,
+        limits: MarketLimits | None,
+        signal_id: str,
+    ) -> tuple[str | None, SizingResult]:
         needed = sizing.margin_usdt
         if needed is None:
-            return None
+            return None, sizing
         fetch_avail = getattr(self.adapter, "fetch_available_quote", None)
         if not callable(fetch_avail):
-            return None
+            return None, sizing
         try:
             free = float(fetch_avail("USDT"))
         except Exception:
-            return "free_margin_unavailable"
-        if needed > free + 1e-9:
-            return "insufficient_free_margin"
-        return None
+            return "free_margin_unavailable", sizing
+        from signalpilot.risk.margin_fit import fit_sizing_to_free_margin
+
+        fitted, reason = fit_sizing_to_free_margin(sizing, free_usdt=free, limits=limits)
+        if reason:
+            return reason, sizing
+        if fitted is None:
+            return None, sizing
+        if (
+            fitted.quantity is not None
+            and sizing.quantity is not None
+            and fitted.risk_usdt is not None
+            and abs(fitted.quantity - sizing.quantity) > 1e-12
+        ):
+            pos = self.sizer.book.get(signal_id)
+            if pos is not None:
+                pos.initial_qty = fitted.quantity
+                pos.remaining_qty = fitted.quantity
+                pos.initial_risk_usdt = fitted.risk_usdt
+        return None, fitted
 
     def _entry_price_allowed(self, signal: NormalizedSignal, symbol: str) -> bool:
         zone = signal.entry_zone

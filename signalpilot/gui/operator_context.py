@@ -120,6 +120,32 @@ def operator_glance(
     # that config.mode is live. A live config without the arm file still
     # cannot start the systemd trader.
     armed = mode == Mode.live.value and not killed and is_live_armed(cfg.data_dir)
+    max_pos = int(cfg.risk.max_concurrent_positions)
+    positions_used = len(open_positions)
+    configured_trade_risk_pct = float(cfg.sizing.risk_pct)
+    configured_portfolio_risk_pct = float(cfg.risk.max_portfolio_risk_pct)
+    isolated_leverage_warning = False
+    approx_liquidation_distance_pct: float | None = None
+    mt = str(cfg.exchange.market_type).lower()
+    mm = str(getattr(cfg, "margin_mode", "") or "").lower()
+    lev = int(getattr(cfg, "leverage", 1) or 1)
+    if mt == "usdt_swap" and mm == "isolated" and lev >= 3:
+        from signalpilot.risk.liquidation import (
+            liquidation_distance_pct,
+            resolve_mmr,
+        )
+        from signalpilot.risk.settings import load_risk_settings
+
+        settings = load_risk_settings()
+        # Hypothetical unit entry; distance is leverage/config based, not live mark.
+        approx_liquidation_distance_pct = liquidation_distance_pct(
+            entry=1.0,
+            leverage=lev,
+            side="long",
+            fee_pct_per_side=settings.fee_pct_per_side,
+            mmr=resolve_mmr(None),
+        )
+        isolated_leverage_warning = approx_liquidation_distance_pct is not None
     return {
         "emerg_level": int(emerg.level),
         "emerg_reason": emerg.reason,
@@ -133,6 +159,12 @@ def operator_glance(
         "reconcile_state": reconcile_state,
         "armed_label": "armed" if armed else "disarmed",
         "unprotected_signals": guardian.unprotected,
+        "positions_used": positions_used,
+        "positions_cap": max_pos,
+        "configured_trade_risk_pct": configured_trade_risk_pct,
+        "configured_portfolio_risk_pct": configured_portfolio_risk_pct,
+        "isolated_leverage_warning": isolated_leverage_warning,
+        "approx_liquidation_distance_pct": approx_liquidation_distance_pct,
     }
 
 
