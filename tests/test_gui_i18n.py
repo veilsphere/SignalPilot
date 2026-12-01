@@ -161,3 +161,29 @@ def test_pages_have_no_cdn_and_use_vendored_assets(client: TestClient) -> None:
     assert "cdn.jsdelivr.net" not in page.text
     assert "/static/vendor/htmx.min.js" in page.text
     assert "/static/style.css" in page.text
+
+
+def test_self_hosted_vazirmatn_fonts(client: TestClient) -> None:
+    css = client.get("/static/style.css")
+    assert css.status_code == 200
+    assert "@font-face" in css.text
+    assert "/static/fonts/Vazirmatn-Regular.woff2" in css.text
+    reg = client.get("/static/fonts/Vazirmatn-Regular.woff2")
+    assert reg.status_code == 200
+    assert reg.headers.get("content-type", "").startswith("font/")
+
+
+def test_setup_shows_optional_keys_hint(client: TestClient) -> None:
+    page = client.get("/setup")
+    assert page.status_code == 200
+    assert t("hint_setup_optional", "en") in page.text
+
+
+def test_fa_user_panel_nav_strings(client: TestClient) -> None:
+    page = client.get("/", headers={"Cookie": "lang=fa"})
+    assert page.status_code == 200
+    assert t("nav_positions", "fa") in page.text
+    assert t("nav_performance", "fa") in page.text
+    assert t("panel_glance_title", "fa") in page.text
+    assert "Positions" not in page.text
+    assert "Performance" not in page.text

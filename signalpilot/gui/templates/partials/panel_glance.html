@@ -3,6 +3,9 @@
     <h2>{{ t("panel_glance_title") }}</h2>
     <a class="btn" href="/system/health">{{ t("nav_health") }}</a>
   </div>
+  {% if cfg.mode.value == "paper" %}
+  <p class="muted glance-hint">{{ t("mode_subtitle_paper") }}</p>
+  {% endif %}
   <div class="glance-grid">
     <a class="glance-tile" href="/system/positions">
       <span class="glance-label">{{ t("nav_positions") }}</span>

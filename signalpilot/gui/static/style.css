@@ -1,5 +1,21 @@
 /* SignalPilot ops console — offline tokens (B1), light default. */
 
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/static/fonts/Vazirmatn-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/static/fonts/Vazirmatn-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root,
 [data-theme="light"] {
   --canvas: #f5f7fa;
@@ -25,7 +41,7 @@
   --radius: 8px;
   --btn-radius: 6px;
   --shadow: 0 1px 2px rgba(24, 34, 48, 0.06);
-  --font: system-ui, "Segoe UI", "Noto Sans", "Vazirmatn", "Noto Sans Arabic", sans-serif;
+  --font: "Vazirmatn", system-ui, "Segoe UI", "Noto Sans", "Noto Sans Arabic", sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color-scheme: light;
 }
@@ -134,6 +150,12 @@ a:hover { text-decoration: underline; }
   border: 1px solid var(--line); text-decoration: none; color: inherit;
 }
 .glance-tile strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.glance-tile:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--bg-elevated); text-decoration: none; }
+.glance-tile.glance-danger { border-color: color-mix(in srgb, var(--danger) 28%, var(--line)); }
+.glance-label { font-size: 0.82rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.panel-glance .glance-hint { margin: 0 0 0.65rem; font-size: 0.88rem; }
+.empty { color: var(--muted); margin: 0.35rem 0; padding: 0.65rem 0.75rem; border-radius: var(--radius); border: 1px dashed color-mix(in srgb, var(--muted) 35%, var(--line)); background: color-mix(in srgb, var(--bg-elevated) 60%, transparent); }
+.brand, .page-head h1, h1, h2 { font-weight: 700; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 .topbar {
@@ -177,6 +199,10 @@ a:hover { text-decoration: underline; }
   color: var(--fg);
   background: var(--bg-elevated);
 }
+.nav a.nav-panel { font-weight: 600; color: color-mix(in srgb, var(--fg) 92%, var(--muted)); }
+.nav a.nav-secondary { font-size: 0.86rem; font-weight: 450; }
+.nav a.nav-panel[aria-current="page"],
+.nav a.nav-secondary[aria-current="page"] { color: var(--fg); }
 
 .top-actions {
   display: flex;
@@ -361,7 +387,6 @@ th[data-sort] { cursor: pointer; user-select: none; }
 th[data-sort]:hover { color: var(--accent); }
 th[aria-sort="ascending"]::after { content: " ↑"; }
 th[aria-sort="descending"]::after { content: " ↓"; }
-.empty { color: var(--muted); margin: 0.35rem 0; }
 
 .masked { font-family: var(--mono); letter-spacing: 0.04em; color: var(--muted); }
 pre.log {

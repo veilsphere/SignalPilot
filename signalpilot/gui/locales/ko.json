@@ -247,5 +247,6 @@
   "telegram_resume_blocked": "Resume blocked (kill switch, L2/L3, or emergency).",
   "telegram_resume_unavailable": "Resume unavailable.",
   "telegram_language_usage": "Usage: /language en|fa",
-  "telegram_language_set": "Language set to {lang}."
+  "telegram_language_set": "Language set to {lang}.",
+  "hint_setup_optional": "API keys are optional in paper mode. Explore overview, positions, signals, performance, health, and emergency controls without entering exchange keys."
 }

@@ -12,6 +12,8 @@ only when you enable `testnet` or `live` (default is **paper**).
 ## Quick start (no coding)
 
 Local web dashboard — default **paper** mode (no real orders until you change mode).
+The same UI is the **paper user panel**: overview, positions, signals, performance,
+health, and emergency (start/stop/kill) work without API keys; exchange setup is optional.
 UI language defaults to **English**; the header switcher also supports
 fa, ar, tr, ru, de, es, fr, zh, pt, ja, ko (same set as mytraderbot.online).
 Persian/Arabic use RTL layout. Choice is remembered in a cookie; first visit

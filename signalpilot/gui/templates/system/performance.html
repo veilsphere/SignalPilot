@@ -5,22 +5,50 @@
     <h1>{{ t("panel_heading_performance") }}</h1>
     <p class="muted">{{ t("perf_no_promises") }}</p>
   </div>
+  {% if cfg.mode.value == "paper" %}
+  <p class="muted">{{ t("mode_subtitle_paper") }}</p>
+  {% endif %}
   <div class="card-row">
     <div class="card metric">
-      <span class="metric-label">{{ t("label_exchange") }}</span>
-      <strong>{{ cfg.exchange.name }}</strong>
+      <span class="metric-label">{{ t("label_mode") }}</span>
+      <span class="badge mode-pill mode-{{ cfg.mode.value }}">
+        {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
+        {% elif cfg.mode.value == "testnet" %}{{ t("mode_banner_testnet") }}
+        {% else %}{{ t("mode_banner_paper") }}{% endif %}
+      </span>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("positions") }}</span>
+      <strong>{{ positions|length }}</strong>
     </div>
     <div class="card metric">
       <span class="metric-label">{{ t("perf_notional") }}</span>
-      <strong>{{ "%.2f"|format(notional) }}</strong>
+      <strong class="tabular-nums">{{ "%.2f"|format(notional) }}</strong>
     </div>
     <div class="card metric">
       <span class="metric-label">{{ t("perf_session_pnl") }}</span>
-      <strong class="{% if session_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}">{{ "%.4f"|format(session_pnl) }}</strong>
+      <strong class="tabular-nums {% if session_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}">{{ "%.4f"|format(session_pnl) }}</strong>
+    </div>
+  </div>
+  <div class="card-row">
+    <div class="card metric">
+      <span class="metric-label">{{ t("orders") }}</span>
+      <strong>{{ orders|length }}</strong>
     </div>
     <div class="card metric">
-      <span class="metric-label">{{ t("pnl") }}</span>
-      <strong>{{ "%.4f"|format(session_pnl) }}</strong>
+      <span class="metric-label">{{ t("signals") }}</span>
+      <strong>{{ signals|length }}</strong>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{{ t("label_exchange") }}</span>
+      <strong>{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</strong>
+    </div>
+    <div class="card metric">
+      <span class="metric-label">{% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}</span>
+      <span class="badge {% if bot.running %}on{% else %}off{% endif %}">
+        {% if bot.running %}{{ t("bot_running") }}{% else %}{{ t("bot_stopped") }}{% endif %}
+        {% if bot.pid %} · {{ t("pid") }} {{ bot.pid }}{% endif %}
+      </span>
     </div>
   </div>
 </section>
