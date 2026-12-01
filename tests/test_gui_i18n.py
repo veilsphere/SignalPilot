@@ -197,6 +197,27 @@ def test_fa_user_panel_nav_strings(client: TestClient) -> None:
     assert page.status_code == 200
     assert t("nav_positions", "fa") in page.text
     assert t("nav_reports", "fa") in page.text
+    assert t("nav_unknown", "fa") in page.text
     assert t("pro_hero_title", "fa") in page.text
     assert "Positions" not in page.text
     assert "Performance" not in page.text
+    assert ">UNKNOWN<" not in page.text
+
+def test_nav_unknown_is_localized_not_status_token() -> None:
+    """The /system/unknown page is real; the sidebar must not show the raw UNKNOWN status."""
+    for code in SUPPORTED_LOCALES:
+        label = t("nav_unknown", code)
+        heading = t("panel_heading_unknown", code)
+        unresolved = t("unknown_unresolved", code)
+        assert label.strip(), f"{code} nav_unknown is empty"
+        assert heading.strip(), f"{code} panel_heading_unknown is empty"
+        assert unresolved.strip(), f"{code} unknown_unresolved is empty"
+        assert label != "UNKNOWN", f"{code} nav_unknown still uses the raw status token"
+        assert heading != "UNKNOWN", f"{code} panel_heading_unknown still uses the raw status token"
+        assert heading != "UNKNOWN orders", f"{code} panel_heading_unknown is still untranslated"
+        assert unresolved != "UNKNOWN", f"{code} unknown_unresolved still uses the raw status token"
+        assert unresolved != "Unresolved UNKNOWN", f"{code} unknown_unresolved is still untranslated"
+    assert t("nav_unknown", "en") == "Needs review"
+    assert t("nav_unknown", "fa") == "نیاز به بررسی"
+    assert t("panel_heading_unknown", "en") == "Unconfirmed orders"
+    assert t("panel_heading_unknown", "fa") == "سفارش‌های تأییدنشده"
