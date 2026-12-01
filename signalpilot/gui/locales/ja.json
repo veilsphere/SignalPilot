@@ -807,5 +807,18 @@
   "telegram_close_missing": "そのシグナルに未決済のポジションまたは未約定注文はありません。",
   "telegram_close_unavailable": "このセッションでは手動決済を利用できません。",
   "telegram_confirm_close": "取引所で <b>{symbol}</b>（{side}）シグナル <code>{signal_id}</code> を決済し、未約定注文を取り消しますか？ <b>{seconds}</b> 秒以内に確認 — 確認を押すか /confirm <code>{token}</code> を送ってください。",
-  "telegram_positions_more": "…ほか {n} 件はここに表示していません。/positions を再度開くか、シグナル ID 付きの /close を使ってください。"
+  "telegram_positions_more": "…ほか {n} 件はここに表示していません。/positions を再度開くか、シグナル ID 付きの /close を使ってください。",
+  "btn_review_unknown": "確認",
+  "col_filled": "約定数量",
+  "col_exchange_id": "取引所ID",
+  "col_explanation": "説明",
+  "unknown_explain_error": "記録されたエラー: {detail}",
+  "unknown_explain_no_exchange_id": "この注文には取引所IDがありません。",
+  "unknown_explain_filled_zero": "約定数量は 0 です。",
+  "unknown_explain_not_on_exchange": "取引所を検索しても一致する注文はなく、この注文は取引所に存在しなかった可能性が非常に高いです。",
+  "unknown_explain_unconfirmed": "取引所はまだこの注文を確認していません。「確認」で再照会してください。",
+  "flash_unknown_reviewed": "取引所で注文を確認し、実際の結果でこの行を更新しました。",
+  "flash_unknown_not_on_exchange": "取引所に該当注文はありません。行は拒否に更新され、約定やポジションは作成していません。",
+  "error_unknown_missing": "その未確認注文は見つかりませんでした。",
+  "error_unknown_review_failed": "取引所で注文を確認できませんでした: {reason}"
 }

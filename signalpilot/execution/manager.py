@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from pathlib import Path
 from typing import Any, Literal
 
 from decimal import Decimal
@@ -24,6 +25,9 @@ from signalpilot.execution.states import OrderState, PositionState
 from signalpilot.execution.transition import transition_position
 from signalpilot.execution.transition import transition_order
 from signalpilot.execution.unknown_guard import blocks_new_entry
+from signalpilot.execution.venue_reject import is_definite_venue_reject
+from signalpilot.exchange.markets_cache import MarketsCache
+from signalpilot.exchange.precision import snap_amount_for_market, snap_price_for_market
 from signalpilot.feedback.mtb import record_event
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import RiskGuard
@@ -86,6 +90,10 @@ class ExecutionManager:
         self.regime = MarketRegimeConsumer(conn)
         self.reconciled = not config.recovery.block_entries_until_reconciled
         self._symbol_by_signal: dict[str, str] = {}
+        data_dir = getattr(config, "data_dir", None)
+        self.markets_cache = MarketsCache.for_data_dir(data_dir) if data_dir is not None else MarketsCache(
+            Path("data") / "markets-cache.json"
+        )
 
     def mark_reconciled(self) -> None:
         self.reconciled = True
@@ -105,6 +113,10 @@ class ExecutionManager:
             raise RuntimeError("Process is killed; reset kill switch before starting")
         self.state = ProcessState.running
         self.risk_guard.log_config_apply("execution_start")
+        try:
+            self.refresh_markets_cache()
+        except Exception as exc:
+            logger.warning("markets cache refresh on start failed: %s", exc)
 
     def pause(self) -> None:
         self.state = ProcessState.paused
@@ -119,7 +131,9 @@ class ExecutionManager:
         equity: float,
         limits: MarketLimits | None = None,
     ) -> SizingResult:
-        return self.sizer.plan_entry(signal, equity=equity, limits=limits)
+        return self.sizer.plan_entry(
+            signal, equity=equity, limits=limits, follow_api=self._follow_api()
+        )
 
     def on_breakeven(self, signal_id: str) -> bool:
         return self.sizer.mark_breakeven(signal_id)
@@ -209,7 +223,9 @@ class ExecutionManager:
         if not follow and not self.regime.allows_new_entries():
             return {"ok": False, "reason": "regime_block"}
 
-        blocked, unk_reason = blocks_new_entry(self.conn, signal_id=signal.id)
+        blocked, unk_reason = blocks_new_entry(
+            self.conn, signal_id=signal.id, freeze_others=not follow
+        )
         if blocked:
             return {"ok": False, "reason": unk_reason}
 
@@ -242,7 +258,7 @@ class ExecutionManager:
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
-        if not self._entry_price_allowed(signal, symbol):
+        if not follow and not self._entry_price_allowed(signal, symbol):
             return {"ok": False, "reason": "price_outside_entry_zone"}
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
@@ -308,6 +324,25 @@ class ExecutionManager:
                 record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
                 return {"ok": False, "reason": reason}
 
+        live_like = self.config.mode.value not in {"paper", "shadow", "backtest"}
+        info = self._market_info(symbol, required=live_like)
+        if live_like and (
+            info is None
+            or not (getattr(info, "amount_increment", None) or getattr(info, "amount_step", None))
+        ):
+            self.sizer.close(signal.id)
+            return {"ok": False, "reason": "missing_market_increment"}
+        if info is not None:
+            snapped = snap_amount_for_market(float(sizing.quantity), info)
+            if not snapped.ok or snapped.amount is None:
+                self.sizer.close(signal.id)
+                return {
+                    "ok": False,
+                    "reason": snapped.reject_reason or "below_min_amount",
+                    "sizing": sizing,
+                }
+            sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped.amount})
+
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
         existing = find_existing(self.conn, client_id)
@@ -326,6 +361,15 @@ class ExecutionManager:
         # Prefer adapter-level idempotency (paper / ccxt reconcile).
         order_type = self.config.entry.type
         price = entry_ref if order_type == "limit" else None
+        if price is not None and info is not None:
+            if live_like and not (getattr(info, "price_increment", None) or getattr(info, "price_step", None)):
+                self.sizer.close(signal.id)
+                return {"ok": False, "reason": "missing_market_increment"}
+            px = snap_price_for_market(float(price), info, side=signal.side, kind="limit_entry")
+            if not px.ok or px.price is None:
+                self.sizer.close(signal.id)
+                return {"ok": False, "reason": px.reject_reason or "invalid_price"}
+            price = px.price
         params = {"signal_price": entry_ref} if entry_ref is not None else {}
 
         try:
@@ -362,11 +406,13 @@ class ExecutionManager:
             if self.adapter.supports_client_order_id():
                 found = self.adapter.fetch_order("", symbol, client_order_id=client_id)
             if found is None:
+                definite = is_definite_venue_reject(exc)
+                final_state = OrderState.rejected if definite else OrderState.unknown
                 transition_order(
                     self.conn,
                     client_order_id=client_id,
                     from_state=OrderState.submitting.value,
-                    to_state=OrderState.unknown,
+                    to_state=final_state,
                     detail=str(exc),
                 )
                 remember_order(
@@ -377,7 +423,7 @@ class ExecutionManager:
                     leg="entry",
                     symbol=symbol,
                     side=side,
-                    status=OrderState.unknown.value.lower(),
+                    status=final_state.value.lower(),
                     qty=sizing.quantity,
                     filled=0.0,
                     price=entry_ref,
@@ -697,14 +743,26 @@ class ExecutionManager:
         stop = signal.initial_sl if signal.initial_sl is not None else signal.sl
         reduce_only = self.config.exchange.market_type == "usdt_swap"
 
+        live_like = self.config.mode.value not in {"paper", "shadow", "backtest"}
+        info = self._market_info(symbol, required=live_like)
+        stop_qty = qty
+        if info is not None:
+            qsnap = snap_amount_for_market(qty, info)
+            if qsnap.ok and qsnap.amount is not None:
+                stop_qty = qsnap.amount
         if stop is not None:
+            stop_px = float(stop)
+            if info is not None:
+                psnap = snap_price_for_market(stop_px, info, side=signal.side, kind="stop")
+                if psnap.ok and psnap.price is not None:
+                    stop_px = psnap.price
             cid = make_client_order_id(signal.id, "sl", 0)
             try:
                 order = self.adapter.place_protective_stop(
                     symbol,
                     close_side,
-                    qty,
-                    float(stop),
+                    stop_qty,
+                    stop_px,
                     client_order_id=cid,
                     reduce_only=reduce_only,
                 )
@@ -717,8 +775,8 @@ class ExecutionManager:
                     symbol=symbol,
                     side=close_side,
                     status=str(order.get("status")),
-                    qty=qty,
-                    price=float(stop),
+                    qty=stop_qty,
+                    price=stop_px,
                 )
                 out["stop_ok"] = True
                 out["stop"] = order
@@ -736,12 +794,20 @@ class ExecutionManager:
             if tp_qty <= 0:
                 continue
             cid = make_client_order_id(signal.id, f"tp{i+1}", 0)
+            tp_price = float(tp.price)
+            if info is not None:
+                tsnap = snap_amount_for_market(tp_qty, info)
+                if tsnap.ok and tsnap.amount is not None:
+                    tp_qty = tsnap.amount
+                psnap = snap_price_for_market(tp_price, info, side=signal.side, kind="take_profit")
+                if psnap.ok and psnap.price is not None:
+                    tp_price = psnap.price
             try:
                 order = self.adapter.place_take_profit(
                     symbol,
                     close_side,
                     tp_qty,
-                    float(tp.price),
+                    tp_price,
                     client_order_id=cid,
                     reduce_only=reduce_only,
                 )
@@ -755,7 +821,7 @@ class ExecutionManager:
                     side=close_side,
                     status=str(order.get("status")),
                     qty=tp_qty,
-                    price=float(tp.price),
+                    price=tp_price,
                 )
                 out["tps"].append(order)
             except Exception as exc:
@@ -796,17 +862,59 @@ class ExecutionManager:
             return float(signal.entries[0])
         return None
 
-    def _limits_for(self, symbol: str) -> MarketLimits:
-        markets = {}
+    def refresh_markets_cache(self, *, force: bool = False) -> int:
+        """Refresh stored increments from the connected exchange."""
+        venue = str(self.config.exchange.name)
+        market_type = str(self.config.exchange.market_type)
+        return self.markets_cache.refresh_from_adapter(
+            self.adapter, venue=venue, market_type=market_type, force_reload=force
+        )
+
+    def _market_info(self, symbol: str, *, required: bool = False) -> Any:
+        venue = str(self.config.exchange.name)
+        market_type = str(self.config.exchange.market_type)
+
+        def _loader() -> dict:
+            if hasattr(self.adapter, "_markets") and required:
+                # Force a live reload when the cache cannot satisfy this symbol.
+                try:
+                    current = getattr(self.adapter, "_markets", None)
+                    if isinstance(current, dict) and symbol not in current:
+                        self.adapter._markets = {}
+                except Exception:
+                    pass
+            return self.adapter.load_markets() or {}
+
+        rec = self.markets_cache.ensure_market(
+            venue=venue,
+            market_type=market_type,
+            symbol=symbol,
+            loader=_loader,
+        )
+        if rec is not None:
+            return rec.to_market_info()
         try:
-            markets = self.adapter.load_markets()
+            markets = self.adapter.load_markets() or {}
         except Exception:
             markets = {}
         info = markets.get(symbol) if isinstance(markets, dict) else None
+        if info is not None:
+            self.markets_cache.put_from_info(
+                venue=venue, market_type=market_type, info=info, source=f"{venue}.{market_type}.load_markets"
+            )
+            try:
+                self.markets_cache.save()
+            except Exception as exc:
+                logger.warning("markets cache save failed: %s", exc)
+        return info
+
+    def _limits_for(self, symbol: str) -> MarketLimits:
+        info = self._market_info(symbol, required=False)
         if info is None:
             return MarketLimits()
         return MarketLimits(
             min_amount=float(getattr(info, "min_amount", 0) or 0),
             min_cost=float(getattr(info, "min_cost", 0) or 0),
             amount_step=getattr(info, "amount_step", None),
+            amount_increment=getattr(info, "amount_increment", None),
         )

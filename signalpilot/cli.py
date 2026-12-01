@@ -297,6 +297,12 @@ def start(
 
         guard = RiskGuard(conn, cfg.risk)
         manager = ExecutionManager(cfg, adapter, conn, risk_guard=guard)
+        try:
+            n_markets = manager.refresh_markets_cache(force=True)
+            if n_markets:
+                typer.echo(f"markets-cache: stored increments for {n_markets} symbol(s)")
+        except Exception as exc:
+            typer.echo(f"markets-cache: refresh failed ({exc}); orders will fetch per symbol", err=True)
         manager.mark_reconciled()
         manager.start()
         from signalpilot.operator_audit import append_operator_audit

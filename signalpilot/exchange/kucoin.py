@@ -32,6 +32,14 @@ from signalpilot.exchange.adapter import (
 )
 from signalpilot.exchange.kucoin_capabilities import KuCoinAccountMode, KuCoinRuntimeCaps
 from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
+from signalpilot.exchange.precision import (
+    format_increment,
+    increment_decimals,
+    increment_from_raw,
+    snap_amount_for_market,
+    snap_price_for_market,
+    snap_to_increment,
+)
 from signalpilot.risk.sizing import floor_to_step
 
 logger = logging.getLogger(__name__)
@@ -241,11 +249,20 @@ class KuCoinAdapter:
                 if not item.get("enableTrading"):
                     continue
                 sym = f"{item['baseCurrency']}/{item['quoteCurrency']}"
+                base_inc = increment_from_raw(item.get("baseIncrement"))
+                price_inc = increment_from_raw(item.get("priceIncrement"))
+                # quoteIncrement is a quote-currency step, never a base size or price tick.
+                _ = item.get("quoteIncrement")
                 self._markets[sym] = MarketInfo(
                     symbol=sym,
                     base=item["baseCurrency"],
                     quote=item["quoteCurrency"],
-                    amount_precision=int(item.get("baseIncrement", "0.0001").count("0") or 4),
+                    amount_precision=increment_decimals(base_inc) if base_inc is not None else None,
+                    price_precision=increment_decimals(price_inc) if price_inc is not None else None,
+                    amount_step=float(base_inc) if base_inc is not None else None,
+                    price_step=float(price_inc) if price_inc is not None else None,
+                    amount_increment=format_increment(base_inc, base_inc) if base_inc is not None else None,
+                    price_increment=format_increment(price_inc, price_inc) if price_inc is not None else None,
                     min_amount=float(item.get("baseMinSize") or 0),
                     min_cost=float(item.get("quoteMinSize") or 0),
                     active=True,
@@ -258,8 +275,11 @@ class KuCoinAdapter:
                     continue
                 venue_base = sym.replace("USDTM", "") if sym.endswith("USDTM") else sym
                 display_base = _FUTURES_DISPLAY_BASE.get(venue_base, venue_base)
-                lot = float(item.get("lotSize") or 1)
-                tick = float(item.get("tickSize") or 0) or None
+                lot_inc = increment_from_raw(item.get("lotSize")) or increment_from_raw("1")
+                assert lot_inc is not None
+                tick_inc = increment_from_raw(item.get("tickSize"))
+                lot = float(lot_inc)
+                tick = float(tick_inc) if tick_inc is not None else None
                 meta: dict[str, Any] = {
                     "venue_symbol": sym,
                     "lotSize": lot,
@@ -276,6 +296,10 @@ class KuCoinAdapter:
                         min_amount=lot,
                         amount_step=lot,
                         price_step=tick,
+                        amount_increment=format_increment(lot_inc, lot_inc),
+                        price_increment=(
+                            format_increment(tick_inc, tick_inc) if tick_inc is not None else None
+                        ),
                         active=bool(item.get("status") == "Open"),
                     )
         return dict(self._markets)
@@ -328,6 +352,42 @@ class KuCoinAdapter:
             return None
         return {"symbol": symbol, "contracts": qty, "side": "long" if qty > 0 else "short"}
 
+    def _market_info(self, symbol: str) -> MarketInfo | None:
+        markets = self.load_markets()
+        return markets.get(symbol)
+
+    def _size_payload(self, symbol: str, amount: float) -> str:
+        info = self._market_info(symbol)
+        snapped = snap_amount_for_market(amount, info)
+        if not snapped.ok or snapped.amount is None:
+            raise ExchangeError(snapped.reject_reason or "below_min_amount")
+        inc = increment_from_raw(getattr(info, "amount_increment", None) or getattr(info, "amount_step", None)) if info else None
+        if inc is None:
+            return format(snapped.amount, "f")
+        exact = snap_to_increment(snapped.amount, inc, mode="nearest")
+        return format_increment(exact, inc) if exact is not None else format(snapped.amount, "f")
+
+    def _price_payload(
+        self, symbol: str, price: float, *, side: str, kind: str
+    ) -> str:
+        from signalpilot.exchange.precision import price_snap_mode
+
+        info = self._market_info(symbol)
+        position_side = "long" if side == "buy" else "short"
+        inc = None
+        if info is not None:
+            inc = increment_from_raw(info.price_increment or info.price_step)
+        mode = price_snap_mode(position_side, kind)  # type: ignore[arg-type]
+        if inc is None:
+            snapped = snap_price_for_market(price, info, side=position_side, kind=kind)  # type: ignore[arg-type]
+            if not snapped.ok or snapped.price is None:
+                raise ExchangeError(snapped.reject_reason or "invalid_price")
+            return format(snapped.price, "f")
+        exact = snap_to_increment(price, inc, mode=mode)
+        if exact is None:
+            raise ExchangeError("invalid_price")
+        return format_increment(exact, inc)
+
     def create_order(
         self,
         symbol: str,
@@ -342,30 +402,34 @@ class KuCoinAdapter:
     ) -> dict[str, Any]:
         ks = kucoin_symbol(symbol, futures=self.market_type == "usdt_swap")
         cid = client_order_id or uuid.uuid4().hex[:24]
+        size_s = self._size_payload(symbol, amount)
         if self.market_type == "spot":
             body: dict[str, Any] = {
                 "clientOid": cid,
                 "side": side,
                 "symbol": ks,
                 "type": order_type,
-                "size": str(amount),
+                "size": size_s,
             }
             if price is not None and order_type == "limit":
-                body["price"] = str(price)
+                body["price"] = self._price_payload(symbol, price, side=side, kind="limit_entry")
             data = self._request("POST", "/api/v1/orders", body=body)
             oid = (data or {}).get("orderId") if isinstance(data, dict) else data
             return self._create_order_result(oid, symbol=symbol, client_order_id=cid)
+        from decimal import Decimal as _Dec
+
+        size_num = _Dec(size_s)
         body = {
             "clientOid": cid,
             "side": side,
             "symbol": ks,
             "type": order_type,
-            "size": int(amount) if amount == int(amount) else amount,
+            "size": int(size_num) if size_num == size_num.to_integral_value() else size_s,
             "leverage": 1,
             "reduceOnly": reduce_only,
         }
         if price is not None and order_type == "limit":
-            body["price"] = str(price)
+            body["price"] = self._price_payload(symbol, price, side=side, kind="limit_entry")
         if params:
             for key in _FUTURES_CREATE_ORDER_PARAM_KEYS:
                 if key not in params:
@@ -554,14 +618,15 @@ class KuCoinAdapter:
     ) -> dict[str, Any]:
         ks = kucoin_symbol(symbol, futures=False)
         cid = client_order_id or uuid.uuid4().hex[:24]
+        kind = "take_profit" if stop_type == "entry" else "stop"
         body = {
             "clientOid": cid,
             "symbol": ks,
             "side": side,
-            "stopPrice": str(price),
+            "stopPrice": self._price_payload(symbol, price, side=side, kind=kind),
             "type": "market",
             "stop": stop_type,
-            "size": str(amount),
+            "size": self._size_payload(symbol, amount),
         }
         data = self._request("POST", "/api/v1/stop-order", body=body)
         return {"id": (data or {}).get("orderId"), "clientOrderId": cid, "status": "open"}
@@ -579,15 +644,20 @@ class KuCoinAdapter:
     ) -> dict[str, Any]:
         ks = kucoin_symbol(symbol, futures=True)
         cid = client_order_id or uuid.uuid4().hex[:24]
+        kind = "take_profit" if take_profit else "stop"
+        size_s = self._size_payload(symbol, amount)
+        from decimal import Decimal as _Dec
+
+        size_num = _Dec(size_s)
         body: dict[str, Any] = {
             "clientOid": cid,
             "symbol": ks,
             "side": side,
             "type": "market",
-            "size": amount,
+            "size": int(size_num) if size_num == size_num.to_integral_value() else size_s,
             "reduceOnly": reduce_only,
             "stopPriceType": "MP",
-            "stopPrice": str(price),
+            "stopPrice": self._price_payload(symbol, price, side=side, kind=kind),
         }
         if take_profit:
             body["stop"] = "up" if side == "sell" else "down"
@@ -598,24 +668,24 @@ class KuCoinAdapter:
 
     def amount_to_precision(self, symbol: str, amount: float, price: float) -> PrecisionResult:
         _ = price
-        markets = self.load_markets()
-        info = markets.get(symbol)
+        info = self._market_info(symbol)
         if info is None:
             return PrecisionResult(ok=False, reject_reason="unknown_symbol")
-        step = info.amount_step or (10 ** -(info.amount_precision or 4))
-        floored = floor_to_step(amount, float(step))
-        if floored < info.min_amount:
-            return PrecisionResult(ok=False, reject_reason="below_min_amount")
-        return PrecisionResult(ok=True, amount=floored)
+        return snap_amount_for_market(amount, info)
 
     def price_to_precision(self, symbol: str, price: float) -> PrecisionResult:
-        markets = self.load_markets()
-        info = markets.get(symbol)
+        info = self._market_info(symbol)
         if info is None:
             return PrecisionResult(ok=False, reject_reason="unknown_symbol")
-        step = info.price_step or (10 ** -(info.price_precision or 2))
-        floored = floor_to_step(price, float(step))
-        return PrecisionResult(ok=True, price=floored)
+        # Neutral tick snap for generic callers; protective/limit paths use _price_payload.
+        snapped = snap_to_increment(
+            price,
+            info.price_increment or info.price_step or (10 ** -(info.price_precision or 2)),
+            mode="nearest",
+        )
+        if snapped is None:
+            return PrecisionResult(ok=False, reject_reason="invalid_price")
+        return PrecisionResult(ok=True, price=float(snapped))
 
     def _normalize_order(self, data: Any) -> dict[str, Any]:
         if not isinstance(data, dict):

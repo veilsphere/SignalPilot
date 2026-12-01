@@ -807,5 +807,18 @@
   "telegram_close_missing": "Dieses Signal hat keine offene Position und keine offenen Orders.",
   "telegram_close_unavailable": "Manuelles Schließen ist in dieser Sitzung nicht verfügbar.",
   "telegram_confirm_close": "<b>{symbol}</b> ({side}) Signal <code>{signal_id}</code> an der Börse schließen und offene Orders stornieren? Innerhalb von <b>{seconds}</b> s bestätigen — auf Bestätigen tippen oder /confirm <code>{token}</code> senden.",
-  "telegram_positions_more": "…und {n} weitere hier nicht angezeigt. Öffnen Sie /positions erneut oder nutzen Sie /close mit der Signal-ID."
+  "telegram_positions_more": "…und {n} weitere hier nicht angezeigt. Öffnen Sie /positions erneut oder nutzen Sie /close mit der Signal-ID.",
+  "btn_review_unknown": "Prüfen",
+  "col_filled": "Ausgeführt",
+  "col_exchange_id": "Börsen-ID",
+  "col_explanation": "Erklärung",
+  "unknown_explain_error": "Gespeicherter Fehler: {detail}",
+  "unknown_explain_no_exchange_id": "Dieser Auftrag hat keine Börsen-ID.",
+  "unknown_explain_filled_zero": "Die ausgeführte Menge ist 0.",
+  "unknown_explain_not_on_exchange": "Eine Suche an der Börse fand keinen passenden Auftrag; er hat dort sehr wahrscheinlich nie existiert.",
+  "unknown_explain_unconfirmed": "Die Börse hat diesen Auftrag noch nicht bestätigt. Mit „Prüfen“ erneut abfragen.",
+  "flash_unknown_reviewed": "Der Auftrag wurde an der Börse geprüft und diese Zeile mit dem tatsächlichen Ergebnis aktualisiert.",
+  "flash_unknown_not_on_exchange": "An der Börse gibt es diesen Auftrag nicht. Die Zeile wurde auf abgelehnt gesetzt; es wurden weder Fills noch Positionen erfunden.",
+  "error_unknown_missing": "Dieser unbestätigte Auftrag wurde nicht gefunden.",
+  "error_unknown_review_failed": "Der Auftrag konnte an der Börse nicht geprüft werden: {reason}"
 }

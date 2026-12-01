@@ -734,6 +734,25 @@ def list_orders_with_status(conn: sqlite3.Connection, status: str) -> list[dict[
     return [dict(r) for r in cur.fetchall()]
 
 
+def latest_order_transition_detail(conn: sqlite3.Connection, client_order_id: str) -> str | None:
+    """Most recent state-transition detail for one order, if any was stored."""
+    cur = conn.execute(
+        """
+        SELECT detail FROM state_transitions
+        WHERE entity_type = 'order' AND entity_id = ?
+        ORDER BY created_at DESC, rowid DESC
+        LIMIT 1
+        """,
+        (client_order_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    detail = row["detail"] if isinstance(row, sqlite3.Row) else row[0]
+    text = str(detail).strip() if detail is not None else ""
+    return text or None
+
+
 # -- signal queue / DLQ ---------------------------------------------------------
 
 

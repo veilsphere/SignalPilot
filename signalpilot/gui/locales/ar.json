@@ -807,5 +807,18 @@
   "telegram_close_missing": "لا توجد صفقة أو أوامر مفتوحة لهذه الإشارة.",
   "telegram_close_unavailable": "الإغلاق اليدوي غير متاح في هذه الجلسة.",
   "telegram_confirm_close": "إغلاق <b>{symbol}</b> ({side}) الإشارة <code>{signal_id}</code> في المنصة وإلغاء أوامرها المفتوحة؟ أكّد خلال <b>{seconds}</b> ثانية — اضغط تأكيد أو أرسل /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…و {n} عناصر أخرى غير ظاهرة. افتح /positions مجددًا أو استخدم /close مع معرّف الإشارة."
+  "telegram_positions_more": "…و {n} عناصر أخرى غير ظاهرة. افتح /positions مجددًا أو استخدم /close مع معرّف الإشارة.",
+  "btn_review_unknown": "مراجعة",
+  "col_filled": "المنفَّذ",
+  "col_exchange_id": "معرّف البورصة",
+  "col_explanation": "الشرح",
+  "unknown_explain_error": "الخطأ المسجّل: {detail}",
+  "unknown_explain_no_exchange_id": "هذا الأمر بلا معرّف في البورصة.",
+  "unknown_explain_filled_zero": "الكمية المنفَّذة هي 0.",
+  "unknown_explain_not_on_exchange": "البحث في البورصة لم يجد أمرًا مطابقًا، لذا من شبه المؤكد أن هذا الأمر لم يُنشأ في البورصة.",
+  "unknown_explain_unconfirmed": "البورصة لم تؤكد هذا الأمر بعد. استخدم «مراجعة» للتحقق مرة أخرى.",
+  "flash_unknown_reviewed": "تم التحقق من الأمر في البورصة وتحديث هذا الصف بالنتيجة الفعلية.",
+  "flash_unknown_not_on_exchange": "لا يوجد هذا الأمر في البورصة. حُدّث الصف إلى مرفوض؛ ولم يُختلق تنفيذ أو مركز.",
+  "error_unknown_missing": "لم يُعثر على ذلك الأمر غير المؤكد.",
+  "error_unknown_review_failed": "تعذّر التحقق من الأمر في البورصة: {reason}"
 }

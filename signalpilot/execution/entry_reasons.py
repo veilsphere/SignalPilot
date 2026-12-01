@@ -10,6 +10,8 @@ _TRANSIENT_REASONS = frozenset(
         "emergency_block",
         "regime_block",
         "unknown_order_block",
+        "unknown_orders_pending_reconcile",
+        "missing_market_increment",
         "not_running",
     }
 )

@@ -807,5 +807,18 @@
   "telegram_close_missing": "Esse sinal não tem posição ou ordens abertas.",
   "telegram_close_unavailable": "O fechamento manual não está disponível nesta sessão.",
   "telegram_confirm_close": "Fechar <b>{symbol}</b> ({side}) sinal <code>{signal_id}</code> na corretora e cancelar as ordens abertas? Confirme em <b>{seconds}</b> s — toque em Confirmar ou envie /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…e mais {n} não mostradas. Abra /positions de novo ou use /close com o id do sinal."
+  "telegram_positions_more": "…e mais {n} não mostradas. Abra /positions de novo ou use /close com o id do sinal.",
+  "btn_review_unknown": "Revisar",
+  "col_filled": "Executado",
+  "col_exchange_id": "ID da bolsa",
+  "col_explanation": "Explicação",
+  "unknown_explain_error": "Erro registado: {detail}",
+  "unknown_explain_no_exchange_id": "Esta ordem não tem identificador na bolsa.",
+  "unknown_explain_filled_zero": "A quantidade executada é 0.",
+  "unknown_explain_not_on_exchange": "A consulta na bolsa não encontrou uma ordem correspondente, por isso é quase certo que ela nunca existiu na bolsa.",
+  "unknown_explain_unconfirmed": "A bolsa ainda não confirmou esta ordem. Use Revisar para verificar de novo.",
+  "flash_unknown_reviewed": "A ordem foi verificada na bolsa e esta linha foi atualizada com o resultado real.",
+  "flash_unknown_not_on_exchange": "A bolsa não tem essa ordem. A linha passou a rejeitada; não foi inventada execução nem posição.",
+  "error_unknown_missing": "Essa ordem não confirmada não foi encontrada.",
+  "error_unknown_review_failed": "Não foi possível verificar a ordem na bolsa: {reason}"
 }

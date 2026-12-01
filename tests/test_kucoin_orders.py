@@ -16,6 +16,35 @@ from signalpilot.exchange.kucoin import (
 )
 
 
+def _prime_market(ad: KuCoinAdapter, symbol: str = "BTC/USDT", *, futures: bool = False) -> None:
+    from signalpilot.exchange.adapter import MarketInfo
+
+    base, _, quote = symbol.partition("/")
+    if futures:
+        info = MarketInfo(
+            symbol=symbol,
+            base=base or "BTC",
+            quote=quote or "USDT",
+            amount_increment="1",
+            price_increment="0.1",
+            amount_step=1,
+            price_step=0.1,
+            min_amount=1,
+        )
+    else:
+        info = MarketInfo(
+            symbol=symbol,
+            base=base or "BTC",
+            quote=quote or "USDT",
+            amount_increment="0.00000001",
+            price_increment="0.1",
+            amount_step=0.00000001,
+            price_step=0.1,
+            min_amount=0.00001,
+        )
+    ad._markets[symbol] = info
+
+
 def _spot_adapter() -> KuCoinAdapter:
     ad = KuCoinAdapter(
         api_key="k",
@@ -170,6 +199,7 @@ def test_create_order_spot_market_fetches_filled_state() -> None:
     )
 
     ad = _spot_adapter()
+    _prime_market(ad, "BTC/USDT")
     result = ad.create_order(
         "BTC/USDT",
         "buy",
@@ -215,6 +245,7 @@ def test_create_order_spot_retries_fetch_on_first_404() -> None:
     respx.get(f"{KUCOIN_SPOT_URL}/api/v1/orders/{order_id}").mock(side_effect=get_order)
 
     ad = _spot_adapter()
+    _prime_market(ad, "BTC/USDT")
     result = ad.create_order("BTC/USDT", "buy", "market", 0.01)
     assert calls["n"] >= 2
     assert result["status"] == "closed"
@@ -231,6 +262,7 @@ def test_create_order_spot_no_invented_fills_when_fetch_missing() -> None:
         return_value=httpx.Response(404, text='{"code":"404"}')
     )
     ad = _spot_adapter()
+    _prime_market(ad, "BTC/USDT")
     result = ad.create_order("BTC/USDT", "buy", "market", 0.01)
     assert result["status"] == "open"
     assert result["filled"] == 0
@@ -389,6 +421,7 @@ def test_futures_create_order_body_leverage_and_symbol() -> None:
     )
 
     ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
     ad.create_order("BTC/USDT", "buy", "market", 1)
     assert body_seen is not None
     assert body_seen["symbol"] == "XBTUSDTM"
@@ -410,6 +443,7 @@ def test_futures_create_order_margin_mode_from_params() -> None:
     )
 
     ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
     ad.create_order("BTC/USDT", "buy", "market", 1, params={"marginMode": "CROSS"})
     assert body_seen is not None
     assert body_seen["symbol"] == "XBTUSDTM"
@@ -460,3 +494,37 @@ def test_set_leverage_and_margin_official_paths() -> None:
     assert "/api/v2/position/changeMarginMode" in paths2
     assert not any("changeCrossUserLeverage" in p for p in paths2)
     assert not any("position/margin" in p for p in paths2)
+
+@respx.mock
+def test_spot_load_markets_sets_ethfi_increments_from_venue() -> None:
+    respx.get(f"{KUCOIN_SPOT_URL}/api/v2/symbols").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "code": "200000",
+                "data": [
+                    {
+                        "symbol": "ETHFI-USDT",
+                        "baseCurrency": "ETHFI",
+                        "quoteCurrency": "USDT",
+                        "enableTrading": True,
+                        "baseIncrement": "0.01",
+                        "priceIncrement": "0.0001",
+                        "quoteIncrement": "0.0001",
+                        "baseMinSize": "1",
+                        "quoteMinSize": "0.1",
+                    }
+                ],
+            },
+        )
+    )
+    ad = _spot_adapter()
+    markets = ad.load_markets()
+    mi = markets["ETHFI/USDT"]
+    assert mi.amount_increment == "0.01"
+    assert mi.price_increment == "0.0001"
+    assert mi.min_amount == 1.0
+    qty = ad.amount_to_precision("ETHFI/USDT", 19.214315, 1.23)
+    assert qty.ok and qty.amount == 19.21
+    too_small = ad.amount_to_precision("ETHFI/USDT", 0.5, 1.23)
+    assert not too_small.ok and too_small.reject_reason == "below_min_amount"

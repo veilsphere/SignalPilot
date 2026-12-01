@@ -807,5 +807,18 @@
   "telegram_close_missing": "Esa señal no tiene posición u órdenes abiertas.",
   "telegram_close_unavailable": "El cierre manual no está disponible en esta sesión.",
   "telegram_confirm_close": "¿Cerrar <b>{symbol}</b> ({side}) señal <code>{signal_id}</code> en el exchange y cancelar sus órdenes abiertas? Confirme en <b>{seconds}</b> s — pulse Confirmar o envíe /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…y {n} más no mostradas. Abra /positions de nuevo o use /close con el id de la señal."
+  "telegram_positions_more": "…y {n} más no mostradas. Abra /positions de nuevo o use /close con el id de la señal.",
+  "btn_review_unknown": "Revisar",
+  "col_filled": "Ejecutado",
+  "col_exchange_id": "Id. de la bolsa",
+  "col_explanation": "Explicación",
+  "unknown_explain_error": "Error registrado: {detail}",
+  "unknown_explain_no_exchange_id": "Esta orden no tiene identificador en la bolsa.",
+  "unknown_explain_filled_zero": "La cantidad ejecutada es 0.",
+  "unknown_explain_not_on_exchange": "La búsqueda en la bolsa no encontró una orden coincidente, así que casi seguro nunca existió en la bolsa.",
+  "unknown_explain_unconfirmed": "La bolsa aún no ha confirmado esta orden. Use Revisar para comprobar de nuevo.",
+  "flash_unknown_reviewed": "La orden se comprobó en la bolsa y esta fila se actualizó con el resultado real.",
+  "flash_unknown_not_on_exchange": "La bolsa no tiene esa orden. La fila pasó a rechazada; no se inventó ninguna ejecución ni posición.",
+  "error_unknown_missing": "No se encontró esa orden sin confirmar.",
+  "error_unknown_review_failed": "No se pudo comprobar la orden en la bolsa: {reason}"
 }

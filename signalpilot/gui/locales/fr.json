@@ -807,5 +807,18 @@
   "telegram_close_missing": "Ce signal n’a ni position ni ordres ouverts.",
   "telegram_close_unavailable": "La clôture manuelle n’est pas disponible dans cette session.",
   "telegram_confirm_close": "Clôturer <b>{symbol}</b> ({side}) signal <code>{signal_id}</code> sur la place et annuler ses ordres ouverts ? Confirmez sous <b>{seconds}</b> s — appuyez sur Confirmer ou envoyez /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…et {n} autres non affichés. Rouvrez /positions ou utilisez /close avec l’id du signal."
+  "telegram_positions_more": "…et {n} autres non affichés. Rouvrez /positions ou utilisez /close avec l’id du signal.",
+  "btn_review_unknown": "Vérifier",
+  "col_filled": "Exécuté",
+  "col_exchange_id": "Identifiant bourse",
+  "col_explanation": "Explication",
+  "unknown_explain_error": "Erreur enregistrée : {detail}",
+  "unknown_explain_no_exchange_id": "Cet ordre n’a pas d’identifiant de bourse.",
+  "unknown_explain_filled_zero": "La quantité exécutée est 0.",
+  "unknown_explain_not_on_exchange": "La recherche sur la bourse n’a trouvé aucun ordre correspondant ; il n’a presque certainement jamais existé sur la bourse.",
+  "unknown_explain_unconfirmed": "La bourse n’a pas encore confirmé cet ordre. Utilisez Vérifier pour relancer la recherche.",
+  "flash_unknown_reviewed": "L’ordre a été vérifié sur la bourse et cette ligne a été mise à jour avec le résultat réel.",
+  "flash_unknown_not_on_exchange": "La bourse n’a pas cet ordre. La ligne est passée à rejeté ; aucun fill ni position n’a été inventé.",
+  "error_unknown_missing": "Cet ordre non confirmé est introuvable.",
+  "error_unknown_review_failed": "Impossible de vérifier l’ordre sur la bourse : {reason}"
 }

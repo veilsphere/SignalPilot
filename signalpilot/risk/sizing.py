@@ -41,6 +41,7 @@ class MarketLimits:
     min_amount: float = 0.0
     min_cost: float = 0.0  # minimum notional in quote currency
     amount_step: float | None = None
+    amount_increment: str | None = None  # exact base increment, preferred over float step
 
 
 @dataclass(frozen=True)
@@ -84,11 +85,24 @@ def _valid_pct(value: object) -> float | None:
 
 
 def resolve_account_risk_pct(
-    signal: NormalizedSignal, settings: RiskSizingSettings
+    signal: NormalizedSignal,
+    settings: RiskSizingSettings,
+    *,
+    follow_api: bool = False,
 ) -> RiskPctChoice:
-    """override (by strategy_id) > signal.account_risk_pct > default; then clamp."""
+    """override (by strategy_id) > signal.account_risk_pct > default; then clamp.
+
+    When follow_api is on, the API risk is used as given (no local min/max clamp
+    and no local strategy override).
+    """
     raw: float | None
     source: RiskSource
+    if follow_api:
+        from_signal = _valid_pct(signal.account_risk_pct)
+        if from_signal is not None:
+            return RiskPctChoice(pct=from_signal, source="signal", clamped=False, raw=from_signal)
+        raw, source = settings.default_risk_pct, "default"
+        return RiskPctChoice(pct=raw, source=source, clamped=False, raw=raw)
     override = None
     if signal.strategy_id is not None:
         override = settings.overrides.get(normalize_strategy_key(signal.strategy_id))
@@ -126,6 +140,7 @@ def size_position(
     settings: RiskSizingSettings | None = None,
     limits: MarketLimits | None = None,
     leverage: int = 1,
+    follow_api: bool = False,
 ) -> SizingResult:
     """Compute order size for one signal. Pure: no logging, no book, no I/O."""
     if config.mode != "risk_pct":
@@ -133,7 +148,7 @@ def size_position(
     settings = settings or load_risk_settings()
     leverage = max(1, int(leverage))
     sid = signal.strategy_id
-    choice = resolve_account_risk_pct(signal, settings)
+    choice = resolve_account_risk_pct(signal, settings, follow_api=follow_api)
     base = {
         "strategy_id": sid,
         "account_risk_pct": choice.pct,
@@ -172,23 +187,39 @@ def size_position(
     base["effective_stop_distance_pct"] = eff_dist * 100.0
 
     notional = equity * (choice.pct / 100.0) / eff_dist
-    if config.max_notional_usdt is not None:
+    if not follow_api and config.max_notional_usdt is not None:
         notional = min(notional, config.max_notional_usdt)
-    qty = floor_to_step(notional / entry, limits.amount_step if limits else None)
+    raw_qty = notional / entry
+    step = None
+    if limits is not None:
+        step = limits.amount_increment or limits.amount_step
+    if follow_api and step:
+        from signalpilot.exchange.precision import snap_base_amount
+
+        snapped = snap_base_amount(
+            raw_qty,
+            amount_step=step,
+            min_amount=limits.min_amount if limits else None,
+        )
+        if not snapped.ok:
+            return _reject(snapped.reject_reason or "below_min_amount", **base)
+        qty = float(snapped.amount or 0.0)
+    else:
+        qty = floor_to_step(raw_qty, float(step) if step not in (None, "") else None)
 
     if limits is not None:
         if qty <= 0:
             return _reject("below_min_size", **base)
         if limits.min_amount and qty < limits.min_amount:
             return _reject("below_min_amount", **base)
-        if limits.min_cost and qty * entry < limits.min_cost:
+        if not follow_api and limits.min_cost and qty * entry < limits.min_cost:
             return _reject("below_min_cost", **base)
     if qty <= 0:
         return _reject("below_min_size", **base)
 
     notional = qty * entry
     margin = notional / leverage
-    if margin > equity:
+    if not follow_api and margin > equity:
         return _reject("margin_exceeds_equity", **base)
 
     return SizingResult(
@@ -228,6 +259,7 @@ class PositionSizer:
         equity: float,
         limits: MarketLimits | None = None,
         entry_ref: float | None = None,
+        follow_api: bool = False,
     ) -> SizingResult:
         if signal.id in self.book:
             res = _reject(
@@ -246,13 +278,14 @@ class PositionSizer:
             settings=self.settings,
             limits=limits,
             leverage=self.leverage,
+            follow_api=follow_api,
         )
         if not res.ok:
             self._log_skip(signal, res, equity)
             return res
 
         assert res.risk_usdt is not None and res.quantity is not None
-        if self.book.would_exceed(
+        if (not follow_api) and self.book.would_exceed(
             new_risk_usdt=res.risk_usdt,
             equity=equity,
             max_total_pct=self.settings.max_total_open_risk_pct,

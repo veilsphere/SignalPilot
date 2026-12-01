@@ -807,5 +807,18 @@
   "telegram_close_missing": "У этого сигнала нет открытой позиции или открытых ордеров.",
   "telegram_close_unavailable": "Ручное закрытие в этой сессии недоступно.",
   "telegram_confirm_close": "Закрыть <b>{symbol}</b> ({side}) сигнал <code>{signal_id}</code> на бирже и отменить открытые ордера? Подтвердите за <b>{seconds}</b> с — нажмите «Подтвердить» или отправьте /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…и ещё {n} не показаны. Снова откройте /positions или используйте /close с id сигнала."
+  "telegram_positions_more": "…и ещё {n} не показаны. Снова откройте /positions или используйте /close с id сигнала.",
+  "btn_review_unknown": "Проверить",
+  "col_filled": "Исполнено",
+  "col_exchange_id": "ID биржи",
+  "col_explanation": "Пояснение",
+  "unknown_explain_error": "Записанная ошибка: {detail}",
+  "unknown_explain_no_exchange_id": "У этой заявки нет биржевого идентификатора.",
+  "unknown_explain_filled_zero": "Исполненное количество равно 0.",
+  "unknown_explain_not_on_exchange": "Поиск на бирже не нашёл заявку, поэтому она почти наверняка никогда не существовала на бирже.",
+  "unknown_explain_unconfirmed": "Биржа ещё не подтвердила эту заявку. Нажмите «Проверить», чтобы повторить запрос.",
+  "flash_unknown_reviewed": "Заявка проверена на бирже, строка обновлена по реальному результату.",
+  "flash_unknown_not_on_exchange": "На бирже такой заявки нет. Строка обновлена как отклонённая; исполнение и позиция не создавались.",
+  "error_unknown_missing": "Эта неподтверждённая заявка не найдена.",
+  "error_unknown_review_failed": "Не удалось проверить заявку на бирже: {reason}"
 }

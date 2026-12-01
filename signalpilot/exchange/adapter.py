@@ -29,6 +29,10 @@ class MarketInfo:
     price_precision: int | None = None
     amount_step: float | None = None
     price_step: float | None = None
+    # Exact venue increment strings (e.g. KuCoin baseIncrement / priceIncrement).
+    # Prefer these over the float steps so size and price ticks are never mixed.
+    amount_increment: str | None = None
+    price_increment: str | None = None
     min_amount: float = 0.0
     min_cost: float = 0.0
     active: bool = True

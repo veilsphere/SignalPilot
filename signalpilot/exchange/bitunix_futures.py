@@ -29,6 +29,7 @@ from typing import Any, Literal
 
 import httpx
 
+from signalpilot.exchange.markets_cache import increment_string_from_precision
 from signalpilot.exchange.adapter import (
     CapabilityError,
     ExchangeError,
@@ -219,6 +220,8 @@ class BitunixFuturesAdapter:
                 price_precision=quote_prec,
                 amount_step=amount_step,
                 price_step=price_step,
+                amount_increment=increment_string_from_precision(base_prec),
+                price_increment=increment_string_from_precision(quote_prec),
                 min_amount=min_amount,
                 min_cost=0.0,
                 active=active,

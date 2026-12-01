@@ -275,3 +275,50 @@ def test_follow_api_keeps_denylist_sticky(tmp_path: Path) -> None:
     assert second == []
     conn.close()
 
+
+
+def test_follow_api_unknown_order_does_not_freeze_other_signals(tmp_path: Path) -> None:
+    """A failed/unknown order must not pause the rest of the book when follow_api is on."""
+    mgr, _broker = _paper_mgr(tmp_path / "unk", follow_api=True)
+    mgr.mark_reconciled()
+    mgr.start()
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id="mtb38a42bcfentry0",
+        exchange_order_id=None,
+        signal_id="38a42bcf",
+        leg="entry",
+        symbol="ETHFI/USDT",
+        side="buy",
+        status="unknown",
+        qty=19.214315,
+        filled=0.0,
+        price=1.0,
+    )
+    same = mgr.handle_signal_opened(_sig(id="38a42bcf", symbol="ETHFIUSDT"))
+    assert same["ok"] is False
+    assert same["reason"] == "unknown_order_block"
+    other = mgr.handle_signal_opened(_sig(id="other-live", symbol="BTCUSDT"))
+    assert other["ok"] is True, other
+
+
+def test_follow_api_off_unknown_order_still_freezes_others(tmp_path: Path) -> None:
+    mgr, _broker = _paper_mgr(tmp_path / "unk-off", follow_api=False)
+    mgr.mark_reconciled()
+    mgr.start()
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id="mtb38a42bcfentry0",
+        exchange_order_id=None,
+        signal_id="38a42bcf",
+        leg="entry",
+        symbol="ETHFI/USDT",
+        side="buy",
+        status="unknown",
+        qty=19.214315,
+        filled=0.0,
+        price=1.0,
+    )
+    other = mgr.handle_signal_opened(_sig(id="other-live", symbol="BTCUSDT"))
+    assert other["ok"] is False
+    assert other["reason"] == "unknown_orders_pending_reconcile"

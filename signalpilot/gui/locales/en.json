@@ -807,5 +807,18 @@
   "telegram_close_missing": "That signal has no open position or open orders.",
   "telegram_close_unavailable": "Manual close is unavailable in this session.",
   "telegram_confirm_close": "Close <b>{symbol}</b> ({side}) signal <code>{signal_id}</code> on the exchange and cancel its open orders? Confirm within <b>{seconds}s</b> — tap Confirm or send /confirm <code>{token}</code>.",
-  "telegram_positions_more": "…and {n} more not shown here. Open /positions again or use /close with the signal id."
+  "telegram_positions_more": "…and {n} more not shown here. Open /positions again or use /close with the signal id.",
+  "btn_review_unknown": "Review",
+  "col_filled": "Filled",
+  "col_exchange_id": "Exchange id",
+  "col_explanation": "Explanation",
+  "unknown_explain_error": "Recorded error: {detail}",
+  "unknown_explain_no_exchange_id": "This order has no exchange id.",
+  "unknown_explain_filled_zero": "Filled quantity is 0.",
+  "unknown_explain_not_on_exchange": "A lookup on the exchange found no matching order, so this almost certainly never existed on the exchange.",
+  "unknown_explain_unconfirmed": "The exchange has not confirmed this order yet. Use Review to check again.",
+  "flash_unknown_reviewed": "The order was checked against the exchange and this row was updated from the real result.",
+  "flash_unknown_not_on_exchange": "The exchange has no such order. This row was updated to rejected; no fill or position was invented.",
+  "error_unknown_missing": "That unconfirmed order was not found.",
+  "error_unknown_review_failed": "Could not check the order on the exchange: {reason}"
 }

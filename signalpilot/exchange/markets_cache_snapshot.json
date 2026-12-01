@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-01T00:00:00Z",
+  "note": "Regenerable seed only. Runtime must refresh from the live exchange. Rebuild with scripts/refresh_markets_cache_snapshot.py",
+  "markets": [
+    {
+      "venue": "kucoin",
+      "market_type": "spot",
+      "symbol": "ETHFI/USDT",
+      "amount_increment": "0.01",
+      "price_increment": "0.0001",
+      "min_amount": "1",
+      "min_cost": "0.1",
+      "quote_increment": "0.0001",
+      "fetched_at": "2026-12-01T00:00:00Z",
+      "source": "kucoin.spot.api.v2.symbols"
+    },
+    {
+      "venue": "kucoin",
+      "market_type": "spot",
+      "symbol": "BTC/USDT",
+      "amount_increment": "0.00000001",
+      "price_increment": "0.1",
+      "min_amount": "0.00001",
+      "min_cost": "0.1",
+      "quote_increment": "0.000001",
+      "fetched_at": "2026-12-01T00:00:00Z",
+      "source": "kucoin.spot.api.v2.symbols"
+    },
+    {
+      "venue": "kucoin",
+      "market_type": "spot",
+      "symbol": "ETH/USDT",
+      "amount_increment": "0.0000001",
+      "price_increment": "0.01",
+      "min_amount": "0.0001",
+      "min_cost": "0.01",
+      "quote_increment": "0.000001",
+      "fetched_at": "2026-12-01T00:00:00Z",
+      "source": "kucoin.spot.api.v2.symbols"
+    }
+  ]
+}

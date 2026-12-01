@@ -807,5 +807,18 @@
   "telegram_close_missing": "این سیگنال موقعیت باز یا سفارش بازی ندارد.",
   "telegram_close_unavailable": "بستن دستی در این نشست در دسترس نیست.",
   "telegram_confirm_close": "موقعیت <b>{symbol}</b> ({side}) سیگنال <code>{signal_id}</code> در صرافی بسته شود و سفارش‌های بازش لغو شوند؟ تا <b>{seconds}</b> ثانیه تأیید کنید — «تأیید» را بزنید یا /confirm <code>{token}</code> بفرستید.",
-  "telegram_positions_more": "…و {n} مورد دیگر اینجا نشان داده نشد. دوباره /positions را باز کنید یا /close را با شناسه سیگنال بفرستید."
+  "telegram_positions_more": "…و {n} مورد دیگر اینجا نشان داده نشد. دوباره /positions را باز کنید یا /close را با شناسه سیگنال بفرستید.",
+  "btn_review_unknown": "بررسی",
+  "col_filled": "پرشده",
+  "col_exchange_id": "شناسهٔ صرافی",
+  "col_explanation": "توضیح",
+  "unknown_explain_error": "خطای ثبت‌شده: {detail}",
+  "unknown_explain_no_exchange_id": "این سفارش شناسهٔ صرافی ندارد.",
+  "unknown_explain_filled_zero": "مقدار پرشده صفر است.",
+  "unknown_explain_not_on_exchange": "جست‌وجو در صرافی سفارشی پیدا نکرد؛ بنابراین تقریباً مطمئن است که این سفارش هرگز روی صرافی ساخته نشده است.",
+  "unknown_explain_unconfirmed": "صرافی هنوز این سفارش را تأیید نکرده است. برای بررسی دوباره دکمهٔ بررسی را بزنید.",
+  "flash_unknown_reviewed": "سفارش در صرافی بررسی شد و این ردیف با نتیجهٔ واقعی به‌روز شد.",
+  "flash_unknown_not_on_exchange": "در صرافی چنین سفارشی نیست. وضعیت ردیف به ردشده به‌روز شد؛ هیچ پرشدگی یا موقعیتی ساخته نشد.",
+  "error_unknown_missing": "آن سفارش تأییدنشده پیدا نشد.",
+  "error_unknown_review_failed": "بررسی سفارش در صرافی ممکن نشد: {reason}"
 }

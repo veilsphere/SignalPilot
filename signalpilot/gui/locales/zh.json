@@ -807,5 +807,18 @@
   "telegram_close_missing": "该信号没有未平仓位或未完成订单。",
   "telegram_close_unavailable": "此会话无法手动平仓。",
   "telegram_confirm_close": "在交易所平掉 <b>{symbol}</b>（{side}）信号 <code>{signal_id}</code> 并取消未完成订单？请在 <b>{seconds}</b> 秒内确认 — 点确认或发送 /confirm <code>{token}</code>。",
-  "telegram_positions_more": "……另有 {n} 条未显示。请再次打开 /positions，或使用带信号 ID 的 /close。"
+  "telegram_positions_more": "……另有 {n} 条未显示。请再次打开 /positions，或使用带信号 ID 的 /close。",
+  "btn_review_unknown": "核对",
+  "col_filled": "已成交",
+  "col_exchange_id": "交易所编号",
+  "col_explanation": "说明",
+  "unknown_explain_error": "已记录的错误：{detail}",
+  "unknown_explain_no_exchange_id": "此订单没有交易所编号。",
+  "unknown_explain_filled_zero": "成交数量为 0。",
+  "unknown_explain_not_on_exchange": "在交易所查询不到对应订单，因此几乎可以确定该订单从未在交易所存在。",
+  "unknown_explain_unconfirmed": "交易所尚未确认此订单。请点击“核对”再次查询。",
+  "flash_unknown_reviewed": "已向交易所核对订单，并已按真实结果更新此行。",
+  "flash_unknown_not_on_exchange": "交易所没有该订单。此行已更新为已拒绝；未虚构任何成交或持仓。",
+  "error_unknown_missing": "未找到该未确认订单。",
+  "error_unknown_review_failed": "无法在交易所核对订单：{reason}"
 }

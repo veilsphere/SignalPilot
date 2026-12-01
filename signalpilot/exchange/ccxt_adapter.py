@@ -23,6 +23,7 @@ from signalpilot.exchange.capabilities import (
 )
 from signalpilot.risk.sizing import floor_to_step
 from signalpilot.secrets import Secrets
+from signalpilot.exchange.markets_cache import apply_increments_to_info, extract_from_ccxt_market
 
 logger = logging.getLogger(__name__)
 
@@ -193,17 +194,20 @@ class CcxtExchangeAdapter:
                     price_step = float(p) if float(p) < 1 else 10 ** (-int(p))
             except Exception:
                 price_step = None
+            extracted = extract_from_ccxt_market(market)
             info = MarketInfo(
                 symbol=symbol,
                 base=str(market.get("base") or ""),
                 quote=str(market.get("quote") or ""),
                 amount_step=amount_step,
                 price_step=price_step,
+                amount_increment=extracted.get("amount_increment"),
+                price_increment=extracted.get("price_increment"),
                 min_amount=float(amount_limits.get("min") or 0.0),
                 min_cost=float(cost_limits.get("min") or 0.0),
                 active=bool(market.get("active", True)),
             )
-            out[symbol] = info
+            out[symbol] = apply_increments_to_info(info, extracted)
         self._markets = out
         return dict(out)
 

@@ -20,16 +20,51 @@
         <thead>
           <tr>
             <th data-sort>{{ t("col_client_id") }}</th>
+            <th data-sort>{{ t("col_symbol") }}</th>
             <th data-sort>{{ t("col_leg") }}</th>
             <th data-sort>{{ t("col_signal") }}</th>
+            <th data-sort>{{ t("col_exchange_id") }}</th>
+            <th data-sort data-type="num">{{ t("col_qty") }}</th>
+            <th data-sort data-type="num">{{ t("col_filled") }}</th>
+            <th>{{ t("col_explanation") }}</th>
+            <th>{{ t("col_actions") }}</th>
           </tr>
         </thead>
         <tbody>
         {% for r in rows %}
           <tr>
             <td>{{ r.client_order_id }}</td>
+            <td>{{ r.symbol or "—" }}</td>
             <td>{{ r.leg or "—" }}</td>
             <td>{{ r.signal_id or "—" }}</td>
+            <td>{{ r.exchange_order_id or "—" }}</td>
+            <td class="tabular-nums">{{ r.qty if r.qty is not none else "—" }}</td>
+            <td class="tabular-nums">{{ r.filled if r.filled is not none else "—" }}</td>
+            <td>
+              <div class="stack-sm">
+                {% if r.stored_detail %}
+                <p>{{ t("unknown_explain_error").replace("{detail}", r.stored_detail) }}</p>
+                {% endif %}
+                {% if not r.has_exchange_id %}
+                <p>{{ t("unknown_explain_no_exchange_id") }}</p>
+                {% endif %}
+                {% if r.filled == 0 or r.filled == 0.0 %}
+                <p>{{ t("unknown_explain_filled_zero") }}</p>
+                {% endif %}
+                {% if r.almost_never_existed or r.lookup_empty %}
+                <p>{{ t("unknown_explain_not_on_exchange") }}</p>
+                {% else %}
+                <p>{{ t("unknown_explain_unconfirmed") }}</p>
+                {% endif %}
+              </div>
+            </td>
+            <td>
+              <form method="post" action="/system/unknown/review" class="stack-sm">
+                <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+                <input type="hidden" name="client_order_id" value="{{ r.client_order_id }}" />
+                <button class="btn" type="submit">{{ t("btn_review_unknown") }}</button>
+              </form>
+            </td>
           </tr>
         {% endfor %}
         </tbody>

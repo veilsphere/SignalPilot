@@ -807,5 +807,18 @@
   "telegram_close_missing": "Bu sinyalin açık konumu veya açık emri yok.",
   "telegram_close_unavailable": "Bu oturumda elle kapatma kullanılamıyor.",
   "telegram_confirm_close": "<b>{symbol}</b> ({side}) sinyal <code>{signal_id}</code> borsada kapatılsın ve açık emirler iptal edilsin mi? <b>{seconds}</b> sn içinde onaylayın — Onay'a dokunun veya /confirm <code>{token}</code> gönderin.",
-  "telegram_positions_more": "…ve burada gösterilmeyen {n} konum daha. /positions komutunu tekrar açın veya sinyal kimliğiyle /close kullanın."
+  "telegram_positions_more": "…ve burada gösterilmeyen {n} konum daha. /positions komutunu tekrar açın veya sinyal kimliğiyle /close kullanın.",
+  "btn_review_unknown": "İncele",
+  "col_filled": "Gerçekleşen",
+  "col_exchange_id": "Borsa kimliği",
+  "col_explanation": "Açıklama",
+  "unknown_explain_error": "Kayıtlı hata: {detail}",
+  "unknown_explain_no_exchange_id": "Bu emrin borsa kimliği yok.",
+  "unknown_explain_filled_zero": "Gerçekleşen miktar 0.",
+  "unknown_explain_not_on_exchange": "Borsada eşleşen emir bulunamadı; bu emir büyük olasılıkla borsada hiç oluşmadı.",
+  "unknown_explain_unconfirmed": "Borsa bu emri henüz doğrulamadı. Yeniden kontrol için İncele’ye basın.",
+  "flash_unknown_reviewed": "Emir borsada kontrol edildi ve bu satır gerçek sonuca göre güncellendi.",
+  "flash_unknown_not_on_exchange": "Borsada böyle bir emir yok. Satır reddedildi olarak güncellendi; gerçekleşme veya pozisyon uydurulmadı.",
+  "error_unknown_missing": "Bu doğrulanmamış emir bulunamadı.",
+  "error_unknown_review_failed": "Emir borsada kontrol edilemedi: {reason}"
 }

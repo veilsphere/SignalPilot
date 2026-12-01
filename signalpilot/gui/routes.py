@@ -104,6 +104,8 @@ from signalpilot.gui.overview_data import (
 from signalpilot.gui.presets import apply_preset, list_preset_ids
 from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.secrets import (
+    SecretsError,
+    load_secrets,
     ENV_EXCHANGE_API_KEY,
     ENV_EXCHANGE_API_SECRET,
     ENV_EXCHANGE_PASSPHRASE,
@@ -152,6 +154,8 @@ _ERROR_KEYS = {
     "close_failed": "error_close_failed",
     "close_missing": "error_close_missing",
     "close_no_signal": "error_close_no_signal",
+    "unknown_missing": "error_unknown_missing",
+    "unknown_review_failed": "error_unknown_review_failed",
 }
 
 _FLASH_KEYS = {
@@ -163,6 +167,8 @@ _FLASH_KEYS = {
     "telegram_saved": "telegram_flash_saved",
     "telegram_test": "telegram_flash_test_sent",
     "closed": "flash_position_closed",
+    "unknown_reviewed": "flash_unknown_reviewed",
+    "unknown_not_on_exchange": "flash_unknown_not_on_exchange",
 }
 
 logger = logging.getLogger(__name__)
@@ -276,6 +282,7 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/system/telegram/save": "/system/telegram",
     "/system/telegram/test": "/system/telegram",
     "/system/positions/close": "/system/positions",
+    "/system/unknown/review": "/system/unknown",
 }
 
 
@@ -1441,12 +1448,91 @@ def system_unknown(request: Request) -> Any:
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
         unresolved = count_unresolved_unknown(conn)
-        rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
+        raw_rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
             conn, "UNKNOWN"
         )
+        from signalpilot.execution.unknown_explain import enrich_unknown_rows
+
+        rows = enrich_unknown_rows(conn, raw_rows)
     finally:
         conn.close()
     return _system_template(request, "system/unknown.html", unresolved=unresolved, rows=rows)
+
+
+@router.get("/system/unknown/review")
+def system_unknown_review_get(request: Request) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return redirect_post_only_form_get(request)
+
+
+@router.post("/system/unknown/review")
+def system_unknown_review(
+    request: Request,
+    csrf_token: str = Form(...),
+    client_order_id: str = Form(""),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    cid = (client_order_id or "").strip()
+    if not cid:
+        return RedirectResponse("/system/unknown?error=unknown_missing", status_code=303)
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    load_env_file(request.app.state.env_path)
+    from signalpilot.execution.reconcile_unknown import review_unknown_order
+
+    conn = db_conn_for_cfg(cfg, data_dir)
+    adapter = None
+    try:
+        try:
+            secrets = load_secrets(require_mtb=False, require_exchange=cfg.mode.value in {"live", "testnet"})
+            adapter = create_adapter(cfg, secrets)
+            if hasattr(adapter, "connect"):
+                adapter.connect()
+        except SecretsError as exc:
+            from urllib.parse import quote as _quote
+
+            return RedirectResponse(
+                f"/system/unknown?error=unknown_review_failed&reason={_quote(str(exc), safe='')}",
+                status_code=303,
+            )
+        result = review_unknown_order(conn, adapter, cid)
+        from signalpilot.operator_audit import append_operator_audit
+
+        append_operator_audit(
+            conn,
+            action="unknown_order_review",
+            category="trading",
+            actor="admin",
+            source="dashboard",
+            detail=cid,
+            reason=str(result.get("outcome") or result.get("reason") or ""),
+        )
+    finally:
+        if adapter is not None and hasattr(adapter, "close"):
+            try:
+                adapter.close()
+            except Exception:
+                pass
+        conn.close()
+    if not result.get("ok"):
+        reason = str(result.get("reason") or "review_failed")
+        if reason in {"not_found", "missing_client_order_id", "not_unknown"}:
+            return RedirectResponse("/system/unknown?error=unknown_missing", status_code=303)
+        from urllib.parse import quote as _quote
+        err = result.get("error") or reason
+        return RedirectResponse(
+            f"/system/unknown?error=unknown_review_failed&reason={_quote(str(err), safe='')}",
+            status_code=303,
+        )
+    flash = "unknown_not_on_exchange" if result.get("outcome") == "not_on_exchange" else "unknown_reviewed"
+    return RedirectResponse(f"/system/unknown?flash={flash}", status_code=303)
 
 
 @router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
