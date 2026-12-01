@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "O worker de trading não iniciou. O painel não conseguiu controlar o serviço.",
+  "error_stop_failed": "O worker de trading não parou. O painel não conseguiu controlar o serviço.",
   "filters_follow_api": "Seguir a API",
   "filters_follow_api_hint": "Quando ativado, cada sinal ativo ou ao vivo do MyTraderBot é executado. Se a API informar que o sinal foi fechado, cancelado ou fechado manualmente, a posição correspondente na corretora é fechada imediatamente e as ordens abertas são canceladas. Filtros locais extras (regime, espera de reconciliação, limites de carteira ou símbolo, idade do sinal, pausas automáticas de entrada) são ignorados. Rótulos de papel ou inativo da API continuam respeitados. O corte de emergência e uma emergência que você ligar ainda valem. O padrão é desligado.",
   "btn_close_position": "Fechar posição",

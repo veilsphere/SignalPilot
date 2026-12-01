@@ -148,6 +148,7 @@ _ERROR_KEYS = {
     "telegram_test": "telegram_error_test",
     "telegram_settings": "telegram_error_settings",
     "start_failed": "error_start_failed",
+    "stop_failed": "error_stop_failed",
     "close_failed": "error_close_failed",
     "close_missing": "error_close_missing",
     "close_no_signal": "error_close_no_signal",
@@ -1081,7 +1082,12 @@ def control_stop(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
     if bad:
         return bad
     _, _, data_dir = _paths(request)
-    BotController(data_dir).stop()
+    stopped = BotController(data_dir).stop()
+    if stopped.running:
+        _audit_event(
+            request, action="worker_stop_failed", category="errors", source="dashboard"
+        )
+        return RedirectResponse("/?error=stop_failed", status_code=303)
     _audit_event(request, action="worker_stop", category="system", source="dashboard")
     return RedirectResponse("/?flash=stopped", status_code=303)
 

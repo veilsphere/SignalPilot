@@ -115,7 +115,12 @@ class BotController:
         # dashboard. Non-live start() still disarms when leaving live mode.
         if self._unit:
             unit_stop(self._unit)
-            time.sleep(0.2)
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                current = self.status()
+                if not current.running:
+                    return current
+                time.sleep(0.15)
             return self.status()
 
         pid = self._read_pid()

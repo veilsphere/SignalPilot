@@ -13,6 +13,7 @@ from signalpilot.execution.manager import ExecutionManager
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import KillReason, OpenPosition, RiskGuard
 from signalpilot.signals.filters import apply_filters
+from signalpilot.signals.poller import SignalPoller
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel, normalize_signal
 from signalpilot.signals.webhook import parse_webhook_body
 from signalpilot.storage import db as storage
@@ -221,3 +222,56 @@ def test_follow_api_paper_and_shadow_cannot_place_real_orders(tmp_path: Path) ->
     assert result["ok"] is False
     # The live/testnet inner adapter must not receive create or cancel.
     assert inner.account.orders == before_orders
+
+
+def test_follow_api_rechecks_sticky_too_old_skip(tmp_path: Path) -> None:
+    """A live-channel too_old skip must be retried after follow_api is turned on."""
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    stale_at = now - timedelta(seconds=400)
+    signal = _sig(id="stale-live", created_at=stale_at, raw={"id": "stale-live", "source": "library_signal_active"})
+    conn = storage.connect(tmp_path / "skip.db")
+    storage.init_schema(conn)
+
+    class _NoClient:
+        def close(self) -> None:
+            return None
+
+    off_cfg = SignalsFilterConfig(follow_api=False, max_age_seconds=300)
+    poller = SignalPoller(_NoClient(), conn, off_cfg, refresh_truncated=False, poll_regime=False)
+    first = poller.process_signal(signal, now=now)
+    assert first and first[0].kind == "SignalSkipped"
+    assert first[0].reason == "too_old"
+
+    # Same payload, still off: sticky skip, no new event.
+    second = poller.process_signal(signal, now=now)
+    assert second == []
+
+    on_cfg = SignalsFilterConfig(follow_api=True, max_age_seconds=300)
+    poller_on = SignalPoller(_NoClient(), conn, on_cfg, refresh_truncated=False, poll_regime=False)
+    retried = poller_on.process_signal(signal, now=now)
+    assert retried and retried[0].kind == "SignalOpened"
+    row = storage.get_processed(conn, "stale-live")
+    assert row is not None
+    assert row.skip_reason is None
+    conn.close()
+
+
+def test_follow_api_keeps_denylist_sticky(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    signal = _sig(id="banned", symbol="ETHUSDT", created_at=now)
+    conn = storage.connect(tmp_path / "deny.db")
+    storage.init_schema(conn)
+
+    class _NoClient:
+        def close(self) -> None:
+            return None
+
+    cfg = SignalsFilterConfig(follow_api=True, symbol_deny=["ETH/USDT"])
+    poller = SignalPoller(_NoClient(), conn, cfg, refresh_truncated=False, poll_regime=False)
+    first = poller.process_signal(signal, now=now)
+    assert first and first[0].kind == "SignalSkipped"
+    assert first[0].reason == "symbol_denied"
+    second = poller.process_signal(signal, now=now)
+    assert second == []
+    conn.close()
+

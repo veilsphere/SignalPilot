@@ -265,8 +265,37 @@ def test_start_stop_routes(client_loopback: TestClient, monkeypatch: pytest.Monk
     r2 = client_loopback.post(
         "/control/stop", data={"csrf_token": token}, follow_redirects=False
     )
-    assert r2.status_code == 303 and "stopped" in r2.headers["location"]
+    assert r2.status_code == 303 and "flash=stopped" in r2.headers["location"]
+    assert "error=stop_failed" not in r2.headers["location"]
     assert calls == ["start", "stop"]
+
+
+def test_control_stop_is_honest_when_unit_stays_up(
+    client_loopback: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FakeCtl:
+        def __init__(self, data_dir: Path) -> None:
+            self.data_dir = data_dir
+
+        def stop(self, *a: Any, **k: Any) -> Any:
+            return MagicMock(running=True, pid=99)
+
+        def status(self) -> Any:
+            return MagicMock(running=True, pid=99)
+
+        def read_log_tail(self, **k: Any) -> str:
+            return ""
+
+    monkeypatch.setattr("signalpilot.gui.routes.BotController", FakeCtl)
+    client_loopback.get("/view/pro", follow_redirects=False)
+    page = client_loopback.get("/")
+    token = _csrf(page.text)
+    r = client_loopback.post(
+        "/control/stop", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert "error=stop_failed" in r.headers["location"]
+    assert "flash=stopped" not in r.headers["location"]
 
 
 def test_test_connection_is_read_only_with_mocked_adapters(

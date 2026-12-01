@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "取引ワーカーを起動できませんでした。ダッシュボードからトレーダーサービスを操作できませんでした。",
+  "error_stop_failed": "取引ワーカーを停止できませんでした。ダッシュボードからトレーダーサービスを操作できませんでした。",
   "filters_follow_api": "APIに従う",
   "filters_follow_api_hint": "オンにすると、有効またはライブの MyTraderBot シグナルはすべて執行されます。API がシグナルの終了・取消・手動決済を報告した場合、取引所の該当ポジションを直ちに決済し、未約定注文を取り消します。ローカルの追加フィルタ（レジーム、照合待ち、ポートフォリオ／銘柄上限、シグナルの経過時間、自動の新規停止）はスキップされます。API のペーパーまたは無効ラベルは引き続き守られます。ご自身のキルスイッチと、ご自身で入れた緊急停止は有効です。既定はオフです。",
   "btn_close_position": "ポジションを決済",

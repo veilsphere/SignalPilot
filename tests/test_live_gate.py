@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -73,3 +74,58 @@ def test_cli_pause_resume_stop_are_honest() -> None:
         assert "not implemented" in result.output.lower()
         assert "dashboard" in result.output.lower() or "telegram" in result.output.lower()
         assert "stub (Phase 4)" not in result.output
+
+
+def test_paper_once_skips_telegram_poll(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNALPILOT_ENV_FILE", "")
+    monkeypatch.setenv("SIGNALPILOT_TELEGRAM_BOT_TOKEN", "test-bot-token")
+    monkeypatch.delenv("SIGNALPILOT_MTB_API_KEY", raising=False)
+    monkeypatch.delenv("MTB_API_KEY", raising=False)
+    monkeypatch.setattr("signalpilot.secrets._from_keyring", lambda name: None)
+
+    def _boom(*_a, **_k):  # pragma: no cover - must not be called
+        raise AssertionError("Telegram poll must not start on start --once")
+
+    monkeypatch.setattr("signalpilot.notify.telegram_poll.TelegramPollService", _boom)
+    cfg = tmp_path / "paper.yaml"
+    cfg.write_text(
+        f"mode: paper\ndata_dir: {tmp_path.as_posix()}\n"
+        "notifications:\n  enabled: true\n  telegram: true\n",
+        encoding="utf-8",
+    )
+    result = runner.invoke(app, ["start", "--config", str(cfg), "--once"])
+    assert result.exit_code == 0, result.output
+    assert "mode=paper" in result.output
+
+
+def test_paper_once_times_out_instead_of_hanging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNALPILOT_ENV_FILE", "")
+    monkeypatch.setenv("SIGNALPILOT_MTB_API_KEY", "mtb_live_test")
+    for var in ("SIGNALPILOT_TELEGRAM_BOT_TOKEN", "MTB_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("signalpilot.secrets._from_keyring", lambda name: None)
+    monkeypatch.setattr("signalpilot.cli.ONCE_POLL_TIMEOUT_SECONDS", 0.2)
+
+    class FakeClient:
+        def __init__(self, *a: object, **k: object) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    def _hang(self, *, once: bool = False, **k: object):  # noqa: ANN001
+        time.sleep(5)
+        return []
+
+    monkeypatch.setattr("signalpilot.cli.MtbClient", FakeClient)
+    monkeypatch.setattr("signalpilot.cli.SignalPoller.watch", _hang)
+    cfg = tmp_path / "paper.yaml"
+    cfg.write_text(f"mode: paper\ndata_dir: {tmp_path.as_posix()}\n", encoding="utf-8")
+    result = runner.invoke(app, ["start", "--config", str(cfg), "--once"])
+    assert result.exit_code == 1, result.output
+    assert "timed out" in result.output.lower()
+

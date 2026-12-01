@@ -87,16 +87,23 @@ class SignalPoller:
 
         prior_skip = storage.should_skip_unchanged(self.conn, signal.id, raw_hash)
         if prior_skip:
-            storage.upsert_processed(
-                self.conn,
-                signal_id=signal.id,
-                status=signal.status,
-                raw_hash=raw_hash,
-                skip_reason=prior_skip,
-                symbol=signal.symbol,
-                side=signal.side,
+            from signalpilot.execution.follow_api import (
+                follow_api_enabled,
+                should_recheck_skip_under_follow_api,
             )
-            return events
+
+            follow = follow_api_enabled(self.app_config or self.filters)
+            if not (follow and should_recheck_skip_under_follow_api(prior_skip)):
+                storage.upsert_processed(
+                    self.conn,
+                    signal_id=signal.id,
+                    status=signal.status,
+                    raw_hash=raw_hash,
+                    skip_reason=prior_skip,
+                    symbol=signal.symbol,
+                    side=signal.side,
+                )
+                return events
 
         # Closed / cancelled / expired rows skip open-trade filters but still emit updates.
         if signal.status in ("closed", "cancelled", "expired"):
@@ -170,6 +177,9 @@ class SignalPoller:
             skip_reason=None,
             symbol=signal.symbol,
             side=signal.side,
+            # Same-payload follow-API recheck must drop the sticky skip,
+            # otherwise the next cycle would treat the accepted row as skipped.
+            clear_skip=True,
         )
 
         if is_new or (existing and existing.skip_reason):

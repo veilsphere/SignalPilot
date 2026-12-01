@@ -32,7 +32,7 @@ def _ctl_argv(*args: str) -> list[str]:
     return ["sudo", "-n", str(ctl), *args]
 
 
-_ACTIVE_STATES = frozenset({"active", "activating", "reloading"})
+_ACTIVE_STATES = frozenset({"active", "activating", "reloading", "deactivating"})
 
 
 def _probe_from_proc(proc: subprocess.CompletedProcess[str]) -> UnitProbe | None:
@@ -111,6 +111,12 @@ def unit_stop(unit: str) -> bool:
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warning("trader unit stop failed: %s", exc)
         return False
+    if proc.returncode != 0:
+        logger.warning(
+            "trader unit stop exit=%s stderr=%s",
+            proc.returncode,
+            (proc.stderr or "").strip()[:200],
+        )
     return proc.returncode == 0
 
 

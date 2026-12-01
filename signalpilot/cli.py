@@ -32,6 +32,38 @@ from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
 
+# start --once is a smoke/one-shot cycle. A real MTB key in env/keyring would
+# otherwise start a long poll (and possibly Telegram getUpdates) and appear hung.
+ONCE_POLL_TIMEOUT_SECONDS = 60.0
+ONCE_MTB_TIMEOUT_SECONDS = 10.0
+
+
+def _run_poller_once(poller: SignalPoller, *, timeout: float) -> None:
+    """Run a single poll cycle and abort if the MTB walk exceeds ``timeout``."""
+    done = threading.Event()
+    held: dict[str, BaseException | None] = {"exc": None}
+
+    def _target() -> None:
+        try:
+            poller.watch(once=True)
+        except BaseException as exc:  # noqa: BLE001 — propagate after join
+            held["exc"] = exc
+        finally:
+            done.set()
+
+    thread = threading.Thread(target=_target, name="signalpilot-once-poll", daemon=True)
+    thread.start()
+    if not done.wait(timeout):
+        typer.echo(
+            f"start --once timed out after {timeout:.0f}s waiting for the MTB poll; exiting.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    exc = held["exc"]
+    if exc is not None:
+        raise exc
+
+
 app = typer.Typer(
     name="signalpilot",
     help=(
@@ -281,7 +313,9 @@ def start(
 
         tg_stop = threading.Event()
         tg_service = None
-        if cfg.notifications.enabled and cfg.notifications.telegram:
+        # --once must not start getUpdates: it can collide with the dedicated
+        # telegram worker and keep the one-shot process from exiting cleanly.
+        if (not once) and cfg.notifications.enabled and cfg.notifications.telegram:
             from signalpilot.notify.telegram import TelegramNotifier
             from signalpilot.notify.telegram_bridge import (
                 context_from_db,
@@ -334,6 +368,7 @@ def start(
                 api_key=secrets.mtb_api_key,
                 rate_limit_per_minute=cfg.signals.rate_limit_per_minute,
                 user_agent=f"signalpilot/{__version__}",
+                timeout_seconds=ONCE_MTB_TIMEOUT_SECONDS if once else 30.0,
             )
 
         def _on_event(event: SignalEvent) -> None:
@@ -377,7 +412,10 @@ def start(
                     time.sleep(max(5, cfg.signals.poll_interval_seconds))
             else:
                 poller = SignalPoller(client, conn, cfg, on_event=_on_event)
-                poller.watch(once=once)
+                if once:
+                    _run_poller_once(poller, timeout=ONCE_POLL_TIMEOUT_SECONDS)
+                else:
+                    poller.watch(once=False)
         except MtbAuthError as exc:
             typer.echo(f"MTB auth error HTTP {exc.status_code}: {exc.body}", err=True)
             raise typer.Exit(code=1) from exc

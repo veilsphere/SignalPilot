@@ -2,6 +2,14 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Bug hunt (dashboard stop honesty, follow-API too_old, start --once) (2026-12-01)
+
+- Dashboard Stop no longer flashes "stopped" without checking the trader unit. `BotController.stop` waits out `deactivating` and returns the real unit status; a unit that stays up redirects with `error=stop_failed` (all 12 locales). Telegram stop already re-checked status and now inherits the same wait.
+- Follow-API now re-evaluates sticky local-filter skips (`too_old`, score, strategy/side allowlists, missing SL/TP, …) so a live-channel row skipped as too old before the option was turned on can still be entered. Operator symbol denylist, paper-channel, and inactive labels stay sticky.
+- `signalpilot start --once` no longer starts Telegram getUpdates, uses a shorter MTB HTTP timeout, and exits with an error if the one-shot poll exceeds 60s — so an MTB key in env/keyring cannot hang a paper smoke run.
+- Public dashboard HTTP without TLS is still documented only (no TLS setup invented). Packaged default mode remains paper; `follow_api` packaged default remains off.
+- Tests: `tests/test_botctl_systemd.py`, `tests/test_gui.py`, `tests/test_follow_api.py`, `tests/test_live_gate.py`; pytest **626** passed.
+
 ### Installer and operator docs for a fresh server install (2026-12-01)
 
 - Packaged GUI and Telegram units omit `NoNewPrivileges` and set `SIGNALPILOT_TRADER_UNIT=signalpilot-trader.service`; status uses unprivileged `systemctl is-active`. The trader unit keeps `NoNewPrivileges=true`.

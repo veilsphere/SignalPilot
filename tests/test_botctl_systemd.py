@@ -68,3 +68,40 @@ def test_install_script_does_not_stop_trader() -> None:
     assert "systemctl stop signalpilot-trader.service" not in script
     assert "systemctl disable signalpilot-trader.service" in script
     assert "leaving it running" in script
+
+
+def test_stop_reports_running_when_unit_stays_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop must not pretend the unit is down when is-active stays active."""
+    monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
+    monkeypatch.setattr("signalpilot.gui.botctl.time.sleep", lambda _s: None)
+    with patch("signalpilot.gui.botctl.unit_stop", return_value=True):
+        with patch("signalpilot.gui.botctl.unit_is_running") as probe:
+            probe.return_value = type("P", (), {"running": True, "active_state": "active"})()
+            status = BotController(tmp_path).stop(timeout=0.01)
+    assert status.running is True
+
+
+def test_stop_waits_through_deactivating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
+    monkeypatch.setattr("signalpilot.gui.botctl.time.sleep", lambda _s: None)
+    probes = [
+        type("P", (), {"running": True, "active_state": "deactivating"})(),
+        type("P", (), {"running": False, "active_state": "inactive"})(),
+    ]
+
+    def _probe(_unit: str):
+        return probes.pop(0) if probes else type("P", (), {"running": False, "active_state": "inactive"})()
+
+    with patch("signalpilot.gui.botctl.unit_stop", return_value=True):
+        with patch("signalpilot.gui.botctl.unit_is_running", side_effect=_probe):
+            status = BotController(tmp_path).stop(timeout=2.0)
+    assert status.running is False
+
+
+def test_deactivating_unit_counts_as_running() -> None:
+    from signalpilot.gui.trader_systemd import UnitProbe, _probe_from_proc
+
+    proc = type("R", (), {"stdout": "deactivating\n", "stderr": "", "returncode": 0})()
+    probe = _probe_from_proc(proc)
+    assert probe == UnitProbe(running=True, active_state="deactivating")
+

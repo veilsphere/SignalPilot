@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "거래 워커가 시작되지 않았습니다. 대시보드가 트레이더 서비스를 제어하지 못했습니다.",
+  "error_stop_failed": "거래 워커가 중지되지 않았습니다. 대시보드가 트레이더 서비스를 제어하지 못했습니다.",
   "filters_follow_api": "API를 따름",
   "filters_follow_api_hint": "켜면 활성 또는 라이브 MyTraderBot 신호를 모두 실행합니다. API가 신호가 종료, 취소 또는 수동 종료되었다고 알리면 거래소의 해당 포지션을 바로 닫고 미체결 주문을 취소합니다. 로컬 추가 필터(레짐, 대사 대기, 포트폴리오/심볼 한도, 신호 경과 시간, 자동 진입 일시 중지)는 건너뜁니다. API의 페이퍼 또는 비활성 표시는 그대로 따릅니다. 직접 켠 킬 스위치와 비상 정지는 계속 적용됩니다. 기본값은 꺼짐입니다.",
   "btn_close_position": "포지션 종료",

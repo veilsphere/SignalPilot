@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "交易工作进程未能启动。控制面板无法控制交易服务。",
+  "error_stop_failed": "交易工作进程未能停止。控制面板无法控制交易服务。",
   "filters_follow_api": "跟随 API",
   "filters_follow_api_hint": "开启后，将执行每一个处于活跃或实盘状态的 MyTraderBot 信号；若 API 报告信号已关闭、已取消或被手动关闭，则立即在交易所平仓并取消未完成订单。本地额外过滤（市场状态、对账等待、组合或品种上限、信号时效、自动暂停开仓）会被跳过。API 标记为模拟或未启用的信号仍不会在实盘下单。你打开的紧急停止和紧急状态仍然有效。默认关闭。",
   "btn_close_position": "平仓",

@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "The trading worker did not start. The dashboard could not control the trader service.",
+  "error_stop_failed": "The trading worker did not stop. The dashboard could not control the trader service.",
   "filters_follow_api": "Follow the API",
   "filters_follow_api_hint": "When this is on, every active or live MyTraderBot signal is executed, and if the API reports a signal closed, cancelled, or closed by hand, the matching exchange position is closed and its open orders are cancelled immediately. Local extra filters (regime, reconcile hold, portfolio or symbol caps, signal age, automatic entry pauses) are skipped. Paper or inactive API labels are still respected. Your kill switch and an emergency you turn on still apply. This stays off unless you enable it.",
   "btn_close_position": "Close position",

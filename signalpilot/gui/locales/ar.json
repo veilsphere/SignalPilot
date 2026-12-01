@@ -789,6 +789,7 @@
   "skip_reason_site_paper": "MyTraderBot marked this as a paper-channel signal, so it was not taken in live mode",
   "skip_reason_signal_inactive": "MyTraderBot marked this signal inactive, so it was not taken",
   "error_start_failed": "لم يبدأ عامل التداول. تعذّر على لوحة التحكم التحكم في خدمة التداول.",
+  "error_stop_failed": "لم يتوقف عامل التداول. تعذّر على لوحة التحكم التحكم في خدمة التداول.",
   "filters_follow_api": "اتباع واجهة API",
   "filters_follow_api_hint": "عند التفعيل تُنفَّذ كل إشارات MyTraderBot النشطة أو الحية، وإذا أبلغ الـ API أن الإشارة أُغلقت أو أُلغيت أو أُغلقت يدويًا تُغلق الصفقة المطابقة في المنصة وتُلغى أوامرها فورًا. تُتجاوز المرشحات المحلية الإضافية (نظام السوق، انتظار المطابقة، حدود المحفظة أو الرمز، عمر الإشارة، إيقاف الدخول التلقائي). تبقى تسميات الورق أو غير النشط كما يقررها الـ API. مفتاح الإيقاف وطوارئ تشغّلها أنت ما زالا ساريين. الخيار متوقف افتراضيًا.",
   "btn_close_position": "إغلاق الصفقة",
