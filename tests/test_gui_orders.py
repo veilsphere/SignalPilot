@@ -158,3 +158,21 @@ def test_overview_open_order_count_unchanged(gui_client: TestClient, gui_root: P
     assert "mtbleftsl1" in partial.text
     assert "mtbreject1" not in partial.text
     assert t("order_explain_leftover", "en") not in partial.text
+
+def test_partial_fill_uses_filled_not_qty_decimal() -> None:
+    from signalpilot.gui.orders_view import reason_keys
+
+    key, vars_ = reason_keys(
+        {
+            "status": "closed",
+            "filled": 10.0,
+            "qty": 48.623,
+            "qty_decimal": "48.623",
+            "signal_id": "abc",
+        },
+        detail=None,
+        is_leftover=False,
+    )
+    assert key == "order_explain_partial_fill"
+    assert vars_["filled"] == "10.0"
+    assert vars_["qty"] == "48.623"

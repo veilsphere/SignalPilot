@@ -154,7 +154,7 @@ def reason_keys(
             return "order_explain_closed_zero_fill", {}
         if qty_f is not None and 0 < filled < qty_f:
             return "order_explain_partial_fill", {
-                "filled": _display_decimal(row, "qty_decimal", "filled") or str(filled),
+                "filled": str(row.get("filled") if row.get("filled") is not None else filled),
                 "qty": _display_decimal(row, "qty_decimal", "qty") or str(qty_f),
             }
         if qty_f is not None and filled >= qty_f:
@@ -163,7 +163,7 @@ def reason_keys(
 
     if st in ("partial", "partially_filled") and qty_f is not None and filled > 0:
         return "order_explain_partial_fill", {
-            "filled": _display_decimal(row, "qty_decimal", "filled") or str(filled),
+            "filled": str(row.get("filled") if row.get("filled") is not None else filled),
             "qty": _display_decimal(row, "qty_decimal", "qty") or str(qty_f),
         }
 
@@ -297,6 +297,7 @@ def enrich_order_row(
             "status_chip_key": status_chip_key(row, is_leftover=is_leftover),
             "leg_key": leg_i18n_key(row.get("leg")),
             "side_key": side_i18n_key(row.get("side")),
+            "side_class": {"order_side_buy": "side-buy", "order_side_sell": "side-sell"}.get(side_i18n_key(row.get("side")) or "", ""),
             "position_status": _norm_status(position.get("status")) if position else None,
         }
     )

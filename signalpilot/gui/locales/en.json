@@ -532,7 +532,7 @@
   "pro_help_emergency": "L1 pauses new entries and can be resumed from the dashboard. L2 and L3 require exact phrases and are not clearable from Telegram.",
   "pro_help_regime": "UNKNOWN only means no regime feed from MyTraderBot yet — not a fault or trading signal.",
   "pro_help_positions": "Rows come from the local database. Paper mode uses simulated fills, not exchange balances.",
-  "pro_help_orders": "This page shows history plus working rows. Leftover means the position is already closed but a local SL/TP row is still open — not live on the exchange. Ambiguous states use /system/unknown.",
+  "pro_help_orders": "This page shows history plus working rows. Leftover means the position is already closed but a local SL/TP row is still marked open — this page does not treat that as proof it is still live on the exchange. Ambiguous states use /system/unknown.",
   "pro_help_signals": "Skip reasons explain why a signal was not entered. A dash means no listed skip reason applied.",
   "pro_help_queue": "An empty queue is normal when the bot is caught up. DLQ counts need manual investigation.",
   "pro_help_guardian": "Unprotected counts mean no verified stop on file — review before increasing exposure.",

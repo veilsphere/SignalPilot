@@ -698,6 +698,7 @@ body.sp-pro-shell .data-table tbody tr:hover td {
 }
 .pro-summary-chip.chip-warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .pro-summary-chip.chip-crit { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.pro-summary-chip.chip-danger { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 .pro-summary-chip.chip-ok { border-color: color-mix(in srgb, var(--sp-green, #00e4ac) 35%, var(--line)); }
 .pro-summary-label {
   font-size: 0.72rem;
@@ -2333,14 +2334,23 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
   gap: 0.75rem;
 }
 .sp-order-row {
-  border: 1px solid color-mix(in srgb, var(--border, #334155) 80%, transparent);
-  border-radius: 10px;
-  padding: 12px 14px;
-  background: color-mix(in srgb, var(--card, #0f172a) 94%, transparent);
+  border: 1px solid var(--line);
+  border-inline-start-width: 3px;
+  border-inline-start-color: var(--line);
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: var(--bg-card);
+  box-shadow: var(--shadow);
 }
-.sp-order-row.is-leftover {
-  border-color: color-mix(in srgb, var(--warn, #d97706) 55%, var(--border, #334155));
-  background: color-mix(in srgb, var(--warn, #d97706) 5%, var(--card, #0f172a));
+.sp-order-row.bucket-working { border-inline-start-color: var(--ok); }
+.sp-order-row.bucket-rejected { border-inline-start-color: var(--danger); }
+.sp-order-row.bucket-closed { border-inline-start-color: var(--muted); }
+.sp-order-row.bucket-unknown { border-inline-start-color: var(--warn); }
+.sp-order-row.is-leftover,
+.sp-order-row.bucket-leftover {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line));
+  border-inline-start-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 5%, var(--bg-card));
 }
 .sp-order-main {
   display: flex;
@@ -2361,7 +2371,7 @@ body.sp-pro-shell .sp-pro-tickers .sp-ticker-pill {
   font-size: 0.75rem;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--border, #334155);
+  border: 1px solid var(--line);
 }
 .sp-order-flags {
   display: flex;

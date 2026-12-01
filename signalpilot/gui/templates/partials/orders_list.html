@@ -9,7 +9,7 @@
         <div class="sp-order-symbol-row">
           <span class="sp-order-symbol tabular-nums" dir="ltr">{{ r.symbol or "—" }}</span>
           {% if r.side_key %}
-          <span class="sp-side order-side">{{ t(r.side_key) }}</span>
+          <span class="sp-side order-side {{ r.side_class }}">{{ t(r.side_key) }}</span>
           {% endif %}
           <span class="sp-order-leg muted small">{{ t(r.leg_key) }}{% if r.leg %} <span class="tabular-nums" dir="ltr">({{ r.leg }})</span>{% endif %}</span>
         </div>
