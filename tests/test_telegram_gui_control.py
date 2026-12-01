@@ -143,3 +143,28 @@ def test_notifier_failed_start_is_not_false_started() -> None:
     applied = bot.handle_command(f"/confirm {tok}", chat_id=1)
     assert t("telegram_start_failed", "en") in applied.text
     assert t("telegram_started", "en") not in applied.text
+
+
+def test_stop_then_start_keeps_existing_live_arm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
+    arm_live_start(tmp_path)
+    ctl = _control(tmp_path, Mode.live)
+    with patch("signalpilot.gui.botctl.unit_stop", return_value=True):
+        with patch("signalpilot.gui.botctl.unit_is_running") as probe:
+            probe.return_value = UnitProbe(running=False, active_state="inactive")
+            assert ctl.stop_worker() is True
+    assert is_live_armed(tmp_path)
+    with patch("signalpilot.gui.botctl.unit_start", return_value=True) as start:
+        with patch("signalpilot.gui.botctl.unit_is_running") as probe:
+            probe.side_effect = [
+                UnitProbe(running=False, active_state="inactive"),
+                UnitProbe(running=False, active_state="inactive"),
+                UnitProbe(running=True, active_state="active"),
+            ]
+            ok, reason = ctl.start_worker()
+    start.assert_called_once_with("signalpilot-trader.service")
+    assert ok is True
+    assert reason == "started"
+    assert is_live_armed(tmp_path)

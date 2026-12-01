@@ -10,6 +10,7 @@ from signalpilot.emergency.engine import EmergencyEngine
 from signalpilot.execution.guardian import audit_protection
 from signalpilot.execution.unknown_guard import count_unresolved_unknown
 from signalpilot.gui.botctl import BotStatus
+from signalpilot.gui.live_arm import is_live_armed
 from signalpilot.operator_audit import record_entry_gate_if_changed
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.storage import db as storage
@@ -105,7 +106,10 @@ def operator_glance(
     filter_block = _recent_filter_block(conn) if entry_open else None
 
     mode = cfg.mode.value
-    armed = mode == Mode.live.value and not killed
+    # "Armed" means the first-time LIVE arm file is present, not merely
+    # that config.mode is live. A live config without the arm file still
+    # cannot start the systemd trader.
+    armed = mode == Mode.live.value and not killed and is_live_armed(cfg.data_dir)
     return {
         "emerg_level": int(emerg.level),
         "emerg_reason": emerg.reason,

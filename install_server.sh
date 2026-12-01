@@ -76,8 +76,13 @@ systemctl daemon-reload
 systemctl enable --now signalpilot.service
 systemctl enable --now signalpilot-telegram.service
 # Trader unit is installed but must NOT start live trading on boot.
+# disable without --now only clears the boot symlink; it must never stop
+# a trader that is already running (re-running this installer is an update).
+if systemctl is-active --quiet signalpilot-trader.service; then
+  echo "WARNING: signalpilot-trader.service is running — leaving it running." >&2
+  echo "         This installer will not stop or restart the trading worker." >&2
+fi
 systemctl disable signalpilot-trader.service || true
-systemctl stop signalpilot-trader.service 2>/dev/null || true
 
 echo
 echo "SignalPilot GUI listening on 127.0.0.1:8765"

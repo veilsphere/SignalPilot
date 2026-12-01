@@ -545,20 +545,35 @@ def init_cmd() -> None:
 
 @app.command("pause")
 def pause_cmd() -> None:
-    """Pause new entries — Phase 4/5."""
-    typer.echo("pause: stub (Phase 4).")
+    """Pause new entries — not implemented in the CLI."""
+    typer.echo(
+        "pause is not implemented in the CLI. Use the dashboard or Telegram "
+        "to pause new entries (emergency L1).",
+        err=True,
+    )
+    raise typer.Exit(code=2)
 
 
 @app.command("resume")
 def resume_cmd() -> None:
-    """Resume from paused — Phase 4/5."""
-    typer.echo("resume: stub (Phase 4).")
+    """Resume from paused — not implemented in the CLI."""
+    typer.echo(
+        "resume is not implemented in the CLI. Use the dashboard or Telegram "
+        "to resume after an L1 pause.",
+        err=True,
+    )
+    raise typer.Exit(code=2)
 
 
 @app.command("stop")
 def stop_cmd() -> None:
-    """Stop the process — Phase 4/5."""
-    typer.echo("stop: stub (Phase 4).")
+    """Stop the process — not implemented in the CLI."""
+    typer.echo(
+        "stop is not implemented in the CLI. Use the dashboard or Telegram "
+        "to stop the trading worker. This command does not stop a running service.",
+        err=True,
+    )
+    raise typer.Exit(code=2)
 
 
 @signals_app.command("list")

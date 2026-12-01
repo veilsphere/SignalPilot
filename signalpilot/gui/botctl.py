@@ -109,7 +109,10 @@ class BotController:
         return self.status()
 
     def stop(self, *, timeout: float = 8.0) -> BotStatus:
-        disarm_live_start(self.data_dir)
+        # Ordinary stop must not clear the first-time LIVE arm file.
+        # Telegram/dashboard would otherwise refuse the next start as a
+        # first-time gate even after the operator already armed from the
+        # dashboard. Non-live start() still disarms when leaving live mode.
         if self._unit:
             unit_stop(self._unit)
             time.sleep(0.2)

@@ -204,3 +204,19 @@ def test_botctl_pid_fallback_when_unit_inactive(tmp_path: Path, monkeypatch: pyt
         status = ctl.status()
     assert status.running is True
     assert status.pid == os.getpid()
+
+
+def test_glance_armed_label_follows_arm_file(tmp_path: Path) -> None:
+    from signalpilot.gui.live_arm import arm_live_start
+
+    conn = storage.connect(tmp_path / "t.db")
+    storage.init_schema(conn)
+    cfg = load_config(overrides={"mode": "live", "data_dir": tmp_path.as_posix()})
+    bot = BotStatus(running=True, pid=1)
+    glance = operator_glance(conn, cfg=cfg, bot=bot, killed=False)
+    assert glance["armed_label"] == "disarmed"
+    arm_live_start(tmp_path)
+    glance = operator_glance(conn, cfg=cfg, bot=bot, killed=False)
+    assert glance["armed_label"] == "armed"
+    glance = operator_glance(conn, cfg=cfg, bot=bot, killed=True)
+    assert glance["armed_label"] == "disarmed"
