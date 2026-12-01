@@ -698,7 +698,7 @@ body.sp-login-guest { margin: 0; min-height: 100vh; background: var(--bg); }
   margin: 0 auto 24px;
 }
 .sp-login-top-mark { width: 40px; height: 40px; object-fit: contain; }
-.sp-login-top-wordmark { height: 28px; width: auto; max-width: min(200px, 50vw); object-fit: contain; }
+.sp-login-top-wordmark { height: 44px; width: auto; max-width: min(280px, 60vw); object-fit: contain; }
 .login-standalone-tools { margin-inline-start: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 .login-standalone-main { flex: 1; width: 100%; max-width: 520px; margin: 0 auto; }
 .login-standalone-footer { max-width: 520px; width: 100%; margin: 32px auto 0; font-size: 0.85rem; color: var(--muted); text-align: center; }
@@ -1004,12 +1004,12 @@ pre.log {
 }
 
 /* Mockup quick-start layout */
-.sp-brand { direction: ltr; text-align: center; text-decoration: none; margin: 8px 0 20px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--fg); padding: 4px 8px; }
+.sp-brand { direction: ltr; text-align: center; text-decoration: none; margin: 8px 0 16px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--fg); padding: 4px 0; }
 .sp-brand:hover { text-decoration: none; color: var(--fg); }
-.sp-brand-wordmark { display: block; width: auto; height: 28px; max-width: 100%; object-fit: contain; }
+.sp-brand-wordmark { display: block; width: auto; height: 60px; max-width: 100%; object-fit: contain; object-position: center; }
 .pro-login-brand { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 4px; }
 .pro-login-mark { width: 64px; height: 64px; object-fit: contain; }
-.pro-login-wordmark { width: auto; height: 36px; max-width: 100%; object-fit: contain; }
+.pro-login-wordmark { width: auto; height: 80px; max-width: 100%; object-fit: contain; object-position: center; }
 .readonly-field { opacity: 0.92; cursor: default; }
 .brand-text { font: 700 1.35rem Arial, sans-serif; }
 .brand-accent { color: var(--sp-green, #00e4ac); }
