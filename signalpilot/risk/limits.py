@@ -192,14 +192,18 @@ class RiskGuard:
         book: OpenRiskBook | None = None,
         new_risk_usdt: float = 0.0,
         equity: float | None = None,
+        already_reserved: bool = False,
     ) -> tuple[bool, str | None]:
         if self.state.killed:
             return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
         if open_positions >= self.config.max_concurrent_positions:
             return False, "max_concurrent_positions"
-        if book is not None and equity and equity > 0 and new_risk_usdt > 0:
+        # already_reserved: the candidate's risk is already in the book (e.g. after
+        # plan_entry). Check the current total only — do not add new_risk_usdt again.
+        incremental = 0.0 if already_reserved else new_risk_usdt
+        if book is not None and equity and equity > 0 and (already_reserved or incremental > 0):
             if book.would_exceed(
-                new_risk_usdt=new_risk_usdt,
+                new_risk_usdt=incremental,
                 equity=equity,
                 max_total_pct=self.config.max_portfolio_risk_pct,
             ):

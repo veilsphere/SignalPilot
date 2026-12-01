@@ -103,6 +103,44 @@ def test_risk_portfolio_cap_blocks(tmp_path: Path) -> None:
     assert not ok and reason == "max_portfolio_risk_pct"
 
 
+def test_risk_portfolio_cap_already_reserved_does_not_double_count(tmp_path: Path) -> None:
+    cfg = load_config(
+        overrides={"risk": {"max_portfolio_risk_pct": 2.5, "max_concurrent_positions": 5}}
+    )
+    conn = storage.connect(tmp_path / "r2.db")
+    storage.init_schema(conn)
+    from signalpilot.risk.limits import OpenRiskBook, OpenPosition
+
+    rb = OpenRiskBook()
+    rb.add(
+        OpenPosition(
+            signal_id="fresh",
+            strategy_id=None,
+            initial_qty=1.0,
+            remaining_qty=1.0,
+            initial_risk_usdt=150.0,
+        )
+    )
+    guard = RiskGuard(conn, cfg.risk)
+    # 150 / 10000 = 1.5% already in the book; adding it again would be 3.0% > 2.5%.
+    ok, reason = guard.can_open_new(
+        open_positions=1,
+        book=rb,
+        new_risk_usdt=150.0,
+        equity=10_000.0,
+        already_reserved=True,
+    )
+    assert ok and reason is None
+    ok, reason = guard.can_open_new(
+        open_positions=1,
+        book=rb,
+        new_risk_usdt=150.0,
+        equity=10_000.0,
+        already_reserved=False,
+    )
+    assert not ok and reason == "max_portfolio_risk_pct"
+
+
 def test_kucoin_sign_contract() -> None:
     sig = kucoin_sign(
         "secret",

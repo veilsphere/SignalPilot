@@ -774,6 +774,19 @@ def complete_queue_row(conn: sqlite3.Connection, row_id: int, *, status: str = "
     conn.commit()
 
 
+def complete_queue_for_signal(
+    conn: sqlite3.Connection, signal_id: str, *, status: str = "done"
+) -> int:
+    """Mark pending/processing queue rows for ``signal_id``. Returns rows updated."""
+    cur = conn.execute(
+        "UPDATE signal_queue SET status = ?, updated_at = ? "
+        "WHERE signal_id = ? AND status IN ('pending', 'processing')",
+        (status, _utc_now_iso(), signal_id),
+    )
+    conn.commit()
+    return int(cur.rowcount)
+
+
 def move_queue_to_dlq(
     conn: sqlite3.Connection,
     *,

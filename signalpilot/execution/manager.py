@@ -113,6 +113,32 @@ class ExecutionManager:
 
     def handle_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Size and place entry (+ protective legs after fill). No-op unless running."""
+        result = self._execute_signal_opened(signal)
+        self._finalize_entry_attempt(signal, result)
+        return result
+
+    def _finalize_entry_attempt(self, signal: NormalizedSignal, result: dict[str, Any]) -> None:
+        """Settle the durable queue and remember a reject so later polls keep the reason."""
+        ok = bool(result.get("ok"))
+        if ok:
+            storage.complete_queue_for_signal(self.conn, signal.id, status="done")
+            return
+        storage.complete_queue_for_signal(self.conn, signal.id, status="rejected")
+        reason = result.get("reason")
+        if not reason:
+            return
+        existing = storage.get_processed(self.conn, signal.id)
+        if existing is None or not existing.raw_hash:
+            return
+        storage.upsert_processed(
+            self.conn,
+            signal_id=signal.id,
+            status=existing.last_status,
+            raw_hash=existing.raw_hash,
+            skip_reason=str(reason),
+        )
+
+    def _execute_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         if self.state != ProcessState.running:
             return {"ok": False, "reason": f"process_{self.state.value}"}
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
@@ -170,14 +196,20 @@ class ExecutionManager:
                 "sizing": sizing,
             }
 
+        # plan_entry already reserved this signal in the book. Re-adding
+        # new_risk_usdt would double-count and can reject a legal first entry
+        # (e.g. 1.5% + 1.5% vs a 2.5% portfolio cap).
         ok, reason = self.risk_guard.can_open_new(
             open_positions=self.sizer.book.open_count(),
             book=self.sizer.book,
             new_risk_usdt=float(sizing.risk_usdt or 0.0),
             equity=equity,
+            already_reserved=True,
         )
         if not ok:
             self.sizer.close(signal.id)
+            logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": reason})
             return {"ok": False, "reason": reason}
 
         side: OrderSide = "buy" if signal.side == "long" else "sell"

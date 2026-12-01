@@ -137,3 +137,139 @@ def test_recovery_places_missing_stop(tmp_path: Path) -> None:
     assert pos is not None
     assert pos["has_stop"] == 1
     conn.close()
+
+
+def test_portfolio_cap_does_not_double_count_just_sized_risk(tmp_path: Path) -> None:
+    """A 1.5% first entry must pass a 2.5% portfolio cap.
+
+    plan_entry already books the new risk; adding it again in can_open_new
+    would look like 3.0% and wrongly reject with max_portfolio_risk_pct.
+    """
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "entry": {"type": "market", "max_slippage_pct": 1.0},
+            "risk": {"max_portfolio_risk_pct": 2.5, "max_concurrent_positions": 5},
+        }
+    )
+    conn = storage.connect(tmp_path / "cap.db")
+    storage.init_schema(conn)
+    broker = PaperBroker(starting_balance_usdt=10_000.0, max_slippage_pct=1.0)
+    broker.connect()
+    broker.seed_market("BTC/USDT", amount_step=0.0001, min_cost=1.0)
+    broker.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
+
+    storage.upsert_processed(
+        conn, signal_id="sig15", status="open", raw_hash="hash15", skip_reason=None
+    )
+    storage.enqueue_signal(
+        conn,
+        signal_id="sig15",
+        idempotency_key="sig15:hash15",
+        payload_json="{}",
+    )
+    mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
+    mgr.start()
+    sig = NormalizedSignal(
+        id="sig15",
+        strategy_id="147",
+        symbol="BTCUSDT",
+        side="long",
+        entry=100.0,
+        sl=95.0,
+        initial_sl=95.0,
+        account_risk_pct=1.5,
+        tps=[TakeProfitLevel(price=105.0, id="tp1")],
+        status="open",
+        created_at=datetime.now(UTC),
+        raw={"id": "sig15"},
+    )
+    result = mgr.handle_signal_opened(sig)
+    assert result["ok"] is True, result
+    assert mgr.sizer.book.get("sig15") is not None
+    row = conn.execute(
+        "SELECT status FROM signal_queue WHERE signal_id = ?", ("sig15",)
+    ).fetchone()
+    assert row is not None and row["status"] == "done"
+    processed = storage.get_processed(conn, "sig15")
+    assert processed is not None and processed.skip_reason is None
+    conn.close()
+
+
+def test_portfolio_cap_still_blocks_when_total_would_exceed(tmp_path: Path) -> None:
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "entry": {"type": "market", "max_slippage_pct": 1.0},
+            "risk": {
+                "max_portfolio_risk_pct": 2.5,
+                "max_concurrent_positions": 5,
+                "max_positions_per_symbol": 2,
+            },
+        }
+    )
+    conn = storage.connect(tmp_path / "cap2.db")
+    storage.init_schema(conn)
+    broker = PaperBroker(starting_balance_usdt=10_000.0, max_slippage_pct=1.0)
+    broker.connect()
+    broker.seed_market("BTC/USDT", amount_step=0.0001, min_cost=1.0)
+    broker.set_ticker("BTC/USDT", last=100.0, bid=99.95, ask=100.05)
+
+    mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
+    mgr.start()
+
+    # Seed an already-open 1.5% risk position in the book (no live fill, so
+    # equity/drawdown kill-switch is not tripped). A second 1.5% entry would
+    # be 3.0% vs the 2.5% portfolio cap.
+    from signalpilot.risk.limits import OpenPosition
+
+    mgr.sizer.book.add(
+        OpenPosition(
+            signal_id="a",
+            strategy_id="147",
+            initial_qty=30.0,
+            remaining_qty=30.0,
+            initial_risk_usdt=150.0,
+        )
+    )
+
+    def _sig(sid: str) -> NormalizedSignal:
+        return NormalizedSignal(
+            id=sid,
+            strategy_id="147",
+            symbol="BTCUSDT",
+            side="long",
+            entry=100.0,
+            sl=95.0,
+            initial_sl=95.0,
+            account_risk_pct=1.5,
+            tps=[TakeProfitLevel(price=105.0, id="tp1")],
+            status="open",
+            created_at=datetime.now(UTC),
+            raw={"id": sid},
+        )
+
+    storage.upsert_processed(
+        conn, signal_id="b", status="open", raw_hash="hash-b", skip_reason=None
+    )
+    storage.enqueue_signal(
+        conn,
+        signal_id="b",
+        idempotency_key="b:hash-b",
+        payload_json="{}",
+    )
+    second = mgr.handle_signal_opened(_sig("b"))
+    assert second["ok"] is False
+    assert second.get("reason") == "max_portfolio_risk_pct"
+    assert mgr.sizer.book.get("b") is None
+    row = conn.execute(
+        "SELECT status FROM signal_queue WHERE signal_id = ?", ("b",)
+    ).fetchone()
+    assert row is not None and row["status"] == "rejected"
+    processed = storage.get_processed(conn, "b")
+    assert processed is not None
+    assert processed.skip_reason == "max_portfolio_risk_pct"
+    assert storage.should_skip_unchanged(conn, "b", "hash-b") == "max_portfolio_risk_pct"
+    conn.close()
