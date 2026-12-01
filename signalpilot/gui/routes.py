@@ -34,6 +34,7 @@ from signalpilot.gui.auth import (
     verify_username,
 )
 from signalpilot.gui.botctl import BotController
+from signalpilot.gui.static_assets import asset_url
 from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
 from signalpilot.gui.account_feed import (
     build_signal_cards,
@@ -112,6 +113,7 @@ from signalpilot.storage import db as storage
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+templates.env.globals["asset_url"] = asset_url
 templates.env.filters["format_feed_timestamp"] = format_feed_timestamp
 templates.env.filters["ticker_last"] = format_last
 templates.env.filters["ticker_chg"] = format_change

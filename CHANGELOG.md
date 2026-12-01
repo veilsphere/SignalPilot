@@ -2,6 +2,11 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Web GUI mobile drawer open + static cache bust (2026-12-01)
+
+- Cache-busted `/static/` URLs (`?v=` content hash) on dashboard and login pages so phones do not keep stale `app.js` after deploy. Mobile drawer uses logical `inset-inline-start` (RTL-safe), drops `overflow-x: clip` on `.shell`, and opens on every hamburger tap even when `matchMedia` disagrees; init runs when the document is already interactive.
+
+
 ### Web GUI mobile header and navigation drawer (2026-12-01)
 
 - Operator dashboard at phone widths (~390px) gets a hamburger that opens an off-canvas sidebar drawer (RTL-safe), backdrop dismiss, and a compact header row so tickers scroll inside the bar instead of widening the page. Language, theme, and logout stay in the header.

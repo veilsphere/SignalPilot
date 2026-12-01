@@ -7,10 +7,10 @@
   <link rel="icon" href="/static/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="/static/favicon-32.png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-  <link rel="stylesheet" href="/static/style.css" />
-  <script src="/static/vendor/htmx.min.js" defer></script>
-  <script src="/static/vendor/chart.umd.min.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="{{ asset_url('style.css') }}" />
+  <script src="{{ asset_url('vendor/htmx.min.js') }}" defer></script>
+  <script src="{{ asset_url('vendor/chart.umd.min.js') }}" defer></script>
+  <script src="{{ asset_url('app.js') }}" defer></script>
 </head>
 {% from "partials/sp_icons.html" import nav_ico %}
 <body class="lang-{{ lang }}{% if ui_view == 'simple' %} sp-simple-shell{% else %} sp-pro-shell{% endif %}">

@@ -388,6 +388,7 @@
 
     function closeDrawer() {
       document.body.classList.remove("sp-nav-open");
+      sidebar.classList.remove("is-open");
       toggle.setAttribute("aria-expanded", "false");
       backdrop.setAttribute("hidden", "");
       backdrop.setAttribute("aria-hidden", "true");
@@ -395,8 +396,8 @@
     }
 
     function openDrawer() {
-      if (!isMobile()) return;
       document.body.classList.add("sp-nav-open");
+      sidebar.classList.add("is-open");
       toggle.setAttribute("aria-expanded", "true");
       backdrop.removeAttribute("hidden");
       backdrop.setAttribute("aria-hidden", "false");
@@ -521,11 +522,17 @@
     initNavDrawer();
   }
 
-  document.addEventListener("DOMContentLoaded", function () {
+  function bootPage() {
     initWizard();
     initSimpleDashboard(document);
     enhance();
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootPage);
+  } else {
+    bootPage();
+  }
 
   document.body.addEventListener("htmx:afterSwap", function (ev) {
     initKillConfirm(ev.target);

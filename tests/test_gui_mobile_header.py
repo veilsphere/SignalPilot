@@ -35,6 +35,8 @@ def test_dashboard_has_mobile_nav_controls(gui_client: TestClient) -> None:
     r = gui_client.get("/")
     assert r.status_code == 200
     html = r.text
+    assert "/static/style.css?v=" in html
+    assert "/static/app.js?v=" in html
     assert 'id="sp-sidebar"' in html
     assert 'class="sp-nav-toggle"' in html or 'id="sp-nav-toggle"' in html
     assert 'aria-controls="sp-sidebar"' in html
@@ -51,10 +53,16 @@ def test_mobile_nav_css_and_js_assets() -> None:
     css = (root / "signalpilot/gui/static/style.css").read_text(encoding="utf-8")
     js = (root / "signalpilot/gui/static/app.js").read_text(encoding="utf-8")
     assert "body.sp-nav-open" in css
-    assert "overflow-x: hidden" in css or "overflow-x: clip" in css
-    assert "translateX" in css
+    assert "overflow-x: hidden" in css
+    assert "inset-inline-start: -110%" in css
+    assert ".sidebar.sp-sidebar.is-open" in css
+    assert 'overflow-x: clip' not in css.split("@media (max-width: 900px)")[1].split("@media")[0]
     assert "sp-nav-toggle" in css
     assert "function initNavDrawer" in js
+    assert 'sidebar.classList.add("is-open")' in js
+    open_idx = js.index("function openDrawer")
+    open_block = js[open_idx : js.index("if (isMobile())", open_idx)]
+    assert "if (!isMobile()) return" not in open_block
 
 
 def test_persian_mobile_nav_labels(gui_client: TestClient) -> None:
