@@ -56,6 +56,7 @@ class KuCoinPrivateWs:
         self._connected = False
         self._seen: set[str] = set()
         self._stop = threading.Event()
+        self.ws_events_handled = 0
 
     def connect_via_bullet(self) -> None:
         data = fetch_private_bullet(
@@ -87,8 +88,26 @@ class KuCoinPrivateWs:
             return
         if eid:
             self._seen.add(eid)
+        self.ws_events_handled += 1
         if self.on_event:
             self.on_event(msg)
+
+    @staticmethod
+    def normalize_order_event(msg: dict[str, Any]) -> dict[str, Any] | None:
+        """Map KuCoin private order payload to a minimal reconcile dict."""
+        data = msg.get("data") if isinstance(msg.get("data"), dict) else msg
+        if not isinstance(data, dict):
+            return None
+        cid = data.get("clientOid") or data.get("clientOrderId")
+        if not cid:
+            return None
+        return {
+            "clientOrderId": str(cid),
+            "id": data.get("orderId") or data.get("id"),
+            "status": data.get("status") or data.get("orderStatus"),
+            "symbol": data.get("symbol"),
+            "filled": data.get("filledSize") or data.get("dealSize") or data.get("filled"),
+        }
 
     def run_reconnect_loop(self, *, max_iters: int = 3, max_backoff: float = 5.0) -> None:
         backoff = 0.5

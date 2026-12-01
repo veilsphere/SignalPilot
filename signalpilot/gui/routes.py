@@ -733,6 +733,47 @@ def system_guardian(request: Request) -> Any:
     return HTMLResponse(f"<pre>{body}</pre>")
 
 
+@router.get("/system/unknown", response_class=HTMLResponse, response_model=None)
+def system_unknown(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    from signalpilot.execution.unknown_guard import count_unresolved_unknown
+
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    n = count_unresolved_unknown(conn)
+    rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
+        conn, "UNKNOWN"
+    )
+    conn.close()
+    lines = "\n".join(f"{r['client_order_id']} {r.get('leg')} sig={r.get('signal_id')}" for r in rows)
+    return HTMLResponse(f"<pre>unresolved={n}\n{lines or 'none'}</pre>")
+
+
+@router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
+def system_transitions(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    conn = storage.connect(cfg.db_path or data_dir / "signalpilot.db")
+    cur = conn.execute(
+        "SELECT entity_type, entity_id, from_state, to_state, detail, created_at "
+        "FROM state_transitions ORDER BY id DESC LIMIT 40"
+    )
+    rows = cur.fetchall()
+    conn.close()
+    lines = "\n".join(
+        f"{r['created_at']} {r['entity_type']}/{r['entity_id']} "
+        f"{r['from_state']}->{r['to_state']} {r['detail'] or ''}"
+        for r in rows
+    )
+    return HTMLResponse(f"<pre>{lines or 'empty'}</pre>")
+
+
 @router.get("/system/audit", response_class=HTMLResponse, response_model=None)
 def system_audit(request: Request) -> Any:
     denied = _need_auth(request)

@@ -38,3 +38,8 @@ class PortfolioRiskRegistry:
         if cap_usdt <= 0:
             return False
         return self.total_notional_usdt() > cap_usdt
+
+    def refresh_labels(self, conn, venues: list[str]) -> None:
+        """Refresh the same sqlite book under multiple venue labels (no capital transfer)."""
+        for venue in venues:
+            self.refresh(conn, venue=venue)

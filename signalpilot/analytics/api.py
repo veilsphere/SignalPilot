@@ -54,6 +54,31 @@ def analytics_exposure(db_path: str, venue: str = "paper") -> dict[str, Any]:
         conn.close()
 
 
+@router.get("/portfolio")
+def analytics_portfolio(db_path: str, venues: str = "binance,kucoin") -> dict[str, Any]:
+    from pathlib import Path
+
+    from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
+    from signalpilot.storage import db as storage
+
+    path = Path(db_path)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="db_not_found")
+    labels = [v.strip() for v in venues.split(",") if v.strip()]
+    conn = storage.connect(path)
+    storage.init_schema(conn)
+    try:
+        reg = PortfolioRiskRegistry()
+        reg.refresh_labels(conn, labels)
+        return {
+            "venues": reg.as_dict(),
+            "total_notional_usdt": reg.total_notional_usdt(),
+            "total_unprotected": reg.total_unprotected(),
+        }
+    finally:
+        conn.close()
+
+
 @router.get("/summary")
 def analytics_summary(db_path: str) -> dict[str, Any]:
     from pathlib import Path

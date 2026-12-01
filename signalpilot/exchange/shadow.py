@@ -10,6 +10,10 @@ from signalpilot.exchange.adapter import CapabilityError, ExchangeError
 class ShadowExchangeWrapper:
     """Delegates reads to inner adapter; blocks create/cancel/amend."""
 
+    _MUTATION_METHODS = frozenset(
+        {"create_order", "cancel_order", "place_protective_stop", "place_take_profit", "edit_order"}
+    )
+
     def __init__(self, inner: Any) -> None:
         self._inner = inner
         self.venue = getattr(inner, "venue", "shadow")
@@ -17,6 +21,24 @@ class ShadowExchangeWrapper:
         self.planned_orders: list[dict[str, Any]] = []
 
     def __getattr__(self, name: str) -> Any:
+        if name in self._MUTATION_METHODS:
+            raise CapabilityError(f"SHADOW mode cannot call {name}")
+
+        attr = getattr(self._inner, name)
+        if name == "exchange" and attr is not None:
+            return _ShadowCcxtGuard(attr)
+        return attr
+
+
+class _ShadowCcxtGuard:
+    """Block ccxt raw exchange.create_order-style calls when reached via shadow wrapper."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def __getattr__(self, name: str) -> Any:
+        if name in ("create_order", "cancel_order", "edit_order"):
+            raise CapabilityError(f"SHADOW mode cannot call ccxt.{name}")
         return getattr(self._inner, name)
 
     def connect(self) -> None:

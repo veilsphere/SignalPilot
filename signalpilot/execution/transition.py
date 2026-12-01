@@ -43,6 +43,12 @@ _POSITION_ALLOWED: dict[PositionState, frozenset[PositionState]] = {
     PositionState.partially_closed: frozenset(
         {PositionState.protected, PositionState.closing, PositionState.closed}
     ),
+    PositionState.closing: frozenset({PositionState.closed, PositionState.error}),
+    PositionState.closed: frozenset(),
+    PositionState.error: frozenset({PositionState.reconciling, PositionState.closed}),
+    PositionState.reconciling: frozenset(
+        {PositionState.open, PositionState.protected, PositionState.closed, PositionState.error}
+    ),
 }
 
 _SIGNAL_ALLOWED: dict[SignalState, frozenset[SignalState]] = {
