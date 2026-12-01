@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from signalpilot.config import AppConfig, Mode
+from signalpilot.gui.orders_view import live_open_orders
 from signalpilot.gui.overview_data import beginner_stats
 from signalpilot.risk.portfolio_registry import PortfolioRiskRegistry
 from signalpilot.storage import db as storage
@@ -79,7 +80,7 @@ def build_performance_view(
     if positions is None:
         positions = storage.list_open_positions(conn)
     if orders is None:
-        orders = storage.list_open_orders(conn)
+        orders = live_open_orders(conn)
 
     registry = PortfolioRiskRegistry()
     registry.refresh(conn, venue=cfg.exchange.name)

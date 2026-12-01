@@ -185,7 +185,10 @@ class MtbClient:
         attempt = 0
         while True:
             self._bucket.acquire()
-            response = self._client.request(method, path, params=params)
+            try:
+                response = self._client.request(method, path, params=params)
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError) as exc:
+                raise MtbClientError(f"MyTraderBot request timeout: {exc.__class__.__name__}") from exc
             try:
                 self._raise_for_status(response)
             except MtbRateLimitError as exc:

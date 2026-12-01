@@ -11,6 +11,7 @@ Futures prod: https://api-futures.kucoin.com
 from __future__ import annotations
 
 import base64
+from decimal import Decimal, InvalidOperation
 import hashlib
 import hmac
 import json
@@ -69,6 +70,27 @@ _ORDER_FETCH_DELAYS_S = (0.0, 0.5)
 _ACCOUNT_CACHE_TTL_S = 3.0
 
 _FUTURES_CREATE_ORDER_PARAM_KEYS = frozenset({"marginMode"})
+
+
+def _format_usdt_transfer_amount(amount: float) -> str:
+    try:
+        dec = Decimal(str(amount))
+    except (InvalidOperation, ValueError) as exc:
+        raise ExchangeError("invalid_transfer_amount") from exc
+    if not dec.is_finite() or dec <= 0:
+        raise ExchangeError("invalid_transfer_amount")
+    quantized = dec.quantize(Decimal("0.00000001"))
+    return format(quantized, "f")
+
+
+def _benign_stop_cancel_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    if "100004" in text or "not cancelable" in text:
+        return True
+    for token in ("not found", "already", "canceled", "cancelled"):
+        if token in text:
+            return True
+    return False
 
 
 def _margin_mode_api(value: Any) -> Literal["CROSS", "ISOLATED"]:
@@ -483,7 +505,7 @@ class KuCoinAdapter:
             "currency": "USDT",
             "fromAccountType": "TRADE",
             "toAccountType": "CONTRACT",
-            "amount": format(amount, "f"),
+            "amount": _format_usdt_transfer_amount(amount),
         }
         data = self._spot_private_request(
             "POST", "/api/v3/accounts/universal-transfer", body=body
@@ -523,6 +545,10 @@ class KuCoinAdapter:
                 sym = str(item.get("symbol", ""))
                 if not sym:
                     continue
+                mult_raw = item.get("multiplier")
+                if mult_raw is None:
+                    logger.warning("kucoin contract %s missing multiplier — skipped", sym)
+                    continue
                 venue_base = sym.replace("USDTM", "") if sym.endswith("USDTM") else sym
                 display_base = _FUTURES_DISPLAY_BASE.get(venue_base, venue_base)
                 lot_inc = increment_from_raw(item.get("lotSize")) or increment_from_raw("1")
@@ -530,8 +556,7 @@ class KuCoinAdapter:
                 tick_inc = increment_from_raw(item.get("tickSize"))
                 lot = float(lot_inc)
                 tick = float(tick_inc) if tick_inc is not None else None
-                mult_raw = item.get("multiplier")
-                mult = float(mult_raw) if mult_raw is not None else None
+                mult = float(mult_raw)
                 base_step = (lot * abs(mult)) if mult is not None and mult > 0 else None
                 base_inc = (
                     increment_from_raw(format(base_step, "f"))
@@ -676,12 +701,19 @@ class KuCoinAdapter:
         return format_increment(exact, inc) if exact is not None else format(snapped.amount, "f")
 
     def _price_payload(
-        self, symbol: str, price: float, *, side: str, kind: str
+        self,
+        symbol: str,
+        price: float,
+        *,
+        side: str,
+        kind: str,
+        position_side: str | None = None,
     ) -> str:
         from signalpilot.exchange.precision import price_snap_mode
 
         info = self._market_info(symbol)
-        position_side = "long" if side == "buy" else "short"
+        if position_side is None:
+            position_side = "long" if side == "buy" else "short"
         inc = None
         if info is not None:
             inc = increment_from_raw(info.price_increment or info.price_step)
@@ -838,6 +870,33 @@ class KuCoinAdapter:
             return self._normalize_order(raw) if raw else None
         return None
 
+    def _fetch_open_stop_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        if self.market_type == "spot":
+            params: dict[str, Any] = {}
+            if symbol:
+                params["symbol"] = kucoin_symbol(symbol, futures=False)
+            data = self._request("GET", "/api/v1/stop-order", params=params) or {}
+            items = data.get("items") if isinstance(data, dict) else data
+            return [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+        out: list[dict[str, Any]] = []
+        page = 1
+        while page < 50:
+            params = {"currentPage": page, "pageSize": 50}
+            if symbol:
+                params["symbol"] = kucoin_symbol(symbol, futures=True)
+            data = self._request("GET", "/api/v1/stopOrders", params=params) or {}
+            if not isinstance(data, dict):
+                break
+            items = data.get("items")
+            if not isinstance(items, list) or not items:
+                break
+            out.extend(x for x in items if isinstance(x, dict))
+            total_pages = int(data.get("totalPage") or 1)
+            if page >= total_pages:
+                break
+            page += 1
+        return out
+
     def fetch_open_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
         params: dict[str, Any] = {"status": "active"}
         if symbol and self.market_type == "spot":
@@ -845,8 +904,11 @@ class KuCoinAdapter:
         data = self._request("GET", "/api/v1/orders", params=params) or {}
         items = data.get("items") if isinstance(data, dict) else data
         if not isinstance(items, list):
-            return []
-        return [self._normalize_order(x) for x in items if x]
+            items = []
+        merged = [self._normalize_order(x) for x in items if x]
+        for raw in self._fetch_open_stop_orders(symbol):
+            merged.append(self._normalize_order(raw))
+        return merged
 
     def cancel_order(
         self,
@@ -885,40 +947,51 @@ class KuCoinAdapter:
     ) -> None:
         """Cancel one untriggered stop/TP via the official stop-order path.
 
-        Spot stops live on /api/v1/stop-order and must not use the regular
-        order cancel URLs. Futures docs cancel a single stop (including
-        untriggered) with the regular order cancel endpoints; DELETE
-        /api/v1/stopOrders is batch-all and is not used here.
+        Spot stops live on /api/v1/stop-order. Futures untriggered stops use
+        DELETE /api/v1/stopOrders/{orderId} (never unfiltered batch stopOrders).
         """
         oid = str(order_id or "").strip()
         cid = str(client_order_id or "").strip() or None
+
+        def _try_cancel(fn: Any) -> None:
+            try:
+                fn()
+            except ExchangeError as exc:
+                if _benign_stop_cancel_error(exc):
+                    logger.debug("stop cancel benign for oid=%s cid=%s: %s", oid, cid, exc)
+                    return
+                raise
+
         if self.market_type == "spot":
             if cid:
                 params: dict[str, Any] = {"clientOid": cid}
                 if symbol:
                     params["symbol"] = kucoin_symbol(symbol, futures=False)
-                self._request(
-                    "DELETE",
-                    "/api/v1/stop-order/cancelOrderByClientOid",
-                    params=params,
+                _try_cancel(
+                    lambda: self._request(
+                        "DELETE",
+                        "/api/v1/stop-order/cancelOrderByClientOid",
+                        params=params,
+                    )
                 )
                 return
             if oid:
-                self._request("DELETE", f"/api/v1/stop-order/{oid}")
+                _try_cancel(lambda: self._request("DELETE", f"/api/v1/stop-order/{oid}"))
                 return
             raise ExchangeError("stop cancel requires order_id or client_order_id")
-        # Futures: official single-order cancel includes stop orders.
         if oid:
-            self._request("DELETE", f"/api/v1/orders/{oid}")
+            _try_cancel(lambda: self._request("DELETE", f"/api/v1/stopOrders/{oid}"))
             return
         if cid:
             if not symbol:
                 raise ExchangeError("futures stop cancel by clientOid requires symbol")
             ks = kucoin_symbol(symbol, futures=True)
-            self._request(
-                "DELETE",
-                f"/api/v1/orders/client-order/{cid}",
-                params={"symbol": ks},
+            _try_cancel(
+                lambda: self._request(
+                    "DELETE",
+                    "/api/v1/stopOrders/cancelOrderByClientOid",
+                    params={"clientOid": cid, "symbol": ks},
+                )
             )
             return
         raise ExchangeError("stop cancel requires order_id or client_order_id")
@@ -1027,7 +1100,13 @@ class KuCoinAdapter:
             "clientOid": cid,
             "symbol": ks,
             "side": side,
-            "stopPrice": self._price_payload(symbol, price, side=side, kind=kind),
+            "stopPrice": self._price_payload(
+                symbol,
+                price,
+                side=side,
+                kind=kind,
+                position_side="long" if side == "sell" else "short",
+            ),
             "type": "market",
             "stop": stop_type,
             "size": self._size_payload(symbol, amount),
@@ -1066,7 +1145,13 @@ class KuCoinAdapter:
             "positionSide": "BOTH",
             "reduceOnly": True,
             "stopPriceType": "MP",
-            "stopPrice": self._price_payload(symbol, price, side=side, kind=kind),
+            "stopPrice": self._price_payload(
+                symbol,
+                price,
+                side=side,
+                kind=kind,
+                position_side="long" if side == "sell" else "short",
+            ),
         }
         if take_profit:
             body["stop"] = "up" if side == "sell" else "down"

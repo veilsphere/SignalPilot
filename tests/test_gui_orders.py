@@ -13,6 +13,7 @@ from signalpilot.execution.transition import transition_order
 from signalpilot.gui.app import create_app
 from signalpilot.gui.botctl import BotStatus
 from signalpilot.gui.i18n import t
+from signalpilot.gui.orders_view import live_open_orders
 from signalpilot.storage import db as storage
 from tests.gui_login_helpers import ensure_gui_password_and_login
 
@@ -150,12 +151,13 @@ def test_overview_open_order_count_unchanged(gui_client: TestClient, gui_root: P
     conn = storage.connect(gui_root / "data" / "signalpilot.db")
     _seed(conn)
     open_count = len(storage.list_open_orders(conn))
+    live_count = len(live_open_orders(conn))
     conn.close()
     assert open_count == 1
+    assert live_count == 0
 
     partial = gui_client.get("/partials/status")
     assert partial.status_code == 200
-    assert "mtbleftsl1" in partial.text
     assert "mtbreject1" not in partial.text
     assert t("order_explain_leftover", "en") not in partial.text
 

@@ -104,6 +104,30 @@ def describe_risk_settings(settings: RiskSizingSettings) -> str:
     )
 
 
+def describe_binding_risk_caps(
+    settings: RiskSizingSettings,
+    *,
+    sizing_risk_pct: float | None = None,
+    max_portfolio_risk_pct: float | None = None,
+    follow_api: bool = False,
+) -> str:
+    """Env vs YAML binding ceilings (follow_api tightens per-trade from sizing.risk_pct)."""
+    per_trade_env = settings.max_risk_pct
+    per_trade_bind = per_trade_env
+    if follow_api and sizing_risk_pct is not None and sizing_risk_pct > 0:
+        per_trade_bind = min(per_trade_env, sizing_risk_pct)
+    total_env = settings.max_total_open_risk_pct
+    total_bind = total_env
+    if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < total_env:
+        total_bind = max_portfolio_risk_pct
+    return (
+        f"risk binding caps: per_trade env={per_trade_env:g}% yaml_sizing={sizing_risk_pct if sizing_risk_pct is not None else 'n/a'} "
+        f"binding={per_trade_bind:g}% | total_open env={total_env:g}% "
+        f"yaml_max_portfolio={max_portfolio_risk_pct if max_portfolio_risk_pct is not None else 'n/a'} "
+        f"binding={total_bind:g}%"
+    )
+
+
 def load_risk_settings(**overrides: object) -> RiskSizingSettings:
     """Read SIGNALPILOT_* env. Keyword args take priority (used by tests)."""
     try:

@@ -42,8 +42,15 @@ def is_working_status(status: Any) -> bool:
     return st == "unknown"
 
 
+def _is_entry_leg(leg: Any) -> bool:
+    text = str(leg or "").strip().lower()
+    return text == "entry" or text.startswith("entry")
+
+
 def is_leftover_row(row: dict[str, Any], position: dict[str, Any] | None) -> bool:
     if not is_working_status(row.get("status")):
+        return False
+    if _is_entry_leg(row.get("leg")):
         return False
     if position is None:
         return True
@@ -239,6 +246,8 @@ def _order_bucket_expr() -> str:
     return f"""
     CASE
         WHEN LOWER(COALESCE(o.status, '')) IN ({working})
+             AND LOWER(COALESCE(o.leg, '')) NOT IN ('entry')
+             AND (LOWER(COALESCE(o.leg, '')) NOT LIKE 'entry%')
              AND (pos.signal_id IS NULL
                   OR LOWER(COALESCE(pos.status, '')) != 'open'
                   OR COALESCE(pos.qty, 0) <= 0) THEN 'leftover'
@@ -259,6 +268,21 @@ def _orders_subquery_sql() -> str:
         FROM orders o
         LEFT JOIN positions pos ON pos.signal_id = o.signal_id
     """
+
+
+def positions_by_signal(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    cur = conn.execute("SELECT * FROM positions")
+    return {str(row["signal_id"]): dict(row) for row in cur.fetchall()}
+
+
+def live_open_orders(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Open/partial rows that are still live (excludes leftover protective orders)."""
+    pos_map = positions_by_signal(conn)
+    return [
+        row
+        for row in storage.list_open_orders(conn)
+        if not is_leftover_row(row, pos_map.get(str(row.get("signal_id") or "")))
+    ]
 
 
 def _count_order_buckets(conn: sqlite3.Connection) -> dict[str, int]:

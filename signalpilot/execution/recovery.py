@@ -10,6 +10,7 @@ from typing import Any
 from signalpilot.config import AppConfig
 from signalpilot.execution.crash_recovery import recover_crash_before_persist
 from signalpilot.execution.guardian import audit_protection, detect_manual_sl_removal
+from signalpilot.execution.near_entry import is_stop_or_tp_leg
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ def reconcile_on_startup(
         report.alerts.append(f"adopted {len(adopted)} orders after crash-before-persist")
 
     local_orders = {o["client_order_id"]: o for o in storage.list_open_orders(conn)}
+    positions_by_signal = storage.list_positions_by_signal(conn)
     try:
         exchange_orders = adapter.fetch_open_orders()
     except Exception as exc:
@@ -51,26 +53,46 @@ def reconcile_on_startup(
 
     exchange_by_client: dict[str, dict[str, Any]] = {}
     for order in exchange_orders:
-        cid = order.get("clientOrderId")
+        cid = order.get("clientOrderId") or order.get("clientOid")
         if cid:
             exchange_by_client[str(cid)] = order
 
     for cid, local in local_orders.items():
-        if cid not in exchange_by_client:
-            # Query by client id when possible before declaring missing.
-            try:
-                found = adapter.fetch_order(
-                    str(local.get("exchange_order_id") or ""),
-                    local.get("symbol"),
-                    client_order_id=cid,
-                )
-            except Exception:
-                found = None
-            if found is None:
-                report.missing_local_orders.append(cid)
-                report.alerts.append(
-                    f"local open order {cid} missing on exchange — marked unknown, not recreated"
-                )
+        if cid in exchange_by_client:
+            continue
+        signal_id = str(local.get("signal_id") or "")
+        pos = positions_by_signal.get(signal_id)
+        pos_closed = (
+            pos is None
+            or str(pos.get("status") or "").lower() != "open"
+            or float(pos.get("qty") or 0) <= 0
+        )
+        if is_stop_or_tp_leg(local.get("leg")) and pos_closed:
+            storage.upsert_order(
+                conn,
+                client_order_id=cid,
+                exchange_order_id=local.get("exchange_order_id"),
+                signal_id=local.get("signal_id"),
+                leg=local.get("leg"),
+                symbol=local.get("symbol"),
+                side=local.get("side"),
+                status="cancelled",
+                qty=local.get("qty"),
+                filled=local.get("filled"),
+                price=local.get("price"),
+            )
+            continue
+        # Query by client id when the open-order lists did not include this cid.
+        try:
+            found = adapter.fetch_order(
+                str(local.get("exchange_order_id") or ""),
+                local.get("symbol"),
+                client_order_id=cid,
+            )
+        except Exception:
+            found = None
+        if found is None:
+            if is_stop_or_tp_leg(local.get("leg")) and pos_closed:
                 storage.upsert_order(
                     conn,
                     client_order_id=cid,
@@ -79,11 +101,29 @@ def reconcile_on_startup(
                     leg=local.get("leg"),
                     symbol=local.get("symbol"),
                     side=local.get("side"),
-                    status="unknown",
+                    status="cancelled",
                     qty=local.get("qty"),
                     filled=local.get("filled"),
                     price=local.get("price"),
                 )
+                continue
+            report.missing_local_orders.append(cid)
+            report.alerts.append(
+                f"local open order {cid} missing on exchange — marked unknown, not recreated"
+            )
+            storage.upsert_order(
+                conn,
+                client_order_id=cid,
+                exchange_order_id=local.get("exchange_order_id"),
+                signal_id=local.get("signal_id"),
+                leg=local.get("leg"),
+                symbol=local.get("symbol"),
+                side=local.get("side"),
+                status="unknown",
+                qty=local.get("qty"),
+                filled=local.get("filled"),
+                price=local.get("price"),
+            )
 
     local_positions = storage.list_open_positions(conn)
     local_symbols = {p["symbol"] for p in local_positions}

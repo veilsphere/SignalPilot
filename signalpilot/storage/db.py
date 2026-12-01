@@ -580,25 +580,65 @@ def fetch_signal_feed_rows(
             ) AS dlq_payload_json,
             (
                 SELECT status FROM orders ord
-                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+                WHERE ord.signal_id = ps.id
+                ORDER BY
+                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                         AND LOWER(COALESCE(ord.leg, '')) != 'entry'
+                         AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
+                         THEN 1 ELSE 0 END,
+                    CASE WHEN LOWER(ord.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                    ord.updated_at DESC, ord.client_order_id DESC
+                LIMIT 1
             ) AS order_status,
             (
                 SELECT symbol FROM orders ord
-                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+                WHERE ord.signal_id = ps.id
+                ORDER BY
+                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                         AND LOWER(COALESCE(ord.leg, '')) != 'entry'
+                         AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
+                         THEN 1 ELSE 0 END,
+                    CASE WHEN LOWER(ord.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                    ord.updated_at DESC, ord.client_order_id DESC
+                LIMIT 1
             ) AS order_symbol,
             (
                 SELECT side FROM orders ord
-                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+                WHERE ord.signal_id = ps.id
+                ORDER BY
+                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                         AND LOWER(COALESCE(ord.leg, '')) != 'entry'
+                         AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
+                         THEN 1 ELSE 0 END,
+                    CASE WHEN LOWER(ord.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                    ord.updated_at DESC, ord.client_order_id DESC
+                LIMIT 1
             ) AS order_side,
             pos.qty AS pos_qty,
             pos.entry_price AS pos_entry_price,
             (
                 SELECT qty FROM orders ord
-                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+                WHERE ord.signal_id = ps.id
+                ORDER BY
+                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                         AND LOWER(COALESCE(ord.leg, '')) != 'entry'
+                         AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
+                         THEN 1 ELSE 0 END,
+                    CASE WHEN LOWER(ord.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                    ord.updated_at DESC, ord.client_order_id DESC
+                LIMIT 1
             ) AS order_qty,
             (
                 SELECT filled FROM orders ord
-                WHERE ord.signal_id = ps.id ORDER BY ord.updated_at DESC LIMIT 1
+                WHERE ord.signal_id = ps.id
+                ORDER BY
+                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                         AND LOWER(COALESCE(ord.leg, '')) != 'entry'
+                         AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
+                         THEN 1 ELSE 0 END,
+                    CASE WHEN LOWER(ord.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                    ord.updated_at DESC, ord.client_order_id DESC
+                LIMIT 1
             ) AS order_filled
         {_SIGNAL_FEED_FROM}
         ORDER BY ps.last_seen_at DESC
@@ -651,9 +691,19 @@ def count_signal_feed_outcomes(conn: sqlite3.Connection) -> dict[str, int]:
                 FROM signal_dlq
             ) latest_dlq ON latest_dlq.signal_id = ps.id AND latest_dlq.rn = 1
             LEFT JOIN (
-                SELECT signal_id, status,
-                       ROW_NUMBER() OVER (PARTITION BY signal_id ORDER BY updated_at DESC) AS rn
-                FROM orders
+                SELECT o.signal_id, o.status,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY o.signal_id
+                           ORDER BY
+                               CASE WHEN LOWER(COALESCE(p.status, '')) != 'open'
+                                    AND LOWER(COALESCE(o.leg, '')) != 'entry'
+                                    AND LOWER(COALESCE(o.leg, '')) NOT LIKE 'entry%'
+                                    THEN 1 ELSE 0 END,
+                               CASE WHEN LOWER(o.status) IN ('filled', 'closed') THEN 0 ELSE 1 END,
+                               o.updated_at DESC, o.client_order_id DESC
+                       ) AS rn
+                FROM orders o
+                LEFT JOIN positions p ON p.signal_id = o.signal_id
             ) latest_order ON latest_order.signal_id = ps.id AND latest_order.rn = 1
         ) grouped
         GROUP BY outcome
@@ -800,6 +850,40 @@ def list_open_orders(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         "SELECT * FROM orders WHERE status IN ('open', 'partial', 'new', 'created')"
     )
     return [dict(r) for r in cur.fetchall()]
+
+
+def list_positions_by_signal(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    cur = conn.execute("SELECT * FROM positions")
+    return {str(row["signal_id"]): dict(row) for row in cur.fetchall()}
+
+
+def mark_signal_protective_orders_closed(conn: sqlite3.Connection, signal_id: str) -> int:
+    """Mark open SL/TP rows cancelled when the trade is flat (local bookkeeping only)."""
+    from signalpilot.execution.near_entry import is_stop_or_tp_leg
+
+    updated = 0
+    for row in list_open_orders(conn):
+        if str(row.get("signal_id") or "") != signal_id:
+            continue
+        if not is_stop_or_tp_leg(row.get("leg")):
+            continue
+        upsert_order(
+            conn,
+            client_order_id=str(row["client_order_id"]),
+            exchange_order_id=row.get("exchange_order_id"),
+            signal_id=signal_id,
+            leg=row.get("leg"),
+            symbol=row.get("symbol"),
+            side=row.get("side"),
+            status="cancelled",
+            qty=row.get("qty"),
+            filled=row.get("filled"),
+            price=row.get("price"),
+            qty_decimal=row.get("qty_decimal"),
+            price_decimal=row.get("price_decimal"),
+        )
+        updated += 1
+    return updated
 
 
 def upsert_position(

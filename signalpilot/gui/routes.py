@@ -378,7 +378,9 @@ def _status_payload(request: Request) -> dict[str, Any]:
     try:
         storage.init_schema(conn)
         positions = storage.list_open_positions(conn)
-        orders = storage.list_open_orders(conn)
+        from signalpilot.gui.orders_view import live_open_orders
+
+        orders = live_open_orders(conn)
         processed_signals_count = storage.count_processed_signals(conn)
         risk = storage.load_risk_state(conn)
         pnl = risk.session_realized_pnl
@@ -1190,7 +1192,12 @@ def control_kill(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
         RiskGuard(conn, cfg.risk).kill(KillReason.manual)
     finally:
         conn.close()
-    BotController(data_dir).stop()
+    status_after = BotController(data_dir).stop()
+    if status_after.running:
+        _audit_event(
+            request, action="worker_kill_stop_failed", category="errors", source="dashboard"
+        )
+        return RedirectResponse("/?error=kill_stop_failed", status_code=303)
     _audit_event(request, action="worker_kill", category="changes", source="dashboard")
     return RedirectResponse("/?flash=killed", status_code=303)
 

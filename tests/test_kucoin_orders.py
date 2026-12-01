@@ -401,6 +401,32 @@ def test_load_markets_futures_xbt_alias_and_min_notional() -> None:
 
 
 @respx.mock
+def test_load_markets_futures_skips_contract_without_multiplier() -> None:
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/contracts/active").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "code": "200000",
+                "data": [
+                    {"symbol": "ZECUSDTM", "lotSize": 1, "tickSize": 0.01, "status": "Open"},
+                    {
+                        "symbol": "XBTUSDTM",
+                        "multiplier": 0.001,
+                        "lotSize": 1,
+                        "tickSize": 0.1,
+                        "status": "Open",
+                    },
+                ],
+            },
+        )
+    )
+    ad = _futures_adapter()
+    markets = ad.load_markets()
+    assert "BTC/USDT" in markets
+    assert all("ZEC" not in sym for sym in markets)
+
+
+@respx.mock
 def test_cancel_order_spot_client_oid_singular_path() -> None:
     cid = "cancel-spot-cid"
     paths: list[str] = []
@@ -761,12 +787,14 @@ def test_flex_transfer_trade_to_contract_official_body() -> None:
 
     respx.post(f"{KUCOIN_SPOT_URL}/api/v3/accounts/universal-transfer").mock(side_effect=spot_post)
     ad = _futures_adapter()
-    ad.flex_transfer_trade_to_contract(10.0, client_order_id="xfer-1")
+    ad.flex_transfer_trade_to_contract(10.5, client_order_id="xfer-1")
     assert len(bodies) == 1
     assert bodies[0]["type"] == "INTERNAL"
     assert bodies[0]["fromAccountType"] == "TRADE"
     assert bodies[0]["toAccountType"] == "CONTRACT"
     assert bodies[0]["clientOid"] == "xfer-1"
+    assert bodies[0]["amount"] == "10.50000000"
+    assert "e" not in bodies[0]["amount"].lower()
 
 
 @respx.mock
@@ -854,8 +882,8 @@ def test_cancel_regular_spot_order_does_not_use_stop_endpoint() -> None:
 
 
 @respx.mock
-def test_cancel_stop_order_futures_uses_single_order_endpoint() -> None:
-    """Futures docs cancel one stop via /api/v1/orders/{id}; not batch stopOrders."""
+def test_cancel_stop_order_futures_uses_dedicated_stop_orders_endpoint() -> None:
+    """Futures untriggered stops cancel via DELETE /api/v1/stopOrders/{orderId}."""
     paths: list[str] = []
 
     def del_route(request: httpx.Request) -> httpx.Response:
@@ -865,10 +893,50 @@ def test_cancel_stop_order_futures_uses_single_order_endpoint() -> None:
     respx.delete(url__regex=rf"^{KUCOIN_FUTURES_URL}/api/v1/.*").mock(side_effect=del_route)
     ad = _futures_adapter()
     ad.cancel_order("oid-1", symbol="BTC/USDT", client_order_id="cid-1", stop=True)
-    assert paths == ["/api/v1/orders/oid-1"]
-    assert "/api/v1/stopOrders" not in paths
+    assert paths == ["/api/v1/stopOrders/oid-1"]
 
     paths.clear()
     ad.cancel_order("", symbol="BTC/USDT", client_order_id="cid-2", stop=True)
-    assert paths == ["/api/v1/orders/client-order/cid-2"]
-    assert "/api/v1/stopOrders" not in paths
+    assert paths == ["/api/v1/stopOrders/cancelOrderByClientOid"]
+
+
+@respx.mock
+def test_fetch_open_orders_includes_futures_stop_orders() -> None:
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"items": [{"orderId": "r1", "clientOid": "reg-1", "isActive": True}]}},
+        )
+    )
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "code": "200000",
+                "data": {"items": [{"id": "s1", "clientOid": "stp-1", "status": "Untriggered"}], "totalPage": 1},
+            },
+        )
+    )
+    ad = _futures_adapter()
+    rows = ad.fetch_open_orders()
+    cids = {r.get("clientOrderId") for r in rows}
+    assert "reg-1" in cids
+    assert "stp-1" in cids
+
+
+@respx.mock
+def test_futures_short_stop_price_ceils_not_floors() -> None:
+    body_seen: dict | None = None
+
+    def post_orders(request: httpx.Request) -> httpx.Response:
+        nonlocal body_seen
+        body_seen = json.loads(request.content)
+        return httpx.Response(200, json={"code": "200000", "data": {"orderId": "s1"}})
+
+    respx.post(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(side_effect=post_orders)
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    # Short SL closes with buy; stop between ticks should ceil (not floor like a long).
+    ad.place_protective_stop("BTC/USDT", "buy", 0.001, 91.05)
+    assert body_seen is not None
+    assert body_seen["stopPrice"] == "91.1"

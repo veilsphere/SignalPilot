@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Deep bug hunt after futures / capital / pagination (2026-12-02)
+
+- Startup and sizing logs now print the binding total-open cap (YAML `max_portfolio_risk_pct` when tighter), not only the env default 6%.
+- Overview open-order counts ignore leftover local SL/TP; unfilled entries without a position stay working. Startup reconcile marks flat protective rows cancelled from the combined open+stop list without per-order GET bursts.
+- KuCoin futures untriggered stops cancel via `DELETE /api/v1/stopOrders/{id}`; 100004 / already-gone is treated as success for local state; `fetch_open_orders` merges `GET /api/v1/stopOrders`. Contracts missing a multiplier are skipped.
+- 1-lot even TP splits place a single remaining TP instead of failing every leg. Protective stop/TP ticks snap by position side, not close-order side. Flex-transfer amount is a quantized decimal string.
+- MTB `ReadTimeout` is a retried client error in the poll loop (no systemd crash). `/control/kill` flashes `kill_stop_failed` if the worker is still running after the kill switch is set.
+- Signal-outcome chip SQL and card queries share a deterministic order tie-break and deprioritize leftover protective rows when the position is closed.
+- Tests: `tests/test_bugfix_mtb_execution.py` plus updates in kucoin/risk/orders tests.
+
 ### Futures risk & capital settings panel (Pro `/risk`)
 
 - Expanded the existing Risk page into a mobile-friendly futures capital panel: per-trade risk %, leverage, margin mode, position caps, daily/weekly/drawdown limits, kill flatten, and daily-limit behavior.

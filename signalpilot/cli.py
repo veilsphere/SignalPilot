@@ -22,7 +22,11 @@ from signalpilot.execution.recovery import reconcile_on_startup
 from signalpilot.locking import InstanceLock, InstanceLockError
 from signalpilot.logging_setup import setup_logging
 from signalpilot.risk.limits import RiskGuard
-from signalpilot.risk.settings import describe_risk_settings, load_risk_settings
+from signalpilot.risk.settings import (
+    describe_binding_risk_caps,
+    describe_risk_settings,
+    load_risk_settings,
+)
 from signalpilot.secrets import SecretsError, load_secrets
 from signalpilot.signals.client import MtbAuthError, MtbClient, MtbClientError
 from signalpilot.signals.events import SignalEvent
@@ -244,6 +248,18 @@ def start(
 ) -> None:
     """Start the execution loop (paper default; live requires the risk flag)."""
     cfg = _load_cfg(config)
+    try:
+        logger.info(
+            describe_binding_risk_caps(
+                load_risk_settings(),
+                sizing_risk_pct=cfg.sizing.risk_pct,
+                max_portfolio_risk_pct=cfg.risk.max_portfolio_risk_pct,
+                follow_api=bool(cfg.signals.follow_api),
+            )
+        )
+    except ConfigError as exc:
+        typer.echo(f"Config error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
     _refuse_live_without_flag(cfg.mode, i_understand_the_risks)
 
     needs_withdraw_confirm = cfg.mode in (Mode.testnet, Mode.live)

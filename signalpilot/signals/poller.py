@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from signalpilot.config import AppConfig, SignalsFilterConfig
-from signalpilot.signals.client import MtbClient, MtbRateLimitError
+from signalpilot.signals.client import MtbAuthError, MtbClient, MtbClientError, MtbRateLimitError
 from signalpilot.signals.events import SignalEvent, SignalEventHandler, SignalEventKind
 from signalpilot.signals.filters import FilterResult, apply_filters
 from signalpilot.signals.models import NormalizedSignal, SignalListPage, sort_signals_for_processing
@@ -335,6 +335,11 @@ class SignalPoller:
                 wait = exc.retry_after if exc.retry_after is not None else interval
                 logger.warning("Rate limited during poll; sleeping %.1fs", wait)
                 time.sleep(wait)
+            except MtbAuthError:
+                raise
+            except MtbClientError as exc:
+                logger.warning("MTB poll error (transient); sleeping %.1fs: %s", interval, exc)
+                time.sleep(interval)
             cycles += 1
             if once or (stop_after is not None and cycles >= stop_after):
                 break

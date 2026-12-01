@@ -244,6 +244,19 @@ def test_total_open_risk_cap_blocks_entry_and_logs_reason(caplog: pytest.LogCapt
     assert "reason=max_total_open_risk" in caplog.text
 
 
+def test_plan_entry_skip_logs_binding_cap(caplog: pytest.LogCaptureFixture) -> None:
+    p = _sizer(max_total_open_risk_pct=6.0)
+    p.plan_entry(sig(id="a", account_risk_pct=1.0), equity=EQUITY, max_portfolio_risk_pct=2.0)
+    with caplog.at_level(logging.WARNING, logger="signalpilot.risk.sizing"):
+        blocked = p.plan_entry(
+            sig(id="b", account_risk_pct=2.0),
+            equity=EQUITY,
+            max_portfolio_risk_pct=2.0,
+        )
+    assert not blocked.ok
+    assert "cap_pct=2.00" in caplog.text
+
+
 def test_cap_uses_configured_value() -> None:
     p = _sizer(max_total_open_risk_pct=1.5)
     assert p.plan_entry(sig(id="a", account_risk_pct=1.0), equity=EQUITY).ok

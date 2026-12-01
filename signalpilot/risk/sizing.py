@@ -278,6 +278,12 @@ class PositionSizer:
         self.leverage = max(1, int(leverage))
         self.book = book or OpenRiskBook()
 
+    def _binding_total_open_cap_pct(self, max_portfolio_risk_pct: float | None) -> float:
+        cap_pct = self.settings.max_total_open_risk_pct
+        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < cap_pct:
+            cap_pct = max_portfolio_risk_pct
+        return cap_pct
+
     def plan_entry(
         self,
         signal: NormalizedSignal,
@@ -288,13 +294,14 @@ class PositionSizer:
         follow_api: bool = False,
         max_portfolio_risk_pct: float | None = None,
     ) -> SizingResult:
+        cap_pct_log = self._binding_total_open_cap_pct(max_portfolio_risk_pct)
         if signal.id in self.book:
             res = _reject(
                 "already_open",
                 strategy_id=signal.strategy_id,
                 leverage=self.leverage,
             )
-            self._log_skip(signal, res, equity)
+            self._log_skip(signal, res, equity, cap_pct=cap_pct_log)
             return res
 
         res = size_position(
@@ -308,14 +315,13 @@ class PositionSizer:
             follow_api=follow_api,
         )
         if not res.ok:
-            self._log_skip(signal, res, equity)
+            self._log_skip(signal, res, equity, cap_pct=cap_pct_log)
             return res
 
         assert res.risk_usdt is not None and res.quantity is not None
-        cap_pct = self.settings.max_total_open_risk_pct
+        cap_pct = cap_pct_log
         binding = "max_total_open_risk"
-        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < cap_pct:
-            cap_pct = max_portfolio_risk_pct
+        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < self.settings.max_total_open_risk_pct:
             binding = "max_portfolio_risk_pct"
         if self.book.would_exceed(
             new_risk_usdt=res.risk_usdt,
@@ -332,14 +338,14 @@ class PositionSizer:
                     reject_reason=binding,
                 )
                 if not clamped.ok:
-                    self._log_skip(signal, clamped, equity)
+                    self._log_skip(signal, clamped, equity, cap_pct=cap_pct)
                     return clamped
                 res = clamped
             else:
                 capped = SizingResult(
                     **{**res.__dict__, "ok": False, "reject_reason": binding}
                 )
-                self._log_skip(signal, capped, equity)
+                self._log_skip(signal, capped, equity, cap_pct=cap_pct)
                 return capped
 
         self.book.add(
@@ -351,7 +357,7 @@ class PositionSizer:
                 initial_risk_usdt=res.risk_usdt,
             )
         )
-        self._log_ok(signal, res, equity)
+        self._log_ok(signal, res, equity, cap_pct=cap_pct)
         return res
 
     def partial_close(
@@ -397,7 +403,14 @@ class PositionSizer:
 
     # -- logging -------------------------------------------------------------------
 
-    def _log_ok(self, signal: NormalizedSignal, r: SizingResult, equity: float) -> None:
+    def _log_ok(
+        self,
+        signal: NormalizedSignal,
+        r: SizingResult,
+        equity: float,
+        *,
+        cap_pct: float,
+    ) -> None:
         logger.info(
             "sizing ok signal=%s strategy_id=%s symbol=%s side=%s "
             "account_risk_pct=%.4f source=%s clamped=%s "
@@ -419,10 +432,17 @@ class PositionSizer:
             r.leverage,
             r.risk_usdt,
             self.book.total_open_risk_pct(equity),
-            self.settings.max_total_open_risk_pct,
+            cap_pct,
         )
 
-    def _log_skip(self, signal: NormalizedSignal, r: SizingResult, equity: float) -> None:
+    def _log_skip(
+        self,
+        signal: NormalizedSignal,
+        r: SizingResult,
+        equity: float,
+        *,
+        cap_pct: float,
+    ) -> None:
         logger.warning(
             "sizing skip signal=%s strategy_id=%s symbol=%s side=%s reason=%s "
             "account_risk_pct=%s source=%s stop_distance_pct=%s new_risk_usdt=%s "
@@ -437,7 +457,7 @@ class PositionSizer:
             _fmt(r.stop_distance_pct),
             _fmt(r.risk_usdt),
             self.book.total_open_risk_pct(equity),
-            self.settings.max_total_open_risk_pct,
+            cap_pct,
         )
 
 
