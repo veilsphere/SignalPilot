@@ -34,12 +34,12 @@ def test_telegram_pause_wires_manager(tmp_path: Path) -> None:
     assert pause_intro.reply_markup is not None
     token = bot.issue_confirm_token(admin, "/pause")
     applied = bot.handle_command(f"/confirm {token}", chat_id=admin)
-    assert applied.text == t("telegram_paused", "en")
+    assert t("telegram_paused", "en") in applied.text
     assert mgr.state == ProcessState.paused
     resume_intro = bot.handle_command("/resume", chat_id=admin)
     assert resume_intro.reply_markup is not None
     token2 = bot.issue_confirm_token(admin, "/resume")
     applied2 = bot.handle_command(f"/confirm {token2}", chat_id=admin)
-    assert applied2.text == t("telegram_resumed", "en")
+    assert t("telegram_resumed", "en") in applied2.text
     assert mgr.state == ProcessState.running
     conn.close()

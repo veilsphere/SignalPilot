@@ -76,6 +76,30 @@ _PANEL_ACTIONS = frozenset(
     }
 )
 
+_PANEL_ICONS = {
+    "telegram_panel_status": "📊",
+    "telegram_panel_report": "📋",
+    "telegram_panel_positions": "📌",
+    "telegram_panel_health": "💚",
+    "telegram_panel_language": "🌐",
+    "telegram_panel_help": "❓",
+    "telegram_panel_pause": "⏸️",
+    "telegram_panel_resume": "▶️",
+    "telegram_panel_worker_start": "🟢",
+    "telegram_panel_stop": "⏹️",
+    "telegram_panel_emergency": "🚨",
+    "telegram_panel_home": "🏠",
+    "telegram_reply_menu": "🏠",
+}
+
+_CONFIRM_ICONS = {
+    "telegram_confirm_pause": "⏸️",
+    "telegram_confirm_resume": "▶️",
+    "telegram_confirm_start": "🟢",
+    "telegram_confirm_stop": "⏹️",
+    "telegram_emergency_confirm": "🚨",
+}
+
 
 @dataclass(frozen=True)
 class CommandResponse:
@@ -200,8 +224,8 @@ class TelegramNotifier:
         return {
             "inline_keyboard": [
                 [
-                    {"text": f"✓ {confirm}", "callback_data": f"{CALLBACK_CONFIRM_PREFIX}{token}"},
-                    {"text": f"✗ {cancel}", "callback_data": CALLBACK_CANCEL},
+                    {"text": f"✅ {confirm}", "callback_data": f"{CALLBACK_CONFIRM_PREFIX}{token}"},
+                    {"text": f"❌ {cancel}", "callback_data": CALLBACK_CANCEL},
                 ]
             ]
         }
@@ -293,7 +317,7 @@ class TelegramNotifier:
         if data == CALLBACK_CANCEL:
             self._pending_confirm.pop(chat_id, None)
             return CommandResponse(
-                self._tr(chat_id, "telegram_confirm_cancelled"),
+                self._with_icon(chat_id, "telegram_confirm_cancelled", "❌"),
                 reply_markup=self._admin_panel_keyboard(chat_id),
             )
         if data.startswith(CALLBACK_LANG_PREFIX):
@@ -337,7 +361,7 @@ class TelegramNotifier:
         if cmd in ("/start", "/menu", "/home"):
             return self._welcome_panel(chat_id)
         if cmd == CMD_WORKER_START and self._mode_is_live():
-            return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
+            return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
         if cmd in SENSITIVE_COMMANDS:
             tok = self.issue_confirm_token(chat_id, cmd)
             key = {
@@ -348,6 +372,9 @@ class TelegramNotifier:
                 "/emergency": "telegram_emergency_confirm",
             }[cmd]
             msg = self._tr(chat_id, key)
+            icon = _CONFIRM_ICONS.get(key)
+            if icon and not msg.startswith(icon):
+                msg = f"{icon} {msg}"
             if "{token}" in msg or "{seconds}" in msg:
                 msg = msg.format(token=tok, seconds=int(CONFIRM_TTL_SEC))
             return CommandResponse(msg, reply_markup=self._confirm_keyboard(tok, chat_id))
@@ -402,39 +429,27 @@ class TelegramNotifier:
         short = format_welcome_html(ctx, self._lang(chat_id), reporting_enabled=reporting_on)
         markup = self._admin_panel_keyboard(chat_id)
         menu_row = [
-            {"text": self._tr(chat_id, "telegram_reply_menu"), "callback_data": "sp:panel:home"},
+            self._panel_button(chat_id, "telegram_reply_menu", "home"),
         ]
         markup["inline_keyboard"].append(menu_row)
         return CommandResponse(short, reply_markup=markup)
 
+    def _panel_button(self, chat_id: int, key: str, action: str) -> dict[str, str]:
+        icon = _PANEL_ICONS.get(key, "")
+        label = self._tr(chat_id, key)
+        text = f"{icon} {label}".strip() if icon else label
+        return {"text": text, "callback_data": f"{CALLBACK_PANEL_PREFIX}{action}"}
+
     def _admin_panel_keyboard(self, chat_id: int) -> dict[str, Any]:
-        tr = lambda k: self._tr(chat_id, k)
+        btn = lambda key, action: self._panel_button(chat_id, key, action)
         return {
             "inline_keyboard": [
-                [
-                    {"text": tr("telegram_panel_status"), "callback_data": "sp:panel:status"},
-                    {"text": tr("telegram_panel_report"), "callback_data": "sp:panel:report"},
-                ],
-                [
-                    {"text": tr("telegram_panel_positions"), "callback_data": "sp:panel:positions"},
-                    {"text": tr("telegram_panel_health"), "callback_data": "sp:panel:health"},
-                ],
-                [
-                    {"text": tr("telegram_panel_language"), "callback_data": "sp:panel:language"},
-                    {"text": tr("telegram_panel_help"), "callback_data": "sp:panel:help"},
-                ],
-                [
-                    {"text": tr("telegram_panel_pause"), "callback_data": "sp:panel:pause"},
-                    {"text": tr("telegram_panel_resume"), "callback_data": "sp:panel:resume"},
-                ],
-                [
-                    {"text": tr("telegram_panel_worker_start"), "callback_data": "sp:panel:worker_start"},
-                    {"text": tr("telegram_panel_stop"), "callback_data": "sp:panel:stop"},
-                ],
-                [
-                    {"text": tr("telegram_panel_emergency"), "callback_data": "sp:panel:emergency"},
-                    {"text": tr("telegram_panel_home"), "callback_data": "sp:panel:home"},
-                ],
+                [btn("telegram_panel_status", "status"), btn("telegram_panel_report", "report")],
+                [btn("telegram_panel_positions", "positions"), btn("telegram_panel_health", "health")],
+                [btn("telegram_panel_language", "language"), btn("telegram_panel_help", "help")],
+                [btn("telegram_panel_pause", "pause"), btn("telegram_panel_resume", "resume")],
+                [btn("telegram_panel_worker_start", "worker_start"), btn("telegram_panel_stop", "stop")],
+                [btn("telegram_panel_emergency", "emergency"), btn("telegram_panel_home", "home")],
             ]
         }
 
@@ -462,7 +477,7 @@ class TelegramNotifier:
         if action == "home":
             return self._welcome_panel(chat_id)
         if action == "worker_start" and self._mode_is_live():
-            return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
+            return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
         cmd_map = {
             "status": "/status",
             "report": "/report",
@@ -497,7 +512,7 @@ class TelegramNotifier:
         else:
             return CommandResponse(self._tr(chat_id, "telegram_pause_unavailable"))
         return CommandResponse(
-            self._tr(chat_id, "telegram_paused"),
+            self._with_icon(chat_id, "telegram_paused", "⏸️"),
             reply_markup=self._admin_panel_keyboard(chat_id),
         )
 
@@ -511,7 +526,7 @@ class TelegramNotifier:
             ok = bool(self.execution_control.resume())
         if ok:
             return CommandResponse(
-                self._tr(chat_id, "telegram_resumed"),
+                self._with_icon(chat_id, "telegram_resumed", "▶️"),
                 reply_markup=self._admin_panel_keyboard(chat_id),
             )
         return CommandResponse(self._tr(chat_id, "telegram_resume_blocked"))
@@ -522,10 +537,10 @@ class TelegramNotifier:
         if hasattr(self.execution_control, "start_worker"):
             ok, reason = self.execution_control.start_worker()
             if reason == "live_refused":
-                return CommandResponse(self._tr(chat_id, "telegram_live_start_refused"))
+                return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
             if ok:
                 return CommandResponse(
-                    self._tr(chat_id, "telegram_started"),
+                    self._with_icon(chat_id, "telegram_started", "🟢"),
                     reply_markup=self._admin_panel_keyboard(chat_id),
                 )
             return CommandResponse(self._tr(chat_id, "telegram_start_failed"))
@@ -537,7 +552,7 @@ class TelegramNotifier:
         if hasattr(self.execution_control, "stop_worker"):
             if self.execution_control.stop_worker():
                 return CommandResponse(
-                    self._tr(chat_id, "telegram_stopped"),
+                    self._with_icon(chat_id, "telegram_stopped", "⏹️"),
                     reply_markup=self._admin_panel_keyboard(chat_id),
                 )
             return CommandResponse(self._tr(chat_id, "telegram_stop_failed"))
@@ -548,10 +563,16 @@ class TelegramNotifier:
             return CommandResponse(self._tr(chat_id, "telegram_emergency_noop"))
         if self.execution_control.apply_emergency_l2():
             return CommandResponse(
-                self._tr(chat_id, "telegram_emergency_applied"),
+                self._with_icon(chat_id, "telegram_emergency_applied", "🚨"),
                 reply_markup=self._admin_panel_keyboard(chat_id),
             )
         return CommandResponse(self._tr(chat_id, "telegram_emergency_noop"))
+
+    def _with_icon(self, chat_id: int, key: str, icon: str) -> str:
+        msg = self._tr(chat_id, key)
+        if icon and not msg.startswith(icon):
+            return f"{icon} {msg}"
+        return msg
 
     def _tr(self, chat_id: int, key: str) -> str:
         from signalpilot.gui.i18n import t

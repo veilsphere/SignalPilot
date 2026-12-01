@@ -2,6 +2,12 @@
 
 ## [Unreleased] — upgrade/mtb-execution-engine
 
+### Telegram icons and mobile header (2026-12-01)
+
+- Operator Telegram messages use consistent Unicode icons (brand, mode, worker on/off, entry gate, positions, emergency, regime, kill switch, reports, section labels, and panel buttons). Confirm/Cancel stay clearly labeled (✅ / ❌).
+- `/start` and `/status` share a compact one-fact-per-line header for phone-width chats: no duplicate brand, no wide monospaced walls, no long Europe/Berlin suffix (time stays Europe/Berlin with a short CET/CEST label). Welcome no longer repeats mode/worker on a wrapping mid-dot line.
+- Still honest: no balance, session PnL, or invented "connected" state; LIVE start from Telegram is refused immediately. Tests: `tests/test_telegram_ux.py`; pytest **576** passed.
+
 ### Dashboard Start could not see or start the trader unit (2026-12-01)
 
 - The operator "New entries" card stayed "worker off" after Start because the GUI service had `NoNewPrivileges=true`, so `sudo -n signalpilot-trader-ctl` failed. Status now uses unprivileged `systemctl is-active`. The GUI unit no longer sets `NoNewPrivileges`. Failed starts redirect with `error=start_failed` instead of a false "started" flash.
