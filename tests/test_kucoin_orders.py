@@ -525,6 +525,90 @@ def test_set_leverage_and_margin_official_paths() -> None:
     assert not any("changeCrossUserLeverage" in p for p in paths2)
     assert not any("position/margin" in p for p in paths2)
 
+
+@respx.mock
+def test_futures_create_order_uses_set_leverage_in_body() -> None:
+    body_seen: dict | None = None
+
+    def post_orders(request: httpx.Request) -> httpx.Response:
+        nonlocal body_seen
+        body_seen = json.loads(request.content)
+        return httpx.Response(200, json={"code": "200000", "data": {"orderId": "f3"}})
+
+    respx.post(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(side_effect=post_orders)
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/f3").mock(
+        return_value=httpx.Response(404, text='{"code":"404"}')
+    )
+    respx.post(url__regex=rf"^{KUCOIN_FUTURES_URL}/api/v2/.*").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {}})
+    )
+
+    ad = _futures_adapter()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    ad.create_order("BTC/USDT", "buy", "market", 0.001)
+    assert body_seen is not None
+    assert body_seen["leverage"] == 1
+    assert body_seen["marginMode"] == "ISOLATED"
+
+    ad.set_leverage_and_margin("BTC/USDT", 3, "isolated")
+    ad.create_order("BTC/USDT", "buy", "market", 0.001, params={"leverage": 25})
+    assert body_seen["leverage"] == 3
+    assert body_seen["marginMode"] == "ISOLATED"
+
+
+@respx.mock
+def test_futures_default_leverage_from_constructor() -> None:
+    body_seen: dict | None = None
+
+    def post_orders(request: httpx.Request) -> httpx.Response:
+        nonlocal body_seen
+        body_seen = json.loads(request.content)
+        return httpx.Response(200, json={"code": "200000", "data": {"orderId": "f4"}})
+
+    respx.post(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(side_effect=post_orders)
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/f4").mock(
+        return_value=httpx.Response(404, text='{"code":"404"}')
+    )
+
+    _mock_futures_guards()
+    ad = KuCoinAdapter(
+        api_key="k",
+        api_secret="s",
+        passphrase="p",
+        mode="live",
+        market_type="usdt_swap",
+        default_leverage=3,
+        default_margin_mode="isolated",
+    )
+    ad.connect()
+    _prime_market(ad, "BTC/USDT", futures=True)
+    ad.create_order("BTC/USDT", "buy", "market", 0.001)
+    assert body_seen is not None
+    assert body_seen["leverage"] == 3
+    assert body_seen["marginMode"] == "ISOLATED"
+    ad.place_protective_stop("BTC/USDT", "sell", 0.001, 59000.0)
+    assert body_seen["leverage"] == 3
+    assert body_seen["marginMode"] == "ISOLATED"
+    assert body_seen["reduceOnly"] is True
+
+
+@respx.mock
+def test_set_leverage_and_margin_skips_repeat_isolated_call() -> None:
+    paths: list[str] = []
+
+    def post_handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200, json={"code": "200000", "data": {}})
+
+    respx.post(url__regex=rf"^{KUCOIN_FUTURES_URL}/api/v2/.*").mock(side_effect=post_handler)
+
+    ad = _futures_adapter()
+    ad.set_leverage_and_margin("BTC/USDT", 3, "isolated")
+    ad.set_leverage_and_margin("BTC/USDT", 3, "isolated")
+    assert paths.count("/api/v2/position/changeMarginMode") == 1
+    assert not any("changeCrossUserLeverage" in p for p in paths)
+
+
 @respx.mock
 def test_spot_load_markets_sets_ethfi_increments_from_venue() -> None:
     respx.get(f"{KUCOIN_SPOT_URL}/api/v2/symbols").mock(

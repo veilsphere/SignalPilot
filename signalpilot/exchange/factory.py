@@ -79,6 +79,8 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
             passphrase=secrets.exchange_passphrase,
             mode=live_or_test,
             market_type=config.exchange.market_type,
+            default_leverage=config.leverage,
+            default_margin_mode=config.margin_mode,
         )
     else:
         inner = CcxtExchangeAdapter(

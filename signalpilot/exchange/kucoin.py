@@ -153,6 +153,8 @@ class KuCoinAdapter:
         base_url: str | None = None,
         timeout_seconds: float = 30.0,
         transport: httpx.BaseTransport | None = None,
+        default_leverage: int = 1,
+        default_margin_mode: Literal["isolated", "cross"] = "isolated",
     ) -> None:
         if mode == "paper":
             raise ExchangeError("Use PaperBroker for paper mode")
@@ -178,6 +180,12 @@ class KuCoinAdapter:
             timeout=timeout_seconds,
             transport=transport,
         )
+        self._default_leverage = max(1, int(default_leverage))
+        if default_margin_mode not in ("isolated", "cross"):
+            raise ExchangeError(f"unsupported margin_mode: {default_margin_mode!r}")
+        self._default_margin_mode: Literal["isolated", "cross"] = default_margin_mode
+        # Per-symbol leverage/margin after a lazy set_leverage_and_margin call.
+        self._symbol_leverage: dict[str, tuple[int, Literal["isolated", "cross"]]] = {}
 
     def connect(self) -> None:
         if not self.api_key or not self.api_secret:
@@ -589,14 +597,14 @@ class KuCoinAdapter:
         from decimal import Decimal as _Dec
 
         size_num = _Dec(lots_s)
-        margin_mode = _margin_mode_api((params or {}).get("marginMode") or "ISOLATED")
+        margin_mode = self._configured_margin_mode(symbol, params)
         body = {
             "clientOid": cid,
             "side": side,
             "symbol": ks,
             "type": order_type,
             "size": int(size_num) if size_num == size_num.to_integral_value() else lots_s,
-            "leverage": 1,
+            "leverage": self._configured_leverage(symbol),
             "marginMode": margin_mode,
             "positionSide": "BOTH",
             "reduceOnly": reduce_only,
@@ -789,24 +797,50 @@ class KuCoinAdapter:
             raise ExchangeError(f"unexpected marginMode from KuCoin: {data!r}")
         return "CROSS" if mode == "CROSS" else "ISOLATED"
 
+    def _configured_leverage(self, symbol: str) -> int:
+        cached = self._symbol_leverage.get(symbol)
+        if cached is not None:
+            return cached[0]
+        return self._default_leverage
+
+    def _configured_margin_mode(
+        self, symbol: str, params: dict[str, Any] | None = None
+    ) -> Literal["CROSS", "ISOLATED"]:
+        if params is not None and params.get("marginMode") is not None:
+            return _margin_mode_api(params.get("marginMode"))
+        cached = self._symbol_leverage.get(symbol)
+        mode = cached[1] if cached is not None else self._default_margin_mode
+        return "ISOLATED" if mode == "isolated" else "CROSS"
+
     def set_leverage_and_margin(
         self, symbol: str, leverage: int, margin_mode: Literal["isolated", "cross"]
     ) -> None:
         if self.market_type == "spot":
             raise CapabilityError("KuCoin spot does not support set_leverage")
+        if margin_mode not in ("isolated", "cross"):
+            raise ExchangeError(f"unsupported margin_mode: {margin_mode!r}")
+        lev = max(1, int(leverage))
+        cached = self._symbol_leverage.get(symbol)
+        if cached == (lev, margin_mode):
+            return
         ks = kucoin_symbol(symbol, futures=True)
         mode_api = "ISOLATED" if margin_mode == "isolated" else "CROSS"
-        self._request(
-            "POST",
-            "/api/v2/position/changeMarginMode",
-            body={"symbol": ks, "marginMode": mode_api},
-        )
-        if margin_mode == "cross":
+        # Isolated leverage is set on the order body; only change margin mode here.
+        # Cross leverage uses the official user-leverage endpoint. Do this lazily
+        # per symbol on the next order, never as a market-wide preload.
+        if cached is None or cached[1] != margin_mode:
+            self._request(
+                "POST",
+                "/api/v2/position/changeMarginMode",
+                body={"symbol": ks, "marginMode": mode_api},
+            )
+        if margin_mode == "cross" and (cached is None or cached != (lev, "cross")):
             self._request(
                 "POST",
                 "/api/v2/changeCrossUserLeverage",
-                body={"symbol": ks, "leverage": leverage},
+                body={"symbol": ks, "leverage": lev},
             )
+        self._symbol_leverage[symbol] = (lev, margin_mode)
 
     def place_protective_stop(
         self,
@@ -891,8 +925,8 @@ class KuCoinAdapter:
             "side": side,
             "type": "market",
             "size": int(size_num) if size_num == size_num.to_integral_value() else lots_s,
-            "leverage": 1,
-            "marginMode": "ISOLATED",
+            "leverage": self._configured_leverage(symbol),
+            "marginMode": self._configured_margin_mode(symbol),
             "positionSide": "BOTH",
             "reduceOnly": True,
             "stopPriceType": "MP",
