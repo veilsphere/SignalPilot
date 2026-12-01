@@ -7,6 +7,11 @@ import re
 from collections.abc import Iterable
 
 # Patterns that must never appear in logs.
+# Telegram bot tokens in API URLs (httpx logs "GET https://api.telegram.org/bot<token>/getUpdates").
+_TELEGRAM_BOT_TOKEN_IN_URL = re.compile(
+    r"(?i)(/bot)(\d+:[A-Za-z0-9_-]+)"
+)
+
 _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"mtb_live_[A-Za-z0-9_\-]+", re.IGNORECASE),
     re.compile(
@@ -15,7 +20,7 @@ _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
     re.compile(
         r"(?i)(SIGNALPILOT_(?:MTB_API_KEY|EXCHANGE_API_KEY|EXCHANGE_API_SECRET|"
-        r"EXCHANGE_PASSPHRASE|SIGNING_SECRET))"
+        r"EXCHANGE_PASSPHRASE|SIGNING_SECRET|TELEGRAM_BOT_TOKEN))"
         r"(\s*[:=]\s*)([^\s,;'\"]+)"
     ),
 )
@@ -26,6 +31,7 @@ REDACTED = "***REDACTED***"
 def redact_text(text: str) -> str:
     """Replace secret-looking substrings."""
     out = text
+    out = _TELEGRAM_BOT_TOKEN_IN_URL.sub(rf"\1{REDACTED}", out)
     # MTB live keys first (standalone).
     out = _REDACT_PATTERNS[0].sub(REDACTED, out)
     for pattern in _REDACT_PATTERNS[1:]:
@@ -84,3 +90,8 @@ def setup_logging(
     pkg = logging.getLogger("signalpilot")
     if not any(isinstance(f, RedactingFilter) for f in pkg.filters):
         pkg.addFilter(redactor)
+    # httpx logs full request URLs at INFO; those may include Telegram bot tokens.
+    for name in ("httpx", "httpcore"):
+        extra = logging.getLogger(name)
+        if not any(isinstance(f, RedactingFilter) for f in extra.filters):
+            extra.addFilter(redactor)

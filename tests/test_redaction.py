@@ -42,3 +42,19 @@ def test_logging_filter_redacts(caplog: pytest.LogCaptureFixture) -> None:
     joined = " ".join(r.getMessage() for r in caplog.records)
     assert "SHOULD_NOT_APPEAR" not in joined
     assert REDACTED in joined
+
+def test_redact_telegram_bot_token_in_url() -> None:
+    fake = "123456789:AAHfakeTokenValue_example-TEST"
+    sample = f"HTTP Request: GET https://api.telegram.org/bot{fake}/getUpdates \"HTTP/1.1 200 OK\""
+    out = redact_text(sample)
+    assert fake not in out
+    assert "AAHfakeTokenValue" not in out
+    assert f"/bot{REDACTED}/getUpdates" in out
+    assert "api.telegram.org" in out
+
+
+def test_redact_telegram_bot_token_env() -> None:
+    fake = "123456789:AAHfakeTokenValue_example-TEST"
+    out = redact_text(f"SIGNALPILOT_TELEGRAM_BOT_TOKEN={fake}")
+    assert fake not in out
+    assert REDACTED in out

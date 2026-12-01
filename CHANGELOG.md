@@ -8,6 +8,7 @@
 - `/confirm` without a token shows usage text; panel callbacks (`sp:panel:*`, `sp:lang:*`); regime/emergency report lines collapse consecutive duplicates.
 - Dedicated `signalpilot telegram-worker` + `signalpilot-telegram.service` (poll owner); `signalpilot-trader.service` installed disabled with live arm file gate via `trader-service`.
 - Tests extended (`test_telegram_operator`, regime collapse, poll owner, botctl systemd); pytest **552** passed.
+- Logging redacts Telegram bot tokens in `api.telegram.org/bot…` URLs (httpx getUpdates lines) and `SIGNALPILOT_TELEGRAM_BOT_TOKEN` values.
 
 ### Bug hunt (2026-12-01)
 
