@@ -169,6 +169,33 @@ def test_overview_no_updates_embed(gui_client: TestClient) -> None:
     assert 'id="sp-updates"' not in r.text
 
 
+def test_setup_no_updates_embed(gui_client: TestClient) -> None:
+    gui_client.get("/view/pro", follow_redirects=True)
+    r = gui_client.get("/setup")
+    assert r.status_code == 200
+    assert "sp-updates-root" not in r.text
+    assert 'id="sp-updates"' not in r.text
+
+
+def test_fa_updates_page_strings_are_translated() -> None:
+    keys = (
+        "nav_updates",
+        "panel_heading_updates",
+        "intro_updates",
+        "pro_help_updates",
+        "updates_status_not_a_git_checkout",
+        "updates_status_deployed_install",
+    )
+    leftover = ("fast-forward", "origin", "checkout", "deploy", "Check", "Apply")
+    for key in keys:
+        fa = t(key, "fa")
+        en = t(key, "en")
+        assert fa and fa != en, key
+        lower = fa.lower()
+        for token in leftover:
+            assert token.lower() not in lower, f"{key} still contains {token!r}: {fa}"
+
+
 def test_updates_partial_route_200(gui_client: TestClient) -> None:
     gui_client.get("/view/pro", follow_redirects=True)
     r = gui_client.get("/partials/updates")
