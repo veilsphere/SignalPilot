@@ -1089,6 +1089,32 @@ pre.log {
 .sp-tickers { display: flex; gap: 18px; font: 12px Arial, sans-serif; }
 .sp-topbar-actions { display: flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 .sp-lang-top select { background: #10182b; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.sp-header-theme {
+  display: inline-flex;
+  align-items: stretch;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  background: #10182b;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.sp-header-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 10px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  line-height: 1;
+}
+.sp-header-theme-btn + .sp-header-theme-btn { border-inline-start: 1px solid var(--line); }
+.sp-header-theme-btn:hover { background: var(--bg-elevated); color: var(--fg); text-decoration: none; }
+.sp-header-theme-btn.is-active {
+  background: color-mix(in srgb, var(--sp-green, #00e4ac) 18%, #10182b);
+  color: var(--fg);
+}
 .sp-header-logout { margin: 0; display: inline-flex; }
 .sp-header-logout-btn {
   display: inline-flex;

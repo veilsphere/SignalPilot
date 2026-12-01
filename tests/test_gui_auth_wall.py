@@ -113,8 +113,14 @@ def test_logout_control_lives_in_header_not_sidebar(gui_root: Path) -> None:
             html = page.text
             assert 'class="sp-header-logout"' in html
             assert 'action="/logout"' in html
+            assert 'class="sp-header-theme"' in html
+            assert 'href="/theme/light"' in html
+            assert 'href="/theme/dark"' in html
+            assert "sp-lang-top" in html
             assert "side-logout" not in html
             assert "side-footer" not in html
+            assert "sp-sidebar-tools" not in html
+            assert "sp-lang-pill" not in html
 
 
 def test_analytics_and_view_require_login(fresh_client: TestClient, gui_root: Path) -> None:
