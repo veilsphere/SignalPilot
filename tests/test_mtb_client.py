@@ -19,7 +19,7 @@ def client() -> MtbClient:
         base_url="https://mytraderbot.online/api/v1",
         api_key="mtb_live_testkey",
         rate_limit_per_minute=50,
-        user_agent="signalpilot/0.1.0",
+        user_agent="signalpilot/0.2.0",
     )
 
 
@@ -31,7 +31,7 @@ def test_get_me_and_user_agent(client: MtbClient) -> None:
     me = client.get_me()
     assert me["plan"] == "pro"
     assert route.calls.last.request.headers["X-API-Key"] == "mtb_live_testkey"
-    assert route.calls.last.request.headers["User-Agent"] == "signalpilot/0.1.0"
+    assert route.calls.last.request.headers["User-Agent"] == "signalpilot/0.2.0"
     client.close()
 
 

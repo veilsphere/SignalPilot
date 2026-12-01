@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased] — upgrade/mtb-execution-engine
+## [Unreleased]
+
+## [0.2.0] — 2026-12-01
 
 ### Bug hunt (dashboard stop honesty, follow-API too_old, start --once) (2026-12-01)
 
@@ -84,6 +86,8 @@
 - Dedicated `signalpilot telegram-worker` + `signalpilot-telegram.service` (poll owner); `signalpilot-trader.service` installed disabled with live arm file gate via `trader-service`.
 - Tests extended (`test_telegram_operator`, regime collapse, poll owner, botctl systemd); pytest **552** passed.
 - Logging redacts Telegram bot tokens in `api.telegram.org/bot…` URLs (httpx getUpdates lines) and `SIGNALPILOT_TELEGRAM_BOT_TOKEN` values.
+
+## [0.1.0] — 2026-12-01
 
 ### Bug hunt (2026-12-01)
 
