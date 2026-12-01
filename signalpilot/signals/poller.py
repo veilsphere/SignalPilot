@@ -12,7 +12,7 @@ from signalpilot.config import AppConfig, SignalsFilterConfig
 from signalpilot.signals.client import MtbClient, MtbRateLimitError
 from signalpilot.signals.events import SignalEvent, SignalEventHandler, SignalEventKind
 from signalpilot.signals.filters import FilterResult, apply_filters
-from signalpilot.signals.models import NormalizedSignal, SignalListPage
+from signalpilot.signals.models import NormalizedSignal, SignalListPage, sort_signals_for_processing
 from signalpilot.signals.symbol_denylist import denied_symbol_reason
 from signalpilot.signals import gateway as signal_gateway
 from signalpilot.storage import db as storage
@@ -183,7 +183,11 @@ class SignalPoller:
         )
 
         if is_new or (existing and existing.skip_reason):
-            signal_gateway.enqueue_signal(self.conn, signal)
+            signal_gateway.enqueue_signal(
+                self.conn,
+                signal,
+                priority=signal.rank if signal.rank is not None else 0,
+            )
             event = SignalEvent(kind="SignalOpened", signal=signal)
             events.append(event)
             self._emit(event)
@@ -258,7 +262,7 @@ class SignalPoller:
         )
         seen_ids = {s.id for s in signals}
 
-        for signal in signals:
+        for signal in sort_signals_for_processing(signals):
             # Open-list poll: treat unknown as open for disappearance tracking.
             # Keep documented ``partial`` as-is (still counts as open in list_open_ids).
             if fetch_only_open and signal.status == "unknown":

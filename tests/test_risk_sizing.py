@@ -417,3 +417,53 @@ def test_default_settings_match_spec() -> None:
     assert s.max_total_open_risk_pct == 6.0
     assert s.fee_pct_per_side == 0.1 and s.slippage_pct == 0.05
     assert s.overrides == {}
+
+
+# --- follow_api: API risk + sizing.risk_pct ceiling + position_notional_pct cap ---
+
+
+def test_follow_api_missing_api_risk_clamps_default_to_sizing_cap() -> None:
+    cfg = SizingConfig(risk_pct=0.5)
+    c = resolve_account_risk_pct(sig(), S(default_risk_pct=1.0), follow_api=True, sizing=cfg)
+    assert (c.pct, c.source, c.clamped) == (0.5, "default", True)
+
+
+def test_follow_api_position_notional_pct_caps_notional_down() -> None:
+    # 1% account risk, 2% stop → notional ~50% of equity before cap.
+    s = sig(account_risk_pct=1.0, position_notional_pct=10.0)
+    uncapped = size_position(s, equity=EQUITY, config=CFG, settings=S(), follow_api=True)
+    assert uncapped.ok
+    assert uncapped.notional_usdt is not None
+    assert uncapped.notional_usdt <= EQUITY * 0.10 + 1e-6
+
+
+def test_follow_api_loose_position_notional_does_not_size_up() -> None:
+    s = sig(account_risk_pct=0.5, position_notional_pct=90.0)
+    with_cap = size_position(s, equity=EQUITY, config=CFG, settings=S(), follow_api=True)
+    without = size_position(
+        s.model_copy(update={"position_notional_pct": None}),
+        equity=EQUITY,
+        config=CFG,
+        settings=S(),
+        follow_api=True,
+    )
+    assert with_cap.ok and without.ok
+    assert with_cap.notional_usdt == pytest.approx(without.notional_usdt)
+
+
+def test_follow_api_inconsistent_frac_pct_yields_no_inflated_risk() -> None:
+    raw = normalize_signal(
+        {
+            "id": "bad",
+            "side": "long",
+            "entry": 100,
+            "sl": 98,
+            "account_risk_pct": 5.0,
+            "account_risk_frac": 0.04,
+            "status": "open",
+        }
+    )
+    assert raw is not None and raw.account_risk_pct is None
+    cfg = SizingConfig(risk_pct=0.5)
+    c = resolve_account_risk_pct(raw, S(), follow_api=True, sizing=cfg)
+    assert c.pct == 0.5 and c.source == "default"

@@ -113,6 +113,9 @@ def _payload_info(payload_json: str | None) -> dict[str, Any]:
         "score",
         "close_price",
         "account_risk_pct",
+        "account_risk_frac",
+        "position_notional_pct",
+        "rank",
     ):
         number = _as_number(data.get(key))
         if number is not None:
@@ -244,6 +247,12 @@ def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
         timeframe = _pick(payload.get("timeframe"), dlq.get("timeframe"))
         strategy_name = _pick(payload.get("strategy_name"), payload.get("strategy_id"), dlq.get("strategy_name"))
         score = _pick(payload.get("score"), dlq.get("score"))
+        rank = _pick(payload.get("rank"), dlq.get("rank"))
+        account_risk_pct = _pick(payload.get("account_risk_pct"), dlq.get("account_risk_pct"))
+        account_risk_frac = _pick(payload.get("account_risk_frac"), dlq.get("account_risk_frac"))
+        position_notional_pct = _pick(
+            payload.get("position_notional_pct"), dlq.get("position_notional_pct")
+        )
         channel = _pick(payload.get("channel"), dlq.get("channel"))
         close_reason = _pick(payload.get("close_reason"), dlq.get("close_reason"))
         close_price = _pick(payload.get("close_price"), dlq.get("close_price"))
@@ -288,6 +297,14 @@ def build_signal_cards(conn, *, limit: int = 40) -> list[dict[str, Any]]:
                 "strategy_name": strategy_name,
                 "score": score,
                 "score_display": format_compact_number(score),
+                "rank": rank,
+                "rank_display": format_compact_number(rank),
+                "account_risk_pct": account_risk_pct,
+                "account_risk_pct_display": format_compact_number(account_risk_pct),
+                "account_risk_frac": account_risk_frac,
+                "account_risk_frac_display": format_compact_number(account_risk_frac),
+                "position_notional_pct": position_notional_pct,
+                "position_notional_pct_display": format_compact_number(position_notional_pct),
                 "channel": channel,
                 "close_reason": close_reason,
                 "close_price": close_price,

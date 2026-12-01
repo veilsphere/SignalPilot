@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -16,6 +17,7 @@ SignalStatus = Literal["open", "partial", "closed", "cancelled", "expired", "unk
 SignalSide = Literal["long", "short"]
 SignalChannel = Literal["live", "paper"]
 MarketType = Literal["spot", "usdt_swap"]
+RiskLevel = Literal["low", "medium", "high"]
 
 
 class TakeProfitLevel(BaseModel):
@@ -58,8 +60,17 @@ class NormalizedSignal(BaseModel):
     # Percent of ACCOUNT to risk on this trade (per strategy, resolved by MyTraderBot).
     # NOT the payload's ``risk_pct``, which is the stop distance in %.
     account_risk_pct: float | None = None
+    # Same as account_risk_pct but as a fraction (0.75% → 0.0075). Null if pct missing.
+    account_risk_frac: float | None = None
     # Stop distance in % (canonical ``risk_pct``). Never confuse with account_risk_pct.
     risk_pct: float | None = None
+    # % of equity notional that matches account risk at this stop distance; sizing cap only.
+    position_notional_pct: float | None = None
+    initial_margin_pct: float | None = None
+    # Quality/confluence 0–100 at issuance; queue priority only — never a size multiplier.
+    rank: int | None = None
+    planned_rr: float | None = None
+    risk_level: RiskLevel | None = None
     tps: list[TakeProfitLevel] = Field(default_factory=list)
     timeframe: str | None = None
     score: float | None = None
@@ -443,9 +454,110 @@ def _parse_initial_sl(raw: dict[str, Any]) -> float | None:
     return None
 
 
-def _parse_account_risk_pct(raw: dict[str, Any]) -> float | None:
-    """Only the explicit account-risk keys. ``risk_pct`` is stop distance — never read here."""
-    return _as_float(_pick(raw, "account_risk_pct", "accountRiskPct"))
+def _parse_account_risk_frac_value(value: Any) -> float | None:
+    """Accept finite fractions strictly between 0 and 1 (not percentage points as frac)."""
+    frac = _as_float(value)
+    if frac is None or not math.isfinite(frac) or frac <= 0 or frac >= 1:
+        return None
+    # Reject values that look like percentage points stored in the frac field (e.g. 0.75 → 75%).
+    if frac >= 0.1:
+        return None
+    return frac
+
+
+def _account_risk_pct_frac_agree(pct: float, frac: float) -> bool:
+    expected_pct = frac * 100.0
+    tol = max(1e-6, abs(expected_pct) * 1e-4, abs(pct) * 1e-4)
+    return abs(pct - expected_pct) <= tol
+
+
+def _parse_account_risk_fields(
+    raw: dict[str, Any],
+) -> tuple[float | None, float | None]:
+    """Parse account_risk_pct / account_risk_frac with cross-check (fail closed if both disagree)."""
+    pct = _as_float(_pick(raw, "account_risk_pct", "accountRiskPct"))
+    frac = _parse_account_risk_frac_value(_pick(raw, "account_risk_frac", "accountRiskFrac"))
+    pct_ok = pct is not None and math.isfinite(pct) and pct > 0
+    if pct_ok and frac is not None:
+        if _account_risk_pct_frac_agree(pct, frac):
+            return pct, frac
+        return None, None
+    if frac is not None:
+        return frac * 100.0, frac
+    if pct_ok:
+        # Incoming frac >= 0.1 is rejected as a unit error, but a derived fraction
+        # from a valid pct (e.g. 15% → 0.15) is honest and must be kept when < 1.
+        derived = pct / 100.0
+        frac_out = derived if math.isfinite(derived) and 0 < derived < 1 else None
+        return pct, frac_out
+    return None, None
+
+
+def _parse_position_notional_pct(raw: dict[str, Any]) -> float | None:
+    value = _as_float(_pick(raw, "position_notional_pct", "positionNotionalPct"))
+    if value is None or not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _parse_initial_margin_pct(raw: dict[str, Any]) -> float | None:
+    value = _as_float(_pick(raw, "initial_margin_pct", "initialMarginPct"))
+    if value is None or not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _parse_rank(raw: dict[str, Any]) -> int | None:
+    value = _pick(raw, "rank", "signal_rank", "signalRank")
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not math.isfinite(value) or value != int(value):
+            return None
+        value = int(value)
+    elif not isinstance(value, int):
+        f = _as_float(value)
+        if f is None or not math.isfinite(f) or f != int(f):
+            return None
+        value = int(f)
+    if 0 <= value <= 100:
+        return value
+    return None
+
+
+def _parse_planned_rr(raw: dict[str, Any]) -> float | None:
+    value = _as_float(_pick(raw, "planned_rr", "plannedRr", "plannedRR"))
+    if value is None or not math.isfinite(value):
+        return None
+    return value
+
+
+def _parse_risk_level(raw: dict[str, Any]) -> RiskLevel | None:
+    value = _pick(raw, "risk_level", "riskLevel")
+    if value is None or value == "":
+        return None
+    text = str(value).strip().lower()
+    if text in ("low", "medium", "high"):
+        return text  # type: ignore[return-value]
+    return None
+
+
+def sort_signals_for_processing(signals: list[NormalizedSignal]) -> list[NormalizedSignal]:
+    """Closes/cancels/expired first (free slots), then opens by rank desc (null last, stable)."""
+
+    def key(pair: tuple[int, NormalizedSignal]) -> tuple[int, int, int]:
+        idx, sig = pair
+        if sig.status in ("closed", "cancelled", "expired"):
+            return (0, 0, idx)
+        if sig.rank is None:
+            return (1, 1, idx)
+        return (1, -sig.rank, idx)
+
+    indexed = list(enumerate(signals))
+    indexed.sort(key=key)
+    return [sig for _, sig in indexed]
 
 
 def _parse_site_stats(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -552,6 +664,8 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
                 side_raw,
             )
 
+    account_risk_pct, account_risk_frac = _parse_account_risk_fields(raw)
+
     return NormalizedSignal(
         id=signal_id,
         strategy_id=strategy_id,
@@ -567,8 +681,14 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         sl=sl,
         initial_sl=_parse_initial_sl(raw),
         sl_updated_at=_parse_dt(_pick(raw, "sl_updated_at", "slUpdatedAt")),
-        account_risk_pct=_parse_account_risk_pct(raw),
+        account_risk_pct=account_risk_pct,
+        account_risk_frac=account_risk_frac,
         risk_pct=_as_float(_pick(raw, "risk_pct", "riskPct")),
+        position_notional_pct=_parse_position_notional_pct(raw),
+        initial_margin_pct=_parse_initial_margin_pct(raw),
+        rank=_parse_rank(raw),
+        planned_rr=_parse_planned_rr(raw),
+        risk_level=_parse_risk_level(raw),
         tps=tps,
         timeframe=timeframe,
         score=score,

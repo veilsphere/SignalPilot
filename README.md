@@ -264,8 +264,13 @@ pyinstaller packaging/signalpilot-gui.spec
 
 ### Position sizing (per-strategy account risk)
 
-Each signal carries `account_risk_pct` (percent of the account to lose if the stop
-hits). The payload's own `risk_pct` is the **stop distance** and is never used for sizing.
+MyTraderBot v2.2 also exposes `account_risk_frac`, `position_notional_pct`, `rank`,
+`planned_rr`, and `risk_level`. `rank` affects poll/queue order only (never size).
+`position_notional_pct` can only **cap** notional downward when `signals.follow_api` is on.
+
+Each signal carries `account_risk_pct` (percent points of equity to lose at the stop;
+0.75 means 0.75%). The payload's own `risk_pct` is the **stop distance** and is never
+used for account-risk sizing.
 
 ```
 effective_stop = |entry - initial_stop| / entry + 2*fee (0.1%/side) + slippage (0.05%)
@@ -274,9 +279,19 @@ qty            = notional / entry          (rounded DOWN to the exchange step)
 margin         = notional / leverage       (leverage never changes risk)
 ```
 
-Risk % resolution: `SIGNALPILOT_RISK_OVERRIDES` (by strategy_id) > signal `account_risk_pct`
-> `SIGNALPILOT_DEFAULT_RISK_PCT`, then clamped to `[MIN, MAX]`. All variables are listed in
-[.env.example](.env.example); malformed values stop startup instead of being ignored.
+Risk % resolution (default / non-follow path): `SIGNALPILOT_RISK_OVERRIDES` (by
+strategy_id) > signal `account_risk_pct` > `SIGNALPILOT_DEFAULT_RISK_PCT`, then clamped
+to `[MIN, MAX]`.
+
+With **`signals.follow_api` on**, clamp order is: (1) strict parse of API
+`account_risk_pct` / `account_risk_frac` (disagreeing values are dropped), (2) per-trade
+risk to the tightest of API (or default), `SIGNALPILOT_MAX_RISK_PCT`, and
+`config.sizing.risk_pct` when > 0, (3) notional from risk / effective stop, (4) cap
+notional down to API `position_notional_pct` when valid and tighter, (5) remaining
+portfolio open-risk cap and exchange minimums. Never size up past local caps.
+
+All variables are listed in [.env.example](.env.example); malformed values stop startup
+instead of being ignored.
 
 `.env` is loaded automatically at startup (`./.env`, or the path in `SIGNALPILOT_ENV_FILE`; set it
 empty to disable). Only `SIGNALPILOT_*` keys are read and variables already set in the real

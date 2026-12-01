@@ -84,26 +84,41 @@ def _valid_pct(value: object) -> float | None:
     return f
 
 
+def _follow_api_per_trade_ceiling(
+    settings: RiskSizingSettings,
+    sizing: SizingConfig | None,
+) -> float:
+    """Tightest local per-trade cap under follow_api (never size up past locals)."""
+    ceiling = settings.max_risk_pct
+    if sizing is not None and sizing.risk_pct > 0:
+        ceiling = min(ceiling, sizing.risk_pct)
+    return ceiling
+
+
 def resolve_account_risk_pct(
     signal: NormalizedSignal,
     settings: RiskSizingSettings,
     *,
     follow_api: bool = False,
+    sizing: SizingConfig | None = None,
 ) -> RiskPctChoice:
     """override (by strategy_id) > signal.account_risk_pct > default; then clamp.
 
     When follow_api is on, the API risk is used if present (no local strategy
-    override). It is clamped down only when it exceeds the local max cap.
+    override). Clamp order: API/default risk down to min(max_risk_pct, sizing.risk_pct).
     """
     raw: float | None
     source: RiskSource
     if follow_api:
         from_signal = _valid_pct(signal.account_risk_pct)
+        if from_signal is None and signal.account_risk_frac is not None:
+            from_signal = _valid_pct(signal.account_risk_frac * 100.0)
         if from_signal is not None:
             raw, source = from_signal, "signal"
         else:
             raw, source = settings.default_risk_pct, "default"
-        pct = min(raw, settings.max_risk_pct)
+        ceiling = _follow_api_per_trade_ceiling(settings, sizing)
+        pct = min(raw, ceiling)
         return RiskPctChoice(pct=pct, source=source, clamped=pct != raw, raw=raw)
     override = None
     if signal.strategy_id is not None:
@@ -150,7 +165,9 @@ def size_position(
     settings = settings or load_risk_settings()
     leverage = max(1, int(leverage))
     sid = signal.strategy_id
-    choice = resolve_account_risk_pct(signal, settings, follow_api=follow_api)
+    choice = resolve_account_risk_pct(
+        signal, settings, follow_api=follow_api, sizing=config if follow_api else None
+    )
     base = {
         "strategy_id": sid,
         "account_risk_pct": choice.pct,
@@ -188,7 +205,14 @@ def size_position(
     base["stop_distance_pct"] = raw_dist * 100.0
     base["effective_stop_distance_pct"] = eff_dist * 100.0
 
+    # Clamp order (follow_api): per-trade risk → risk/stop notional → API position_notional_pct.
     notional = equity * (choice.pct / 100.0) / eff_dist
+    if follow_api:
+        pnp = signal.position_notional_pct
+        if pnp is not None and math.isfinite(pnp) and pnp > 0:
+            cap = equity * pnp / 100.0
+            if cap < notional:
+                notional = cap
     if config.max_notional_usdt is not None:
         notional = min(notional, config.max_notional_usdt)
     raw_qty = notional / entry

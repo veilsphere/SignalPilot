@@ -103,5 +103,7 @@ def ingest_json_line(conn: sqlite3.Connection, raw: dict[str, object]) -> tuple[
     signal = normalize_signal(inner)
     if signal is None:
         return False, "normalize_failed"
-    is_new, _ = enqueue_signal(conn, signal)
+    is_new, _ = enqueue_signal(
+        conn, signal, priority=signal.rank if signal.rank is not None else 0
+    )
     return is_new, None

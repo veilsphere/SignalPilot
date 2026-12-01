@@ -66,11 +66,97 @@ def test_canonical_v2_normalize() -> None:
     assert sig.channel == "live"
     assert sig.initial_sl == 63100.0
     assert sig.account_risk_pct == 0.75
+    assert sig.account_risk_frac == 0.0075
     assert sig.risk_pct == 1.79
+    assert sig.position_notional_pct == 41.899
+    assert sig.initial_margin_pct is None
+    assert sig.rank == 80
+    assert sig.planned_rr == 1.35
+    assert sig.risk_level == "medium"
     assert len(sig.tps) == 3
     assert sig.tps[0].id == "tp1"
     assert sig.tps[0].portion == 0.33
     assert sig.tps[0].hit_at is None
+
+
+def test_account_risk_frac_pct_conversion_and_fail_closed() -> None:
+    only_frac = normalize_signal(
+        {"id": "f1", "side": "long", "account_risk_frac": 0.0075, "status": "open"}
+    )
+    assert only_frac is not None
+    assert only_frac.account_risk_pct == 0.75
+    assert only_frac.account_risk_frac == 0.0075
+
+    only_pct = normalize_signal(
+        {"id": "f2", "side": "long", "account_risk_pct": 0.5, "status": "open"}
+    )
+    assert only_pct is not None
+    assert only_pct.account_risk_pct == 0.5
+    assert only_pct.account_risk_frac == 0.005
+
+    disagree = normalize_signal(
+        {
+            "id": "f3",
+            "side": "long",
+            "account_risk_pct": 0.75,
+            "account_risk_frac": 0.01,
+            "status": "open",
+        }
+    )
+    assert disagree is not None
+    assert disagree.account_risk_pct is None
+    assert disagree.account_risk_frac is None
+
+    unit_error = normalize_signal(
+        {"id": "f4", "side": "long", "account_risk_frac": 0.75, "status": "open"}
+    )
+    assert unit_error is not None
+    assert unit_error.account_risk_frac is None
+    assert unit_error.account_risk_pct is None
+
+    # Invalid frac (percentage points in the frac field) must not drop a valid pct.
+    typo_frac = normalize_signal(
+        {
+            "id": "f5",
+            "side": "long",
+            "account_risk_pct": 0.75,
+            "account_risk_frac": 0.75,
+            "status": "open",
+        }
+    )
+    assert typo_frac is not None
+    assert typo_frac.account_risk_pct == 0.75
+    assert typo_frac.account_risk_frac == 0.0075
+
+    large_pct = normalize_signal(
+        {"id": "f6", "side": "long", "account_risk_pct": 15.0, "status": "open"}
+    )
+    assert large_pct is not None
+    assert large_pct.account_risk_pct == 15.0
+    assert large_pct.account_risk_frac == 0.15
+
+
+def test_rank_parse_not_from_score() -> None:
+    missing = normalize_signal({"id": "r0", "side": "long", "score": 50, "status": "open"})
+    assert missing is not None
+    assert missing.rank is None
+    zero = normalize_signal({"id": "r1", "side": "long", "rank": 0, "status": "open"})
+    assert zero is not None and zero.rank == 0
+    ok = normalize_signal({"id": "r2", "side": "long", "rank": 80.0, "status": "open"})
+    assert ok is not None and ok.rank == 80
+    bad = normalize_signal({"id": "r3", "side": "long", "rank": 101, "status": "open"})
+    assert bad is not None and bad.rank is None
+
+
+def test_sort_signals_for_processing_rank_priority() -> None:
+    from signalpilot.signals.models import NormalizedSignal, sort_signals_for_processing
+
+    low = NormalizedSignal(id="a", status="open", rank=10, raw={"id": "a"})
+    high = NormalizedSignal(id="b", status="open", rank=90, raw={"id": "b"})
+    none = NormalizedSignal(id="c", status="open", rank=None, raw={"id": "c"})
+    closed = NormalizedSignal(id="d", status="closed", rank=5, raw={"id": "d"})
+    ordered = sort_signals_for_processing([low, none, high, closed])
+    assert [s.id for s in ordered] == ["d", "b", "a", "c"]
 
 
 def test_closed_at_status_consistency() -> None:

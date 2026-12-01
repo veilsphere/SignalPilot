@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from signalpilot.signals.events import SignalEvent, SignalEventKind
-from signalpilot.signals.models import normalize_signal
+from signalpilot.signals.models import NormalizedSignal, normalize_signal, sort_signals_for_processing
 
 logger = logging.getLogger(__name__)
 
@@ -119,10 +119,18 @@ def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
     else:
         raise ValueError("webhook body must be object or array")
 
+    normalized: list[tuple[Any, NormalizedSignal]] = []
     for item in candidates:
         signal = normalize_signal(item)
         if signal is None:
             continue
+        normalized.append((item, signal))
+    if len(normalized) > 1:
+        ordered = sort_signals_for_processing([s for _, s in normalized])
+        order_ids = [s.id for s in ordered]
+        normalized.sort(key=lambda p: order_ids.index(p[1].id))
+
+    for item, signal in normalized:
         # Prefer envelope event; fall back to signal.status for bare payloads.
         item_kind = kind
         if isinstance(data, list) or (

@@ -443,24 +443,44 @@ def test_follow_api_refuses_when_free_margin_is_insufficient(tmp_path: Path) -> 
     assert result["reason"] == "insufficient_free_margin"
 
 
+def test_follow_api_clamps_api_risk_to_sizing_risk_pct() -> None:
+    from signalpilot.config import SizingConfig
+    from signalpilot.risk.settings import load_risk_settings
+    from signalpilot.risk.sizing import resolve_account_risk_pct
+
+    settings = load_risk_settings(default_risk_pct=1.0, max_risk_pct=2.0)
+    cfg = SizingConfig(risk_pct=0.5)
+    choice = resolve_account_risk_pct(
+        _sig(account_risk_pct=0.75), settings, follow_api=True, sizing=cfg
+    )
+    assert choice.pct == 0.5 and choice.clamped is True
+    tighter = resolve_account_risk_pct(
+        _sig(account_risk_pct=0.3), settings, follow_api=True, sizing=cfg
+    )
+    assert tighter.pct == 0.3 and tighter.clamped is False
+
+
 def test_follow_api_clamps_api_risk_to_portfolio_cap(tmp_path: Path) -> None:
+    from signalpilot.config import SizingConfig
     from signalpilot.risk.settings import load_risk_settings
     from signalpilot.risk.sizing import PositionSizer
 
-    settings = load_risk_settings(max_total_open_risk_pct=2.0, default_risk_pct=0.5, max_risk_pct=2.0)
+    settings = load_risk_settings(
+        max_total_open_risk_pct=2.0, default_risk_pct=0.5, max_risk_pct=10.0
+    )
     sizer = PositionSizer(
-        config=load_config().sizing,
+        config=SizingConfig(risk_pct=10.0),
         settings=settings,
         leverage=1,
     )
     # 5% API risk on 10k with a 5% stop would be too large vs a 2% portfolio cap;
-    # size should shrink to fit rather than use the raw API risk.
+    # size should shrink to fit while per-trade risk stays at the API value.
     big = _sig(id="clamp-live", account_risk_pct=5.0, entry=100.0, sl=95.0, initial_sl=95.0)
     result = sizer.plan_entry(
         big, equity=10_000.0, follow_api=True, max_portfolio_risk_pct=2.0
     )
     assert result.ok is True, result
     assert result.risk_clamped is True
-    assert result.account_risk_pct == 2.0
+    assert result.account_risk_pct == 5.0
     assert result.risk_usdt is not None
     assert result.risk_usdt / 10_000.0 * 100.0 <= 2.0 + 1e-6

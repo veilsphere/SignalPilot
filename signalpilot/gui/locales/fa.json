@@ -874,5 +874,9 @@
   "order_field_created": "ایجاد",
   "order_field_updated": "به‌روزرسانی",
   "order_link_signal": "مشاهدهٔ سیگنال‌ها",
-  "order_raw_detail": "جزئیات صرافی"
+  "order_raw_detail": "جزئیات صرافی",
+  "signal_field_rank": "Rank",
+  "signal_field_account_risk_pct": "Account risk",
+  "signal_field_account_risk_frac": "Account risk (fraction)",
+  "signal_field_position_notional_pct": "Position notional"
 }

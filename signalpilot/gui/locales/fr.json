@@ -874,5 +874,9 @@
   "order_field_created": "Created",
   "order_field_updated": "Updated",
   "order_link_signal": "View signals",
-  "order_raw_detail": "Exchange detail"
+  "order_raw_detail": "Exchange detail",
+  "signal_field_rank": "Rank",
+  "signal_field_account_risk_pct": "Account risk",
+  "signal_field_account_risk_frac": "Account risk (fraction)",
+  "signal_field_position_notional_pct": "Position notional"
 }

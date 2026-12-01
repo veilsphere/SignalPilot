@@ -44,7 +44,7 @@
     <p class="sp-reason muted small">{{ t(skip_reason_i18n_key(card.reason_code)) }}</p>
     {% endif %}
 
-    {% if card.entry_display or card.entry_zone_display or card.sl_display or card.tps_display or card.qty_display or card.leverage_display or card.score_display or card.order_status or card.pos_status or card.queue_status or card.close_reason or card.close_price_display %}
+    {% if card.entry_display or card.entry_zone_display or card.sl_display or card.tps_display or card.qty_display or card.leverage_display or card.score_display or card.rank_display or card.account_risk_pct_display or card.account_risk_frac_display or card.position_notional_pct_display or card.order_status or card.pos_status or card.queue_status or card.close_reason or card.close_price_display %}
     <dl class="sp-sig-facts">
       {% if card.entry_display %}
       <div><dt>{{ t("col_entry") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.entry_display }}</dd></div>
@@ -66,6 +66,18 @@
       {% endif %}
       {% if card.score_display %}
       <div><dt>{{ t("signal_field_score") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.score_display }}</dd></div>
+      {% endif %}
+      {% if card.rank_display %}
+      <div><dt>{{ t("signal_field_rank") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.rank_display }}</dd></div>
+      {% endif %}
+      {% if card.account_risk_pct_display %}
+      <div><dt>{{ t("signal_field_account_risk_pct") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.account_risk_pct_display }}%</dd></div>
+      {% endif %}
+      {% if card.account_risk_frac_display %}
+      <div><dt>{{ t("signal_field_account_risk_frac") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.account_risk_frac_display }}</dd></div>
+      {% endif %}
+      {% if card.position_notional_pct_display %}
+      <div><dt>{{ t("signal_field_position_notional_pct") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.position_notional_pct_display }}%</dd></div>
       {% endif %}
       {% if card.order_status %}
       <div><dt>{{ t("signal_field_order") }}</dt><dd dir="ltr">{{ card.order_status }}</dd></div>

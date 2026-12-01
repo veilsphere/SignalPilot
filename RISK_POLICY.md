@@ -37,8 +37,12 @@ When an operator enables `signals.follow_api`, local extra entry gates are bypas
 ## Sizing (`SizingConfig`)
 
 - Modes: `fixed_usdt`, `pct_equity`, `risk_pct`, `kelly_capped`
-- Default: `risk_pct` 0.5% of equity
-- Uses signal `account_risk_pct` when present; stop distance from `initial_sl` or `sl`
+- Default: `risk_pct` 0.5% of equity (local per-trade ceiling when `signals.follow_api` is on)
+- Uses signal `account_risk_pct` / `account_risk_frac` when present and consistent; stop
+  distance from `initial_sl` or `sl`. Optional `position_notional_pct` caps notional down
+  only (follow_api). `rank` is queue/poll priority only — never a size multiplier.
+- follow_api clamp order: API risk → `min(max_risk_pct, sizing.risk_pct)` → risk/stop
+  notional → `position_notional_pct` cap → portfolio open-risk cap → margin/minimum checks.
 - Step rounding: **Decimal** floor to exchange step (`risk/sizing.py`)
 
 ## Open risk book

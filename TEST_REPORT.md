@@ -1,5 +1,19 @@
 # Test Report
 
+## Latest gate — 2026-12-02 (MyTraderBot API v2.2.0 capital / sizing fields)
+
+```
+Command: .venv/bin/pytest -q --tb=short
+Passed: 687 | Failed: 0 | Skipped: 0
+Gate: PASS (independently re-run after review)
+```
+
+**Scope:** normalize v2.2 fields, follow_api per-trade clamp via `sizing.risk_pct`,
+`position_notional_pct` notional cap, rank-based poll/queue ordering, signals UI i18n.
+Incoming `account_risk_frac` values that look like percentage points (>= 0.1, e.g. 0.75)
+are ignored; a valid `account_risk_pct` is kept and its derived fraction is stored even
+when that fraction is >= 0.1 (15% → 0.15).
+
 ## Latest gate — 2026-12-01 (KuCoin USDT-M futures guards)
 
 ```

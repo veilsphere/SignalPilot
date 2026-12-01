@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### MyTraderBot Subscriber API v2.2.0 capital fields (2026-12-02)
+
+- Parse and persist `account_risk_frac`, `position_notional_pct`, `initial_margin_pct`,
+  `rank`, `planned_rr`, and `risk_level` on `NormalizedSignal` (fail-closed on inconsistent
+  frac/pct; `rank` never derived from `score`).
+- follow_api sizing: per-trade risk clamped to `min(API, max_risk_pct, sizing.risk_pct)`;
+  optional `position_notional_pct` notional cap; documented five-step clamp order.
+- Poll/webhook batches: closes/cancels/expired first, then opens by `rank` desc (null last);
+  queue priority uses `rank` when present.
+- Signals dashboard list shows rank and API sizing fields when present (all locales).
+- Tests extended in `test_mtb_api_v2`, `test_risk_sizing`, `test_follow_api`.
+
 ### KuCoin USDT-M futures guards (code + tests) (2026-12-01)
 
 - Native `KuCoinAdapter` USDT-M: contract sizing in **base coins** with `lotSize × multiplier` increments; API `size` sent in lots; fills/positions normalized back to base and fail closed if the multiplier is missing.
