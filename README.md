@@ -304,6 +304,35 @@ exceed equity. Size is computed once at entry; partial closes are fractions of t
 (open risk shrinks with the size left). Moving the stop to breakeven sets that trade's open
 risk to 0. Paper, testnet and live run the same sizing code; paper stays the default.
 
+### Mirroring site closes (exits)
+
+When MyTraderBot closes a signal (TP then close, SL, manual close, cancel, expiry),
+SignalPilot closes what is left of **that signal's** trade on the exchange:
+cancel unfilled entries → reduce-only market close of the remaining size → cancel
+its SL/TP. If the close order fails, SL/TP stay in place and the close is retried
+with backoff (30s doubling, max 10 min). A signal the site closed before we
+entered is never entered.
+
+- Only an explicit API status (`closed` / `cancelled` / `expired`, or `closed_at`)
+  counts. A failed or empty poll, an outage, or a signal missing from the open list
+  never closes a trade; a missing signal is re-checked with `GET /ext/signals/{id}`.
+- The closed status must be seen on `exits.close_confirm_polls` separate polls
+  (default 2). If the site reopens the signal in between, nothing happens.
+- Per signal: several signals on one symbol are closed separately, and never by
+  more than the exchange position holds.
+- State is stored in the `site_close_mirror` table (survives restarts, idempotent);
+  each close is audited as `mirrored_source_close` and sent to Telegram when
+  notifications are on. It also runs while new entries are halted (stop-all/pause).
+- No extra load: it reuses the normal poll; at most 2 confirm lookups and 2 closes
+  per poll cycle; exchange calls go through the usual rate limiter.
+
+```yaml
+exits:
+  honor_site_close: true     # mirror site closes on the exchange (default on)
+  close_confirm_polls: 2     # separate polls that must report the close (1-5)
+  close_dry_run: false       # true = audit + notify only, send no orders
+```
+
 ### Exchange key hygiene
 
 - **Trade-only** keys — **no withdrawal** permission

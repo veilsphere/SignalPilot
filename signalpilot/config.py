@@ -179,7 +179,14 @@ class ExecutionConfig(BaseModel):
 class ExitsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # Mirror MyTraderBot closes on the exchange (cancel entries, reduce-only
+    # flatten, then cancel SL/TP). Only explicit API statuses count; a signal
+    # missing from the open list is re-checked, never closed blindly.
     honor_site_close: bool = True
+    # The closed status must be seen on this many separate polls before acting.
+    close_confirm_polls: int = Field(default=2, ge=1, le=5)
+    # Record + notify only; send no orders (for testing the mirror safely).
+    close_dry_run: bool = False
 
 
 class RecoveryConfig(BaseModel):

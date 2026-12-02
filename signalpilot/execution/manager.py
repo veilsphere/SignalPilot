@@ -306,6 +306,14 @@ class ExecutionManager:
         if not follow and not self.regime.allows_new_entries():
             return {"ok": False, "reason": "regime_block"}
 
+        # The site already closed this signal (explicitly): never enter it.
+        if signal.status in ("closed", "cancelled", "expired"):
+            return {"ok": False, "reason": "site_closed"}
+        from signalpilot.execution.close_mirror import is_site_closed
+
+        if is_site_closed(self.conn, signal.id):
+            return {"ok": False, "reason": "site_closed"}
+
         blocked, unk_reason = blocks_new_entry(
             self.conn, signal_id=signal.id, freeze_others=not follow
         )
@@ -1053,7 +1061,8 @@ class ExecutionManager:
         side = (pos or {}).get("side") or signal.side
         if qty > 0 and side in ("long", "short"):
             close_side: OrderSide = "sell" if side == "long" else "buy"
-            cid = make_client_order_id(signal.id, "close", 0)
+            # Fresh id per attempt: a retried close must not reuse a clientOid.
+            cid = next_client_order_id(self.conn, signal.id, "close")
             try:
                 self.adapter.create_order(
                     symbol,

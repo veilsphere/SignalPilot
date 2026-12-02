@@ -345,6 +345,9 @@ class MtbClient:
 
     def get_signal_raw(self, signal_id: str) -> dict[str, Any]:
         payload = self.request("GET", f"/ext/signals/{signal_id}")
+        # Live API wraps one signal as ``{"ok": true, "signal": {...}, "server_time"}``.
+        if isinstance(payload, dict) and isinstance(payload.get("signal"), dict):
+            return payload["signal"]
         items = extract_signal_items(payload)
         if not items:
             raise MtbClientError(f"Signal {signal_id} not found or empty payload", body=payload)

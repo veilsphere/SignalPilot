@@ -74,7 +74,7 @@ signals:
   # kill and operator emergency still apply. Default is off.
   follow_api: false
   max_age_seconds: 300
-  infer_close_when_missing: true
+  infer_close_when_missing: true   # missing from open list => re-check via API, never a blind close
   poll_interval_seconds: 15   # ≥ 5
   rate_limit_per_minute: 60   # site limit 60/min (429 + Retry-After)
 
@@ -93,7 +93,12 @@ execution:
   allow_unprotected_spot_exits: false
 
 exits:
+  # Mirror MyTraderBot closes on the exchange: cancel entries, reduce-only
+  # market close of this signal's remaining size, then cancel its SL/TP.
+  # Only explicit API close statuses count (never a missing/failed poll).
   honor_site_close: true
+  close_confirm_polls: 2   # separate polls that must report the close (1-5)
+  close_dry_run: false     # true = audit + notify only, no orders
 
 recovery:
   adopt_orphans: false

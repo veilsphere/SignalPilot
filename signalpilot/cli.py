@@ -399,6 +399,17 @@ def start(
                 timeout_seconds=ONCE_MTB_TIMEOUT_SECONDS if once else 30.0,
             )
 
+        from signalpilot.execution.close_mirror import (
+            SiteCloseMirror,
+            telegram_notifier_from_env,
+        )
+
+        close_mirror = SiteCloseMirror(
+            manager,
+            client=client,
+            notify=None if once else telegram_notifier_from_env(cfg),
+        )
+
         def _on_event(event: SignalEvent) -> None:
             inferred = " inferred" if event.inferred else ""
             reason = f" reason={event.reason}" if event.reason else ""
@@ -415,18 +426,17 @@ def start(
                         adapter.set_ticker(sym, last=float(event.signal.entry))
                 result = manager.handle_signal_opened(event.signal)
                 typer.echo(f"  execute: {result.get('ok')} reason={result.get('reason')}")
-            elif event.kind in (
-                "SignalDisappearedFromOpenList",
-                "SignalClosed",
-                "SignalCancelled",
-            ) or (
+            elif event.kind == "SignalDisappearedFromOpenList":
+                # Missing from the open list is NOT a close: verify via the API first.
+                result = close_mirror.observe_missing(event.signal.id)
+                typer.echo(f"  close-mirror: {result}")
+            elif event.kind in ("SignalClosed", "SignalCancelled") or (
                 event.kind in ("SignalUpdated", "SignalTargetHit")
-                and event.signal.status in ("closed", "cancelled", "expired")
+                and event.signal.status in ("closed", "cancelled", "expired", "open", "partial")
             ):
-                result = manager.handle_site_close(
-                    event.signal, inferred=event.kind == "SignalDisappearedFromOpenList"
-                )
-                typer.echo(f"  close: {result}")
+                # Debounced + persisted; the actual close runs from close_mirror.tick().
+                result = close_mirror.observe(event.signal)
+                typer.echo(f"  close-mirror: {result}")
 
         try:
             if client is None:
@@ -450,7 +460,14 @@ def start(
                         interval_s=cfg.execution.fill_check_interval_seconds,
                         max_lookups=cfg.execution.fill_check_max_lookups,
                     )
-                    poller.watch(once=False, on_tick=fill_monitor.tick)
+
+                    def _tick() -> None:
+                        try:
+                            close_mirror.tick()
+                        finally:
+                            fill_monitor.tick()
+
+                    poller.watch(once=False, on_tick=_tick)
         except MtbAuthError as exc:
             typer.echo(f"MTB auth error HTTP {exc.status_code}: {exc.body}", err=True)
             raise typer.Exit(code=1) from exc
