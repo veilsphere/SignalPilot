@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -102,6 +103,7 @@ def test_analytics_ignores_client_supplied_db_path(gui_root: Path) -> None:
         assert "orders" in tables
 
 
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores chmod; cannot make dir unwritable")
 def test_setup_save_unwritable_config_redirects(gui_root: Path) -> None:
     from tests.gui_login_helpers import csrf_from_html
 

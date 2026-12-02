@@ -579,10 +579,11 @@ def fetch_signal_feed_rows(
                 WHERE d.signal_id = ps.id ORDER BY d.id DESC LIMIT 1
             ) AS dlq_payload_json,
             (
-                SELECT status FROM orders ord
+                SELECT ord.status FROM orders ord
+                LEFT JOIN positions opos ON opos.signal_id = ord.signal_id
                 WHERE ord.signal_id = ps.id
                 ORDER BY
-                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                    CASE WHEN LOWER(COALESCE(opos.status, '')) != 'open'
                          AND LOWER(COALESCE(ord.leg, '')) != 'entry'
                          AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
                          THEN 1 ELSE 0 END,
@@ -591,10 +592,11 @@ def fetch_signal_feed_rows(
                 LIMIT 1
             ) AS order_status,
             (
-                SELECT symbol FROM orders ord
+                SELECT ord.symbol FROM orders ord
+                LEFT JOIN positions opos ON opos.signal_id = ord.signal_id
                 WHERE ord.signal_id = ps.id
                 ORDER BY
-                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                    CASE WHEN LOWER(COALESCE(opos.status, '')) != 'open'
                          AND LOWER(COALESCE(ord.leg, '')) != 'entry'
                          AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
                          THEN 1 ELSE 0 END,
@@ -603,10 +605,11 @@ def fetch_signal_feed_rows(
                 LIMIT 1
             ) AS order_symbol,
             (
-                SELECT side FROM orders ord
+                SELECT ord.side FROM orders ord
+                LEFT JOIN positions opos ON opos.signal_id = ord.signal_id
                 WHERE ord.signal_id = ps.id
                 ORDER BY
-                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                    CASE WHEN LOWER(COALESCE(opos.status, '')) != 'open'
                          AND LOWER(COALESCE(ord.leg, '')) != 'entry'
                          AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
                          THEN 1 ELSE 0 END,
@@ -617,10 +620,11 @@ def fetch_signal_feed_rows(
             pos.qty AS pos_qty,
             pos.entry_price AS pos_entry_price,
             (
-                SELECT qty FROM orders ord
+                SELECT ord.qty FROM orders ord
+                LEFT JOIN positions opos ON opos.signal_id = ord.signal_id
                 WHERE ord.signal_id = ps.id
                 ORDER BY
-                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                    CASE WHEN LOWER(COALESCE(opos.status, '')) != 'open'
                          AND LOWER(COALESCE(ord.leg, '')) != 'entry'
                          AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
                          THEN 1 ELSE 0 END,
@@ -629,10 +633,11 @@ def fetch_signal_feed_rows(
                 LIMIT 1
             ) AS order_qty,
             (
-                SELECT filled FROM orders ord
+                SELECT ord.filled FROM orders ord
+                LEFT JOIN positions opos ON opos.signal_id = ord.signal_id
                 WHERE ord.signal_id = ps.id
                 ORDER BY
-                    CASE WHEN LOWER(COALESCE(pos.status, '')) != 'open'
+                    CASE WHEN LOWER(COALESCE(opos.status, '')) != 'open'
                          AND LOWER(COALESCE(ord.leg, '')) != 'entry'
                          AND LOWER(COALESCE(ord.leg, '')) NOT LIKE 'entry%'
                          THEN 1 ELSE 0 END,
@@ -1035,12 +1040,15 @@ def claim_next_queue_row(conn: sqlite3.Connection) -> dict[str, Any] | None:
     row = cur.fetchone()
     if row is None:
         return None
-    conn.execute(
+    claimed = conn.execute(
         "UPDATE signal_queue SET status = 'processing', updated_at = ?, attempts = attempts + 1 "
-        "WHERE id = ?",
+        "WHERE id = ? AND status = 'pending'",
         (now, row["id"]),
     )
     conn.commit()
+    if claimed.rowcount != 1:
+        # Another worker claimed it between SELECT and UPDATE; never run it twice.
+        return None
     return dict(row)
 
 

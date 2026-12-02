@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from signalpilot.gui.account_feed import format_feed_timestamp
 from signalpilot.gui.app import create_app
 from signalpilot.gui.i18n import t
 from signalpilot.gui.regime_view import build_regime_view, format_confidence
@@ -112,6 +113,7 @@ def test_regime_view_expired_becomes_unknown() -> None:
 def test_regime_page_renders_stored_regime(gui_client: TestClient, tmp_path: Path) -> None:
     gui_client.get("/view/pro", follow_redirects=True)
     conn = _db(tmp_path)
+    expires_at = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0).isoformat()
     storage.save_market_regime(
         conn,
         PersistedRegime(
@@ -119,7 +121,7 @@ def test_regime_page_renders_stored_regime(gui_client: TestClient, tmp_path: Pat
             source="mtb_api.mkt.v2",
             revision=1,
             confidence=0.5,
-            expires_at="2026-12-02T00:00:00+00:00",
+            expires_at=expires_at,
             received_at="2026-12-01T12:19:21.076180+00:00",
             label_v1="strong_down",
             macro_state="trend_down",
@@ -142,7 +144,7 @@ def test_regime_page_renders_stored_regime(gui_client: TestClient, tmp_path: Pat
     assert "trend_down" in html
     assert "mixed" in html
     assert "50%" in html
-    assert "2026-12-02 01:00" in html
+    assert format_feed_timestamp(expires_at) in html
     assert t("regime_highvol_dir", "en") not in html
     assert t("intro_regime", "en") in html
     assert t("pro_help_regime", "en") in html
