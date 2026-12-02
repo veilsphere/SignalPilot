@@ -75,8 +75,12 @@ def detect_manual_sl_removal(
                 sym,
                 client_order_id=cid,
             )
-        except Exception:
-            remote = None
+        except Exception as exc:
+            # A transient API error is not proof the stop is gone; marking the
+            # position UNPROTECTED here raised false emergency alerts. Re-check
+            # on the next guardian pass instead.
+            logger.warning("guardian: SL lookup failed for %s, will retry: %s", cid, exc)
+            continue
         if remote is not None and str(remote.get("status") or "").lower() not in terminal:
             continue
         signal_id = str(order.get("signal_id") or "")

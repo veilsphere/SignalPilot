@@ -121,7 +121,14 @@ class RiskGuard:
         self.conn = conn
         self.config = config
         persisted = storage.load_risk_state(conn)
-        reason = KillReason(persisted.reason) if persisted.reason else None
+        reason: KillReason | None = None
+        if persisted.reason:
+            try:
+                reason = KillReason(persisted.reason)
+            except ValueError:
+                # Unknown/legacy reason must not crash worker start-up; the kill
+                # flag itself (persisted.killed) is still honoured.
+                reason = KillReason.manual if persisted.killed else None
         self.state = RiskState(
             killed=persisted.killed,
             reason=reason,
