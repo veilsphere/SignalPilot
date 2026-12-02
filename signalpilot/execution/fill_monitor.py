@@ -58,6 +58,10 @@ class FillMonitor:
         self.max_lookups = max(1, int(max_lookups))
         self._clock = clock
         self._last_run: float | None = None
+        # Lookups that return nothing: back off per order instead of re-asking every tick.
+        self._none_streak: dict[str, int] = {}
+        self._skip_until: dict[str, float] = {}
+        self._xcheck_at: dict[str, float] = {}
 
     @property
     def conn(self):  # type: ignore[no-untyped-def]
@@ -118,8 +122,10 @@ class FillMonitor:
             if fresh is None or str(fresh.get("status") or "").lower() not in _LOCAL_OPEN:
                 continue
             row = fresh
-            report["lookups"] += 1
             cid = str(row["client_order_id"])
+            if self._skip_until.get(cid, 0.0) > self._clock():
+                continue
+            report["lookups"] += 1
             try:
                 remote = self.adapter.fetch_order(
                     str(row.get("exchange_order_id") or ""),
@@ -133,10 +139,15 @@ class FillMonitor:
                     break
                 self._touch(row)
                 continue
-            if remote is None:
-                self._touch(row)
-                continue
             leg = str(row.get("leg") or "").lower()
+            if not remote:
+                self._touch(row)
+                ev = self._on_empty_lookup(row, leg)
+                if ev:
+                    report["events"].append(ev)
+                continue
+            self._none_streak.pop(cid, None)
+            self._skip_until.pop(cid, None)
             if leg.startswith("entry"):
                 ev = self._on_entry(row, remote)
             else:
@@ -174,6 +185,9 @@ class FillMonitor:
         local_status = status if status in _GONE or status in _DONE else "open"
         self._touch(row, status=local_status, filled=filled)
         if filled > 0:
+            if status in _DONE or status in _GONE:
+                # Order is final: only what filled is at risk (releases the unfilled rest).
+                self.manager.shrink_book_to_fill(sid, filled)
             result = self.manager.protect_entry_fill(sid, sym, filled, avg)
             if result.get("reason") == "no_new_fill":
                 return None
@@ -188,23 +202,55 @@ class FillMonitor:
 
     # -- SL / TP ----------------------------------------------------------------------
 
-    def _venue_position_qty(self, symbol: str, signal_id: str) -> float | None:
-        """Venue size for this trade, or None when it cannot be attributed safely."""
-        same_symbol = [
-            p for p in storage.list_open_positions(self.conn) if str(p.get("symbol")) == symbol
-        ]
-        if len(same_symbol) != 1 or str(same_symbol[0]["signal_id"]) != signal_id:
-            return None  # netted symbol: do not guess
+    def _on_empty_lookup(self, row: dict[str, Any], leg: str) -> tuple[str, str] | None:
+        """The venue returned nothing for this order. Never a state change by itself:
+        back off, and for SL/TP only after repeated misses confirm against the venue's
+        open-order lists (active + untriggered stop orders) at most every 10 minutes."""
+        cid = str(row["client_order_id"])
+        n = self._none_streak.get(cid, 0) + 1
+        self._none_streak[cid] = n
+        now = self._clock()
+        self._skip_until[cid] = now + min(self.interval_s * (2**n), 600.0)
+        if leg.startswith("entry") or n < 3 or now - self._xcheck_at.get(cid, -1e9) < 600.0:
+            return None
+        self._xcheck_at[cid] = now
+        sym = row.get("symbol")
+        lister = getattr(self.adapter, "fetch_open_orders", None)
+        if not callable(lister):
+            return None
+        try:
+            open_now = lister(sym) if sym else lister()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("fill monitor open-orders cross-check failed: %s", exc)
+            return None
+        xid = str(row.get("exchange_order_id") or "")
+        for o in open_now or []:
+            if str(o.get("clientOrderId") or o.get("clientOid") or "") == cid or (
+                xid and str(o.get("id") or "") == xid
+            ):
+                return None  # still resting on the venue; the by-id lookup is just unreliable
+        storage.append_risk_audit(
+            self.conn, action="protective_order_not_found", detail=f"order={cid} leg={leg}"
+        )
+        return self._on_protective(row, {"status": "cancelled", "filled": 0.0})
+
+    def _venue_view(self, symbol: str) -> tuple[float, float] | None:
+        """(venue position size, sum of local open sizes on this symbol), or None when it
+        cannot be read or local positions on the symbol point in opposite directions."""
+        same = [p for p in storage.list_open_positions(self.conn) if str(p.get("symbol")) == symbol]
+        if len({str(p.get("side")) for p in same}) > 1:
+            return None
         try:
             remote = self.adapter.fetch_position(symbol)
         except Exception as exc:  # noqa: BLE001
             logger.warning("fill monitor fetch_position %s failed: %s", symbol, exc)
             return None
-        if not remote:
-            return 0.0
-        return abs(float(remote.get("contracts") or remote.get("size") or 0.0))
+        venue = abs(float(remote.get("contracts") or remote.get("size") or 0.0)) if remote else 0.0
+        return venue, sum(float(p.get("qty") or 0.0) for p in same)
 
     def _on_protective(self, row: dict[str, Any], remote: dict[str, Any]) -> tuple[str, str] | None:
+        """One signal's SL/TP is final on the venue. Handled per signal, also when several
+        signals share a (netted) symbol: the order's own fill size is the evidence."""
         status = str(remote.get("status") or "").lower()
         if status not in _DONE and status not in _GONE:
             self._touch(row)
@@ -218,30 +264,44 @@ class FillMonitor:
             return None
         assert pos is not None
         before = float(pos.get("qty") or 0.0)
-        venue_qty = self._venue_position_qty(sym, sid)
-        if venue_qty is None:
-            self._touch(row)  # cannot attribute; leave state alone, retry later
+        order_fill = float(remote.get("filled") or 0.0) if status in _DONE else 0.0
+        view = self._venue_view(sym)
+        if view is None:
+            self._touch(row)  # cannot read the venue / ambiguous; retry later
             return None
+        venue_total, local_total = view
         self._touch(row, status="closed" if status in _DONE else "cancelled")
-        if venue_qty <= 1e-12:
-            return self._flat_on_venue(sid, sym, pos, reason=leg)
+        solo = abs(local_total - before) <= max(1e-9, before * 1e-9)  # only this signal on the symbol
+        if order_fill > 0:
+            # Executed: this signal's position shrinks by exactly the order's fill.
+            after = max(0.0, before - order_fill)
+            if solo:
+                # One signal on the symbol: the venue may know of more closes, but a lagging
+                # position read must not hide a fill the order itself proves.
+                after = min(after, venue_total)
+            if after <= 1e-12:
+                return self._flat_on_venue(sid, sym, pos, reason=leg)
+        else:
+            # Gone without a fill (cancelled / expired / removed by hand).
+            if venue_total <= 1e-12:
+                return self._flat_on_venue(sid, sym, pos, reason=leg)
+            after = before
         if leg == "sl":
-            # Stop is gone but the position is still live: alert and re-place it.
             stop_px = float(row.get("price") or 0.0)
-            return self._stop_missing(sid, sym, pos, venue_qty, stop_px)
+            return self._stop_missing(sid, sym, pos, min(after, venue_total), stop_px)
         idx = _tp_index(leg)
-        if idx is not None and venue_qty < before - 1e-12:
+        if idx is not None and order_fill > 0 and after < before - 1e-12:
             storage.upsert_position(
                 self.conn,
                 signal_id=sid,
                 symbol=sym,
                 side=pos.get("side"),
-                qty=venue_qty,
+                qty=after,
                 entry_price=pos.get("entry_price"),
                 status="open",
                 has_stop=bool(pos.get("has_stop")),
             )
-            self.manager.on_tp_executed(sid, idx, filled_qty=before - venue_qty, position_qty_before=before)
+            self.manager.on_tp_executed(sid, idx, filled_qty=before - after, position_qty_before=before)
             return ("tp_fill", sid)
         return None
 
@@ -279,6 +339,7 @@ class FillMonitor:
                 side=str(pos["side"]),
                 qty=venue_qty,
                 stop_price=stop_px,
+                info=self.manager._market_info(sym),
             )
         if not ok:
             storage.upsert_position(

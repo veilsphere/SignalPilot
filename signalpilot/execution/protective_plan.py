@@ -208,5 +208,72 @@ def plan_protective_orders(
     )
 
 
+def floor_to_lot(qty: float, info: MarketInfo | None) -> float:
+    """Largest lot-step multiple <= qty (ignoring float noise). Never rounds up."""
+    if info is None:
+        return qty
+    step = market_amount_step(info)
+    nearest = snap_to_increment(qty, step, mode="nearest")
+    if nearest is None:
+        return qty
+    if abs(float(nearest) - qty) <= 1e-9 * max(1.0, abs(qty)):
+        return float(nearest)
+    down = snap_to_increment(qty, step, mode="floor")
+    return float(down) if down is not None else 0.0
+
+
+def stop_cover_qty(qty: float, info: MarketInfo | None) -> float:
+    """Stop size that fully covers ``qty`` on a reduce-only venue (rounded UP to the lot step)."""
+    if info is None or qty <= 0:
+        return qty
+    snap = snap_amount_for_market(qty, info)
+    if not snap.ok or snap.amount is None:
+        return qty
+    if snap.amount < qty:
+        return _ceil_to_step(qty, market_amount_step(info), snap.amount)
+    return snap.amount
+
+
+def plan_tp_resize(
+    existing: list[tuple[int, float, float]],
+    new_qty: float,
+    info: MarketInfo | None,
+) -> list[PlannedTakeProfit]:
+    """Re-split the remaining TP ladder over ``new_qty`` (after a partial reduce).
+
+    ``existing`` is ``(leg_index, qty, price)`` of the TPs still open. Sizes keep their
+    proportions, are floored to the lot step (never above ``new_qty`` in total), slices
+    below the minimum size are dropped, and the rounding remainder goes to the last
+    kept slice. Returns ``[]`` when nothing needs to change.
+    """
+    ladder = sorted(((i, float(q), float(px)) for i, q, px in existing if q > 0), key=lambda t: t[0])
+    total = sum(q for _, q, _ in ladder)
+    if not ladder or new_qty <= 0 or total <= new_qty * (1 + 1e-9):
+        return []
+    min_amt = float(getattr(info, "min_amount", 0.0) or 0.0) if info else 0.0
+
+    def floor_q(q: float) -> float:
+        return floor_to_lot(q, info)
+
+    kept: list[list[float]] = []  # [leg_index, qty, price]
+    for i, q, px in ladder:
+        raw = q * new_qty / total
+        fq = floor_q(raw)
+        if fq <= 0 or (min_amt > 0 and fq < min_amt):
+            continue
+        kept.append([float(i), fq, px])
+    if not kept:
+        fq = floor_q(new_qty)
+        if fq <= 0 or (min_amt > 0 and fq < min_amt):
+            return []
+        i, _q, px = ladder[0]
+        kept = [[float(i), fq, px]]
+    left = new_qty - sum(k[1] for k in kept)
+    extra = floor_q(left) if left > 0 else 0.0
+    if extra > 0:
+        kept[-1][1] += extra
+    return [PlannedTakeProfit(leg_index=int(k[0]), qty=k[1], price=k[2]) for k in kept]
+
+
 def amount_step_required(info: MarketInfo | None) -> Any:
     return market_amount_step(info)

@@ -11,7 +11,7 @@ import pytest
 from signalpilot.config import load_config
 from signalpilot.execution.fill_monitor import FillMonitor
 from signalpilot.execution.manager import ExecutionManager
-from signalpilot.execution.protective_plan import plan_protective_orders
+from signalpilot.execution.protective_plan import plan_protective_orders, plan_tp_resize
 from signalpilot.exchange.adapter import MarketInfo
 from signalpilot.risk.limits import OpenPosition
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
@@ -29,12 +29,15 @@ class FakeAdapter:
         self.fail_stop = False
         self.raise_fetch: BaseException | None = None
         self.open_orders: list[dict[str, Any]] = []
+        self.markets: dict[str, Any] = {}
+        self.fail_tp_after: int | None = None
+        self._tp_n = 0
 
     def supports_client_order_id(self) -> bool:
         return True
 
     def load_markets(self) -> dict:
-        return {}
+        return self.markets
 
     def fetch_order(self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None):
         self.calls.append(("fetch_order", {"cid": client_order_id}))
@@ -68,6 +71,9 @@ class FakeAdapter:
 
     def place_take_profit(self, symbol, side, amount, price, **kw):  # type: ignore[no-untyped-def]
         self.calls.append(("tp", {"amount": amount, "price": price, "cid": kw.get("client_order_id")}))
+        self._tp_n += 1
+        if self.fail_tp_after is not None and self._tp_n > self.fail_tp_after:
+            raise RuntimeError("tp rejected")
         return {"id": f"ex-{kw.get('client_order_id')}", "status": "open"}
 
     def names(self) -> list[str]:
@@ -157,7 +163,6 @@ def test_partial_reduce_shrinks_risk_by_position_fraction(env) -> None:  # type:
     mgr.sizer.book.add(OpenPosition("s1", None, initial_qty=2.0, remaining_qty=2.0, initial_risk_usdt=10.0))
     mgr.handle_reduce(_sig(), reduce_pct=50.0)
     assert mgr.sizer.book.get("s1").open_risk_usdt == pytest.approx(5.0)
-    assert "cancel_order" not in ad.names()
 
 
 # -- stop sizing -------------------------------------------------------------------------
@@ -406,3 +411,197 @@ def test_full_stop_plus_tp_ladder_is_not_a_mismatch(env) -> None:  # type: ignor
     _open_position(mgr, qty=1.0)  # SL 1.0 + TP 1.0
     assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=1.0).qty_mismatch == []
     assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=2.0).qty_mismatch == ["s1"]
+
+
+# -- netted symbol: several signals on one symbol -------------------------------------------
+
+def _second_position(mgr: ExecutionManager) -> None:
+    _open_position(mgr, "s2", qty=1.0)
+
+
+def test_netted_symbol_tp_fill_is_handled_per_signal(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr, "s1", qty=1.0)
+    _second_position(mgr)
+    mgr.sizer.book.add(OpenPosition("s1", None, 1.0, 1.0, 5.0))
+    ad.orders["s1-tp1"] = {"status": "closed", "filled": 0.4}
+    ad.position = {"contracts": 1.6}  # venue nets both signals
+    rep = FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
+    assert ("tp_fill", "s1") in rep["events"]
+    assert storage.get_position(mgr.conn, "s1")["qty"] == pytest.approx(0.6)
+    assert storage.get_position(mgr.conn, "s2")["qty"] == 1.0  # untouched
+
+
+def test_netted_symbol_sl_fill_closes_only_that_signal(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr, "s1")
+    _second_position(mgr)
+    ad.orders["s1-sl"] = {"status": "closed", "filled": 1.0}
+    ad.position = {"contracts": 1.0}  # s2 still live
+    FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
+    assert storage.get_position(mgr.conn, "s1")["status"] == "closed"
+    assert storage.get_position(mgr.conn, "s2")["status"] == "open"
+    legs2 = {o["leg"] for o in storage.list_open_orders(mgr.conn) if o["signal_id"] == "s2"}
+    assert {"sl", "tp1"} <= legs2
+
+
+def test_netted_symbol_cancelled_stop_is_replaced_for_that_signal(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr, "s1")
+    _second_position(mgr)
+    ad.orders["s1-sl"] = {"status": "cancelled", "filled": 0.0}
+    ad.position = {"contracts": 2.0}
+    rep = FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
+    assert ("stop_replaced", "s1") in rep["events"]
+    stops = [c for c in ad.calls if c[0] == "stop"]
+    assert len(stops) == 1 and stops[0][1]["price"] == 95.0 and stops[0][1]["amount"] == 1.0
+
+
+# -- resize after reduce ---------------------------------------------------------------------
+
+def _lot_info(symbol: str = "BTC/USDT", step: float = 1.0) -> MarketInfo:
+    return MarketInfo(symbol=symbol, base="BTC", quote="USDT", amount_step=step, price_step=0.01,
+                      min_amount=step, amount_increment=str(step), price_increment="0.01")
+
+
+def test_plan_tp_resize_keeps_proportions_and_never_exceeds_position() -> None:
+    info = _lot_info(step=1.0)
+    plan = plan_tp_resize([(1, 4.0, 105.0), (2, 4.0, 110.0), (3, 4.0, 115.0)], 6.0, info)
+    assert [p.leg_index for p in plan] == [1, 2, 3]
+    assert [p.qty for p in plan] == [2.0, 2.0, 2.0]
+    assert sum(p.qty for p in plan) <= 6.0
+    # nothing to do when the ladder already fits
+    assert plan_tp_resize([(1, 2.0, 105.0)], 6.0, info) == []
+
+
+def test_plan_tp_resize_drops_sub_lot_slices_and_keeps_remainder() -> None:
+    info = _lot_info(step=1.0)
+    plan = plan_tp_resize([(1, 1.0, 105.0), (2, 1.0, 110.0), (3, 1.0, 115.0)], 2.0, info)
+    assert sum(p.qty for p in plan) == 2.0 and all(p.qty >= 1.0 for p in plan)
+
+
+def test_reduce_resizes_tps_and_stop_new_before_old(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    ad.markets = {"BTC/USDT": _lot_info()}
+    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=6.0,
+                            entry_price=100.0, status="open", has_stop=True)
+    for cid, leg, price in (("s1-sl", "sl", 95.0), ("s1-tp1", "tp1", 105.0), ("s1-tp2", "tp2", 110.0),
+                            ("s1-tp3", "tp3", 115.0)):
+        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e" + cid, signal_id="s1",
+                             leg=leg, symbol="BTC/USDT", side="sell", status="open",
+                             qty=6.0 if leg == "sl" else 2.0, filled=0.0, price=price)
+    res = mgr.handle_reduce(_sig(), reduce_pct=50.0)
+    assert res["ok"] and res["remaining_qty"] == 3.0
+    names = ad.names()
+    # per group, every new order is placed before any old one is cancelled
+    assert names == ["create_order", "tp", "tp", "tp", "cancel_order", "cancel_order", "cancel_order",
+                     "stop", "cancel_order"]
+    open_rows = storage.list_open_orders(mgr.conn)
+    tp_total = sum(o["qty"] for o in open_rows if o["leg"].startswith("tp"))
+    sl_total = sum(o["qty"] for o in open_rows if o["leg"] == "sl")
+    assert tp_total == 3.0 and sl_total == 3.0
+    assert {o["leg"] for o in open_rows if o["leg"].startswith("tp")} == {"tp1", "tp2", "tp3"}
+
+
+def test_failed_tp_resize_keeps_old_ladder_and_rolls_back(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    ad.markets = {"BTC/USDT": _lot_info()}
+    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=4.0,
+                            entry_price=100.0, status="open", has_stop=True)
+    for cid, leg, price in (("s1-tp1", "tp1", 105.0), ("s1-tp2", "tp2", 110.0)):
+        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e" + cid, signal_id="s1",
+                             leg=leg, symbol="BTC/USDT", side="sell", status="open", qty=2.0, filled=0.0,
+                             price=price)
+    ad.fail_tp_after = 1  # first new TP ok, second rejected
+    mgr.handle_reduce(_sig(), reduce_pct=50.0)
+    rows = [o for o in storage.list_open_orders(mgr.conn) if o["leg"].startswith("tp")]
+    assert sorted(o["client_order_id"] for o in rows) == ["s1-tp1", "s1-tp2"]  # old ladder intact
+    assert ad.names().count("cancel_order") == 1  # only the rolled-back new TP
+
+
+def test_reduce_floors_to_whole_lots(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    ad.markets = {"BTC/USDT": _lot_info()}
+    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=3.0,
+                            entry_price=100.0, status="open", has_stop=True)
+    res = mgr.handle_reduce(_sig(), reduce_pct=50.0)  # 1.5 lots -> 1 lot
+    assert res["reduced_qty"] == 1.0 and res["remaining_qty"] == 2.0
+
+
+# -- lot size / PEPE ---------------------------------------------------------------------------
+
+def test_one_lot_position_gets_single_tp_but_three_lots_get_a_ladder() -> None:
+    pepe = _lot_info("PEPE/USDT", step=520000.0)
+    kw = dict(side="short", entry_avg=3.471e-06, stop_raw=3.87e-06,
+              tp_prices=[3.17e-06, 2.87e-06, 2.57e-06], info=pepe, tp_split="even", tp_custom=None)
+    one = plan_protective_orders(position_qty=520000.0, **kw)
+    assert len(one.take_profits) == 1 and one.take_profits[0].qty == 520000.0
+    three = plan_protective_orders(position_qty=1560000.0, **kw)
+    assert [t.qty for t in three.take_profits] == [520000.0] * 3
+
+
+def test_repair_stop_rounds_up_to_lot_step(env) -> None:  # type: ignore[no-untyped-def]
+    from signalpilot.execution.guardian import repair_stop_if_missing
+
+    mgr, ad = env
+    _open_position(mgr, qty=2.4)
+    assert repair_stop_if_missing(mgr.conn, ad, signal_id="s1", symbol="BTC/USDT", side="long", qty=2.4,
+                                  stop_price=95.0, info=_lot_info())
+    assert next(c for c in ad.calls if c[0] == "stop")[1]["amount"] == 3.0
+    assert storage.get_position(mgr.conn, "s1")["qty"] == pytest.approx(2.4)
+
+
+# -- entry that ended partially filled ----------------------------------------------------------
+
+def test_final_partial_entry_shrinks_book_to_filled(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _queue(mgr, _sig())
+    _resting_entry(mgr, qty=4.0)
+    mgr.sizer.book.add(OpenPosition("s1", None, 4.0, 4.0, 8.0))
+    ad.orders["s1-entry"] = {"status": "closed", "filled": 1.0, "average": 100.0}  # done, 1 of 4
+    FillMonitor(mgr, interval_s=30).run_once()
+    assert mgr.sizer.book.get("s1").open_risk_usdt == pytest.approx(2.0)
+
+
+# -- empty lookups (stop-order lookup robustness) -------------------------------------------------
+
+def test_empty_stop_lookup_backs_off_then_cross_checks_open_lists(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr)
+    ad.position = {"contracts": 1.0}
+    ad.open_orders = [{"clientOrderId": "s1-sl"}, {"clientOrderId": "s1-tp1"}]
+    now = [1000.0]
+    mon = FillMonitor(mgr, interval_s=30, max_lookups=10, clock=lambda: now[0])
+    for _ in range(12):  # orders unknown to the fake: every lookup is empty
+        mon.run_once()
+        now[0] += 31
+    looks = [c for c in ad.calls if c[0] == "fetch_order"]
+    assert len(looks) < 2 * 12  # exponential backoff, not one lookup per order per tick
+    assert ad.names().count("fetch_open_orders") == 2  # one per protective order, 10 min cooldown
+    # still listed on the venue -> no state change
+    assert "stop" not in ad.names()
+
+
+def test_stop_missing_from_venue_lists_is_replaced_after_cross_check(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr)
+    ad.position = {"contracts": 1.0}
+    ad.open_orders = []  # neither active nor stop list has it
+    now = [1000.0]
+    mon = FillMonitor(mgr, interval_s=30, max_lookups=10, clock=lambda: now[0])
+    for _ in range(12):
+        mon.run_once()
+        now[0] += 31
+    assert any(c[0] == "stop" for c in ad.calls)
+    row = mgr.conn.execute("select count(*) from risk_audit where action='protective_order_not_found'").fetchone()
+    assert row[0] >= 1
+
+
+def test_lagging_position_read_does_not_hide_a_tp_fill(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr, qty=1.0)
+    ad.orders["s1-tp1"] = {"status": "closed", "filled": 0.5}
+    ad.position = {"contracts": 1.0}  # stale read, still the old size
+    rep = FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
+    assert ("tp_fill", "s1") in rep["events"]
+    assert storage.get_position(mgr.conn, "s1")["qty"] == pytest.approx(0.5)

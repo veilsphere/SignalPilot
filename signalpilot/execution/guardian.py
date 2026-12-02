@@ -202,10 +202,14 @@ def repair_stop_if_missing(
     side: str,
     qty: float,
     stop_price: float,
+    info: Any | None = None,
 ) -> bool:
     from signalpilot.execution.idempotency import next_client_order_id, remember_order
+    from signalpilot.execution.protective_plan import stop_cover_qty
 
     close_side = "sell" if side == "long" else "buy"
+    pos_qty = qty
+    qty = stop_cover_qty(qty, info)  # round UP: the stop must never be smaller than the position
     cid = next_client_order_id(conn, signal_id, "sl")
     try:
         order = adapter.place_protective_stop(
@@ -236,7 +240,7 @@ def repair_stop_if_missing(
                 signal_id=signal_id,
                 symbol=symbol,
                 side=side,
-                qty=qty,
+                qty=pos_qty,
                 entry_price=pos.get("entry_price"),
                 status=PositionState.open.value.lower(),
                 has_stop=True,

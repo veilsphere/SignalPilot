@@ -81,6 +81,11 @@ def signal_to_ccxt_symbol(symbol: str | None) -> str | None:
     return s
 
 
+def _tp_leg_index(leg: str) -> int | None:
+    leg = leg.lower()
+    return int(leg[2:]) if leg.startswith("tp") and leg[2:].isdigit() else None
+
+
 class ExecutionManager:
     """Turns accepted signals into exchange orders. Starts in stopped state."""
 
@@ -656,6 +661,17 @@ class ExecutionManager:
         if qty <= 0:
             return {"ok": False, "reason": "zero_qty"}
         reduce_qty = qty * max(0.0, min(100.0, reduce_pct)) / 100.0
+        if reduce_pct < 100.0:
+            # The venue floors sizes to whole lots: track what will really be closed.
+            from signalpilot.execution.protective_plan import floor_to_lot
+
+            rinfo = self._market_info(symbol)
+            if rinfo is not None:
+                floored = floor_to_lot(reduce_qty, rinfo)
+                min_amt = float(getattr(rinfo, "min_amount", 0.0) or 0.0)
+                if floored <= 0 or (min_amt > 0 and floored < min_amt):
+                    return {"ok": False, "reason": "reduce_below_min_lot"}
+                reduce_qty = floored
         side = pos.get("side") or signal.side
         if side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
@@ -726,7 +742,93 @@ class ExecutionManager:
         )
         if new_qty <= 0:
             self.on_closed(signal.id)
+        else:
+            try:
+                self._resize_protection(signal.id, symbol, str(side), new_qty)
+            except Exception:  # noqa: BLE001 - the reduce itself already succeeded
+                logger.exception("protection resize after reduce failed signal=%s", signal.id)
         return {"ok": True, "reduced_qty": reduce_qty, "remaining_qty": new_qty}
+
+    def _resize_protection(self, signal_id: str, symbol: str, side: str, new_qty: float) -> dict[str, Any]:
+        """After a partial close, shrink the venue SL / TP ladder to the remaining size.
+
+        New orders are placed FIRST; the old ones are cancelled only once every new
+        order is in. If any new TP fails, the new ones are rolled back and the old
+        (reduce-only, hence harmless) ones stay.
+        """
+        from signalpilot.execution.protective_plan import plan_tp_resize, stop_cover_qty
+
+        info = self._market_info(symbol)
+        rows = [o for o in storage.list_open_orders(self.conn) if o.get("signal_id") == signal_id]
+        sl_rows = [o for o in rows if str(o.get("leg") or "").lower() == "sl"]
+        tp_rows = [o for o in rows if _tp_leg_index(str(o.get("leg") or "")) is not None]
+        out: dict[str, Any] = {"stop": False, "tps": False}
+        close_side: OrderSide = "sell" if side == "long" else "buy"
+        reduce_only = self.config.exchange.market_type == "usdt_swap"
+
+        # Take profits
+        existing = [
+            (_tp_leg_index(str(o["leg"])) or 0, float(o.get("qty") or 0.0), float(o.get("price") or 0.0))
+            for o in tp_rows
+        ]
+        planned = plan_tp_resize(existing, new_qty, info)
+        if planned:
+            placed: list[str] = []
+            failed = False
+            for tp in planned:
+                cid = next_client_order_id(self.conn, signal_id, f"tp{tp.leg_index}")
+                try:
+                    order = self.adapter.place_take_profit(
+                        symbol, close_side, tp.qty, tp.price, client_order_id=cid, reduce_only=reduce_only
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.error("TP resize placement failed signal=%s: %s", signal_id, exc)
+                    failed = True
+                    break
+                remember_order(
+                    self.conn,
+                    client_order_id=cid,
+                    exchange_order_id=str(order.get("id")) if order.get("id") else None,
+                    signal_id=signal_id,
+                    leg=f"tp{tp.leg_index}",
+                    symbol=symbol,
+                    side=close_side,
+                    status=str(order.get("status") or "open"),
+                    qty=tp.qty,
+                    price=tp.price,
+                )
+                placed.append(cid)
+            if failed:
+                new_rows = [r for r in storage.list_open_orders(self.conn) if str(r["client_order_id"]) in placed]
+                self._cancel_order_rows(new_rows, symbol=symbol)
+                storage.append_risk_audit(self.conn, action="tp_resize_failed", detail=f"signal={signal_id}")
+            else:
+                self._cancel_order_rows(tp_rows, symbol=symbol)
+                out["tps"] = True
+                storage.append_risk_audit(
+                    self.conn, action="tp_resized", detail=f"signal={signal_id} qty={new_qty} legs={len(planned)}"
+                )
+
+        # Stop-loss: keep it exactly covering the remaining position.
+        want = stop_cover_qty(new_qty, info)
+        big = [o for o in sl_rows if float(o.get("qty") or 0.0) > want * (1 + 1e-9)]
+        if big:
+            stop_px = float(big[-1].get("price") or 0.0)
+            if stop_px > 0:
+                ok = repair_stop_if_missing(
+                    self.conn,
+                    self.adapter,
+                    signal_id=signal_id,
+                    symbol=symbol,
+                    side=side,
+                    qty=new_qty,
+                    stop_price=stop_px,
+                    info=info,
+                )
+                if ok:
+                    self._cancel_order_rows(sl_rows, symbol=symbol)
+                    out["stop"] = True
+        return out
 
     def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Cancel/replace SL at ``signal.sl`` when position exists."""
@@ -755,6 +857,7 @@ class ExecutionManager:
             side=str(side),
             qty=qty,
             stop_price=float(signal.sl),
+            info=self._market_info(symbol),
         )
         if ok:
             self._cancel_order_rows(old_stops, symbol=symbol)
@@ -1120,6 +1223,7 @@ class ExecutionManager:
             side=side,
             qty=float(pos["qty"]),
             stop_price=float(be_price),
+            info=info,
         )
         if not ok:
             # Old stop stays in force; risk is NOT released.
@@ -1131,6 +1235,18 @@ class ExecutionManager:
             self.conn, action="breakeven_moved", detail=f"signal={signal_id} stop={be_price}"
         )
         return {"ok": True, "breakeven": True, "stop": be_price}
+
+    def shrink_book_to_fill(self, signal_id: str, filled: float) -> bool:
+        """An entry ended with less than planned: only the filled part is at risk."""
+        pos = self.sizer.book.get(signal_id)
+        if pos is None or filled <= 0 or pos.initial_qty <= 0:
+            return False
+        if filled >= pos.initial_qty * (1 - 1e-9) or pos.remaining_qty < pos.initial_qty:
+            return False
+        pos.initial_risk_usdt = pos.initial_risk_usdt * (filled / pos.initial_qty)
+        pos.initial_qty = filled
+        pos.remaining_qty = filled
+        return True
 
     def rehydrate_risk_book(self) -> int:
         """Rebuild the in-memory open-risk book from SQLite after a restart.
