@@ -22,6 +22,7 @@ Examples (on the server, from the app directory):
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sqlite3
 import sys
@@ -88,10 +89,6 @@ def _safe_get_paths(app) -> list[str]:  # type: ignore[no-untyped-def]
 
 
 def run_inproc(db: Path | None, config: Path | None) -> bool:
-    from fastapi.testclient import TestClient
-
-    from signalpilot.gui.app import create_app
-
     print(f"sqlite library version: {sqlite3.sqlite_version}")
     ok = True
     with tempfile.TemporaryDirectory(prefix="sp-smoke-") as tmp:
@@ -109,40 +106,56 @@ def run_inproc(db: Path | None, config: Path | None) -> bool:
             src.backup(dst)
             src.close()
             dst.close()
-        app = create_app(
-            root=root,
-            config_path=cfg_path,
-            env_path=root / "absent.env",
-            data_dir=root / "data",
-        )
-        client = TestClient(app, raise_server_exceptions=False)
-        page = client.get("/login")
-        if page.status_code != 200:
-            print(f"FAIL GET /login -> {page.status_code}")
-            return False
-        r = client.post(
-            "/login",
-            data={
-                "csrf_token": _csrf(page.text),
-                "username": "admin",
-                "new_password": _THROWAWAY_PASSWORD,
-                "confirm_password": _THROWAWAY_PASSWORD,
-            },
-            follow_redirects=False,
-        )
-        if r.status_code != 303 or "error" in r.headers.get("location", ""):
-            print(f"FAIL POST /login -> {r.status_code} {r.headers.get('location', '')}")
-            return False
-        print("ok   POST /login -> 303")
-        for path in _safe_get_paths(app):
-            try:
-                resp = client.get(path, follow_redirects=True)
-                code = resp.status_code
-            except Exception as exc:  # noqa: BLE001 - report and keep going
-                code = f"exception {type(exc).__name__}: {exc}"
-            bad = not isinstance(code, int) or code >= 500
-            ok = ok and not bad
-            print(f"{'FAIL' if bad else 'ok  '} GET {path} -> {code}")
+        # configs/local.yaml usually has a *relative* db_path ("data/signalpilot.db").
+        # Resolve it inside the temp root so the sweep only ever sees the copy,
+        # never the live database of whatever directory we were started from.
+        prev_cwd = os.getcwd()
+        os.chdir(root)
+        try:
+            return _sweep(root, cfg_path, ok)
+        finally:
+            os.chdir(prev_cwd)
+
+
+def _sweep(root: Path, cfg_path: Path | None, ok: bool) -> bool:
+    from fastapi.testclient import TestClient
+
+    from signalpilot.gui.app import create_app
+
+    app = create_app(
+        root=root,
+        config_path=cfg_path,
+        env_path=root / "absent.env",
+        data_dir=root / "data",
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+    page = client.get("/login")
+    if page.status_code != 200:
+        print(f"FAIL GET /login -> {page.status_code}")
+        return False
+    r = client.post(
+        "/login",
+        data={
+            "csrf_token": _csrf(page.text),
+            "username": "admin",
+            "new_password": _THROWAWAY_PASSWORD,
+            "confirm_password": _THROWAWAY_PASSWORD,
+        },
+        follow_redirects=False,
+    )
+    if r.status_code != 303 or "error" in r.headers.get("location", ""):
+        print(f"FAIL POST /login -> {r.status_code} {r.headers.get('location', '')}")
+        return False
+    print("ok   POST /login -> 303")
+    for path in _safe_get_paths(app):
+        try:
+            resp = client.get(path, follow_redirects=True)
+            code = resp.status_code
+        except Exception as exc:  # noqa: BLE001 - report and keep going
+            code = f"exception {type(exc).__name__}: {exc}"
+        bad = not isinstance(code, int) or code >= 500
+        ok = ok and not bad
+        print(f"{'FAIL' if bad else 'ok  '} GET {path} -> {code}")
     return ok
 
 

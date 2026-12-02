@@ -1,17 +1,14 @@
+{% from "partials/fmt.html" import tok, side_badge, state_badge with context %}
 <div class="pro-overview pro-surface" data-pnl="{{ pnl }}">
 {% include "partials/overview_hero.html" %}
 {% include "partials/overview_incidents.html" %}
-{% include "partials/overview_quickstart.html" %}
 {% include "partials/overview_metrics.html" %}
-{% include "partials/overview_status_cards.html" %}
-{% include "partials/overview_performance.html" %}
-{% include "partials/overview_extras.html" %}
 
 {% set pro_chips = [
   {"label": t("bot_running") if bot.running else t("bot_stopped"), "value": bot.pid or "—", "modifier": "chip-ok" if bot.running else ""},
   {"label": t("label_mode"), "value": t("mode_banner_paper") if cfg.mode.value == "paper" else (t("mode_banner_live") if cfg.mode.value == "live" else t("mode_banner_testnet"))},
   {"label": t("label_exchange"), "value": cfg.exchange.name ~ " / " ~ cfg.exchange.market_type},
-  {"label": t("pnl"), "value": "%.4f"|format(pnl), "modifier": "chip-ok" if pnl >= 0 else "chip-warn"},
+  {"label": t("pnl"), "value": pnl|signed, "modifier": "chip-ok" if pnl >= 0 else "chip-warn"},
 ] %}
 {% include "partials/pro_summary_strip.html" %}
 {% if killed %}
@@ -34,7 +31,7 @@
   </div>
   {% if positions %}
   <div class="table-wrap">
-    <table id="positions-table" class="data-table" data-sortable>
+    <table id="positions-table" class="data-table sp-responsive-table" data-sortable>
       <thead>
         <tr>
           <th data-sort>{{ t("col_signal") }}</th>
@@ -48,19 +45,19 @@
       <tbody>
       {% for p in positions %}
         <tr>
-          <td>{{ p.signal_id }}</td>
-          <td>{{ p.symbol }}</td>
-          <td class="side-{{ p.side }}"><span class="sp-status-chip">{{ p.side }}</span></td>
-          <td class="tabular-nums">{{ p.qty }}</td>
-          <td class="tabular-nums">{{ p.entry_price }}</td>
-          <td>
-            <form method="post" action="/system/positions/close" class="stack-sm"
+          <td data-label="{{ t('col_signal') }}"><code class="sp-id" dir="ltr">{{ p.signal_id }}</code></td>
+          <td data-label="{{ t('col_symbol') }}" class="sp-cell-symbol"><bdi dir="ltr">{{ p.symbol }}</bdi></td>
+          <td data-label="{{ t('col_side') }}" class="side-{{ p.side }}">{{ side_badge(p.side) }}</td>
+          <td data-label="{{ t('col_qty') }}" class="tabular-nums" data-sort-value="{{ p.qty }}"><bdi dir="ltr">{{ p.qty|num(group=true) }}</bdi></td>
+          <td data-label="{{ t('col_entry') }}" class="tabular-nums" data-sort-value="{{ p.entry_price }}"><bdi dir="ltr">{{ p.entry_price|num }}</bdi></td>
+          <td class="sp-cell-actions">
+            <form method="post" action="/system/positions/close" class="stack-sm sp-danger-form"
                   onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
                   data-confirm="{{ t('btn_close_position_confirm') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf }}" />
               <input type="hidden" name="signal_id" value="{{ p.signal_id }}" />
               <input type="hidden" name="next" value="/" />
-              <button class="btn danger" type="submit">{{ t("btn_close_position") }}</button>
+              <button class="btn danger sp-btn-danger-soft" type="submit" title="{{ t('ui_close_hint') }}">{{ t("btn_close_position") }}</button>
             </form>
           </td>
         </tr>
@@ -75,6 +72,24 @@
   {% endif %}
 </div>
 
+{% include "partials/overview_status_cards.html" %}
+{% if pro_steps is defined and pro_steps and (pro_steps|selectattr("done")|list|length) < (pro_steps|length) %}
+{% include "partials/overview_quickstart.html" %}
+{% endif %}
+
+<div class="card table-card pro-table-panel pro-overview-wide">
+  <div class="table-toolbar">
+    <div>
+      <h2>{{ t("signals") }}</h2>
+      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ signal_cards|length }}</span>
+    </div>
+  </div>
+  {% set signal_list_compact = true %}
+  {% set signal_list_limit = 6 %}
+  {% set signal_view_all = true %}
+  {% include "partials/signal_list.html" %}
+</div>
+
 <div class="card table-card pro-table-panel pro-overview-wide">
   <div class="table-toolbar">
     <div>
@@ -86,7 +101,7 @@
   </div>
   {% if orders %}
   <div class="table-wrap">
-    <table id="orders-table" class="data-table" data-sortable>
+    <table id="orders-table" class="data-table sp-responsive-table" data-sortable>
       <thead>
         <tr>
           <th data-sort>{{ t("col_client_id") }}</th>
@@ -99,11 +114,11 @@
       <tbody>
       {% for o in orders %}
         <tr>
-          <td>{{ o.client_order_id }}</td>
-          <td>{{ o.symbol }}</td>
-          <td class="side-{{ o.side }}"><span class="sp-status-chip">{{ o.side }}</span></td>
-          <td><span class="sp-status-chip">{{ o.status }}</span></td>
-          <td class="tabular-nums">{{ o.qty }}</td>
+          <td data-label="{{ t('col_client_id') }}"><code class="sp-id" dir="ltr">{{ o.client_order_id }}</code></td>
+          <td data-label="{{ t('col_symbol') }}" class="sp-cell-symbol"><bdi dir="ltr">{{ o.symbol }}</bdi></td>
+          <td data-label="{{ t('col_side') }}" class="side-{{ o.side }}">{{ side_badge(o.side) }}</td>
+          <td data-label="{{ t('col_status') }}">{{ state_badge(o.status) }}</td>
+          <td data-label="{{ t('col_qty') }}" class="tabular-nums" data-sort-value="{{ o.qty }}"><bdi dir="ltr">{{ o.qty|num(group=true) }}</bdi></td>
         </tr>
       {% endfor %}
       </tbody>
@@ -116,16 +131,6 @@
   {% endif %}
 </div>
 
-<div class="card table-card pro-table-panel pro-overview-wide">
-  <div class="table-toolbar">
-    <div>
-      <h2>{{ t("signals") }}</h2>
-      <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ signal_cards|length }}</span>
-    </div>
-  </div>
-  {% set signal_list_compact = true %}
-  {% set signal_list_limit = 12 %}
-  {% set signal_view_all = true %}
-  {% include "partials/signal_list.html" %}
-</div>
+{% include "partials/overview_performance.html" %}
+{% include "partials/overview_extras.html" %}
 </div>

@@ -270,7 +270,8 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
         if tps:
             tps_display = " · ".join(format_compact_number(p) or str(p) for p in tps)
         leverage_display = None
-        if leverage is not None:
+        if leverage is not None and _as_number(leverage) != 0:
+            # 0x means "not set / spot" upstream - showing "0×" just confuses users.
             lev_text = format_compact_number(leverage)
             leverage_display = f"{lev_text}×" if lev_text else None
         entry_zone_display = None

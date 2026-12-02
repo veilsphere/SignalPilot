@@ -105,6 +105,7 @@ from signalpilot.gui.overview_data import (
     watch_symbols,
 )
 from signalpilot.gui.presets import apply_preset, list_preset_ids
+from signalpilot.gui.ui_format import fmt_num, fmt_signed
 from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.secrets import (
     SecretsError,
@@ -123,6 +124,8 @@ templates.env.globals["asset_url"] = asset_url
 templates.env.filters["format_feed_timestamp"] = format_feed_timestamp
 templates.env.filters["ticker_last"] = format_last
 templates.env.filters["ticker_chg"] = format_change
+templates.env.filters["num"] = fmt_num
+templates.env.filters["signed"] = fmt_signed
 
 router = APIRouter()
 

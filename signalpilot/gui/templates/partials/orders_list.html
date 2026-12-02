@@ -13,10 +13,10 @@
           {% endif %}
           <span class="sp-order-leg muted small">{{ t(r.leg_key) }}{% if r.leg %} <span class="tabular-nums" dir="ltr">({{ r.leg }})</span>{% endif %}</span>
         </div>
-        <p class="sp-order-meta muted small tabular-nums" dir="ltr">
-          {% if r.qty_display %}<span>{{ t("col_qty") }} {{ r.qty_display }}</span>{% endif %}
-          {% if r.filled_display is not none %}<span>{{ t("col_filled") }} {{ r.filled_display }}</span>{% endif %}
-          {% if r.price_display %}<span>{{ t("col_price") }} {{ r.price_display }}</span>{% endif %}
+        <p class="sp-order-meta muted small tabular-nums">
+          {% if r.qty_display %}<span>{{ t("col_qty") }} <bdi dir="ltr">{{ r.qty_display }}</bdi></span>{% endif %}
+          {% if r.filled_display is not none %}<span>{{ t("col_filled") }} <bdi dir="ltr">{{ r.filled_display }}</bdi></span>{% endif %}
+          {% if r.price_display %}<span>{{ t("col_price") }} <bdi dir="ltr">{{ r.price_display }}</bdi></span>{% endif %}
         </p>
       </div>
       <div class="sp-order-flags">

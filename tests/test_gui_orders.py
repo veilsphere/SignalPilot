@@ -176,5 +176,5 @@ def test_partial_fill_uses_filled_not_qty_decimal() -> None:
         is_leftover=False,
     )
     assert key == "order_explain_partial_fill"
-    assert vars_["filled"] == "10.0"
+    assert vars_["filled"] == "10"  # display-normalized (no float noise)
     assert vars_["qty"] == "48.623"

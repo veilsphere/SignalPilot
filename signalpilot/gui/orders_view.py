@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any
 
 from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
+from signalpilot.gui.ui_format import fmt_num
 from signalpilot.storage import db as storage
 
 ORDERS_PAGE_SIZE = 25
@@ -102,11 +103,11 @@ def _extract_required_amount(detail: str) -> str | None:
 def _display_decimal(row: dict[str, Any], dec_key: str, float_key: str) -> str | None:
     raw = row.get(dec_key)
     if raw is not None and str(raw).strip():
-        return str(raw).strip()
+        return fmt_num(str(raw).strip())
     val = row.get(float_key)
     if val is None:
         return None
-    return str(val)
+    return fmt_num(val)
 
 
 def reason_keys(
@@ -171,8 +172,8 @@ def reason_keys(
             return "order_explain_closed_zero_fill", {}
         if qty_f is not None and 0 < filled < qty_f:
             return "order_explain_partial_fill", {
-                "filled": str(row.get("filled") if row.get("filled") is not None else filled),
-                "qty": _display_decimal(row, "qty_decimal", "qty") or str(qty_f),
+                "filled": fmt_num(row.get("filled") if row.get("filled") is not None else filled),
+                "qty": _display_decimal(row, "qty_decimal", "qty") or fmt_num(qty_f),
             }
         if qty_f is not None and filled >= qty_f:
             return "order_explain_filled", {}
@@ -180,8 +181,8 @@ def reason_keys(
 
     if st in ("partial", "partially_filled") and qty_f is not None and filled > 0:
         return "order_explain_partial_fill", {
-            "filled": str(row.get("filled") if row.get("filled") is not None else filled),
-            "qty": _display_decimal(row, "qty_decimal", "qty") or str(qty_f),
+            "filled": fmt_num(row.get("filled") if row.get("filled") is not None else filled),
+            "qty": _display_decimal(row, "qty_decimal", "qty") or fmt_num(qty_f),
         }
 
     if is_working_status(st):
@@ -382,7 +383,7 @@ def enrich_order_row(
             "icon_url": symbol_icon_url(symbol),
             "qty_display": _display_decimal(row, "qty_decimal", "qty"),
             "filled_display": (
-                str(row.get("filled")) if row.get("filled") is not None else None
+                fmt_num(row.get("filled")) if row.get("filled") is not None else None
             ),
             "price_display": _display_decimal(row, "price_decimal", "price"),
             "stored_detail": detail if detail and not _detail_is_noise(detail, str(row.get("signal_id") or "")) else None,

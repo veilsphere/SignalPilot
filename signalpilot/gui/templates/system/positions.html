@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/fmt.html" import tok, side_badge, state_badge with context %}
 {% block content %}
 <section class="stack-lg pro-surface">
   {% set pro_kicker = t("pro_kicker_operations") %}
@@ -26,7 +27,7 @@
     </div>
     {% if positions %}
     <div class="table-wrap">
-      <table class="data-table" data-sortable>
+      <table class="data-table sp-responsive-table" data-sortable>
         <thead>
           <tr>
             <th data-sort>{{ t("col_signal") }}</th>
@@ -41,25 +42,25 @@
         <tbody>
         {% for p in positions %}
           <tr>
-            <td>{{ p.signal_id }}</td>
-            <td>{{ p.symbol }}</td>
-            <td class="side-{{ p.side }}"><span class="sp-status-chip">{{ p.side }}</span></td>
-            <td class="tabular-nums">{{ p.qty }}</td>
-            <td class="tabular-nums">{{ p.entry_price }}</td>
-            <td>
+            <td data-label="{{ t('col_signal') }}"><code class="sp-id" dir="ltr">{{ p.signal_id }}</code></td>
+            <td data-label="{{ t('col_symbol') }}" class="sp-cell-symbol"><bdi dir="ltr">{{ p.symbol }}</bdi></td>
+            <td data-label="{{ t('col_side') }}" class="side-{{ p.side }}">{{ side_badge(p.side) }}</td>
+            <td data-label="{{ t('col_qty') }}" class="tabular-nums" data-sort-value="{{ p.qty }}"><bdi dir="ltr">{{ p.qty|num(group=true) }}</bdi></td>
+            <td data-label="{{ t('col_entry') }}" class="tabular-nums" data-sort-value="{{ p.entry_price }}"><bdi dir="ltr">{{ p.entry_price|num }}</bdi></td>
+            <td data-label="{{ t('col_has_stop') }}">
               {% if p.has_stop %}
               <span class="sp-status-chip sp-outcome-entered">{{ t("operator_protected") }}</span>
               {% else %}
               <span class="sp-status-chip sp-outcome-skipped">{{ t("guardian_unprotected") }}</span>
               {% endif %}
             </td>
-            <td>
-              <form method="post" action="/system/positions/close" class="stack-sm"
+            <td class="sp-cell-actions">
+              <form method="post" action="/system/positions/close" class="stack-sm sp-danger-form"
                     onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
                     data-confirm="{{ t('btn_close_position_confirm') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf }}" />
                 <input type="hidden" name="signal_id" value="{{ p.signal_id }}" />
-                <button class="btn danger" type="submit">{{ t("btn_close_position") }}</button>
+                <button class="btn danger sp-btn-danger-soft" type="submit" title="{{ t('ui_close_hint') }}">{{ t("btn_close_position") }}</button>
               </form>
             </td>
           </tr>

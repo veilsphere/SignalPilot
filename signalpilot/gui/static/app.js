@@ -10,7 +10,7 @@
   }
 
   function initKillConfirm(root) {
-    qsa("form.kill-form", root).forEach(function (form) {
+    qsa("form.kill-form, form[data-confirm]:not([onsubmit])", root).forEach(function (form) {
       if (form.dataset.bound === "1") return;
       form.dataset.bound = "1";
       form.addEventListener("submit", function (ev) {
@@ -657,11 +657,29 @@
     });
   }
 
+  /* Phones: every data table becomes stacked cards. Copy header text into
+   * data-label so CSS can show "label: value" per cell (presentation only). */
+  function initResponsiveTables(root) {
+    qsa("table.data-table", root).forEach(function (table) {
+      var heads = qsa("thead th", table).map(function (th) {
+        return (th.textContent || "").trim();
+      });
+      if (!heads.length) return;
+      table.classList.add("sp-responsive-table");
+      qsa("tbody tr", table).forEach(function (tr) {
+        Array.prototype.forEach.call(tr.children, function (td, i) {
+          if (!td.hasAttribute("data-label") && heads[i]) td.setAttribute("data-label", heads[i]);
+        });
+      });
+    });
+  }
+
   function enhance() {
     var root = document;
     initKillConfirm(root);
     initTableFilters(root);
     initSortable(root);
+    initResponsiveTables(root);
     initChart(document.getElementById("status-root") || root);
     initNavGroups(root);
     initNavDrawer();
@@ -684,6 +702,7 @@
     initKillConfirm(ev.target);
     initTableFilters(ev.target);
     initSortable(ev.target);
+    initResponsiveTables(ev.target);
     initWizard(ev.target);
     initSimpleDashboard(ev.target);
     initRiskForm(ev.target);

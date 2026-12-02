@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/fmt.html" import tok, side_badge, state_badge with context %}
 {% block content %}
 <section class="stack-lg pro-surface">
   {% set pro_kicker = t("pro_kicker_diagnostics") %}
@@ -26,11 +27,11 @@
         <tbody>
         {% for r in rows %}
           <tr>
-            <td class="tabular-nums">{{ r.created_at }}</td>
-            <td>{{ r.entity_type }}/{{ r.entity_id }}</td>
-            <td><span class="sp-status-chip">{{ r.from_state }}</span></td>
-            <td><span class="sp-status-chip">{{ r.to_state }}</span></td>
-            <td>{{ r.detail or "—" }}</td>
+            <td class="tabular-nums" title="{{ r.created_at }}"><bdi dir="ltr">{{ r.created_at | format_feed_timestamp }}</bdi></td>
+            <td><code class="sp-id" dir="ltr">{{ r.entity_type }}/{{ r.entity_id }}</code></td>
+            <td>{{ state_badge(r.from_state) }}</td>
+            <td>{{ state_badge(r.to_state) }}</td>
+            <td class="sp-cell-detail"><bdi>{{ r.detail or "—" }}</bdi></td>
           </tr>
         {% endfor %}
         </tbody>

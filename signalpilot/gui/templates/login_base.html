@@ -8,6 +8,8 @@
   <link rel="icon" type="image/png" href="/static/favicon-32.png" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="{{ asset_url('style.css') }}" />
+  <link rel="stylesheet" href="{{ asset_url('ui.css') }}" />
+  <meta name="theme-color" content="{% if theme == 'light' %}#f5f7fa{% else %}#0b1020{% endif %}" />
 </head>
 <body class="sp-login-guest">
   <div class="login-standalone">

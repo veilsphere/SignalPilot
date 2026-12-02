@@ -1,0 +1,21 @@
+{# Display helpers. Import with: {% from "partials/fmt.html" import tok, side_badge with context %} #}
+{% macro tok(value) -%}
+{%- set raw = "" if value is none else (value|string).strip() -%}
+{%- if not raw or raw|lower == "none" -%}—{%- else -%}
+{%- set key = "tok_" ~ raw|lower -%}
+{%- set key2 = "order_status_chip_" ~ raw|lower -%}
+{%- set label = t(key) -%}
+{%- set label2 = t(key2) -%}
+{{ label if label != key else (label2 if label2 != key2 else raw) }}
+{%- endif -%}
+{%- endmacro %}
+{% macro side_badge(value) -%}
+{%- set v = (value|string|lower).strip() -%}
+{%- set dirn = "long" if v in ["long", "buy"] else ("short" if v in ["short", "sell"] else "neutral") -%}
+<span class="sp-side-badge is-{{ dirn }}" data-side="{{ v }}">{% if dirn == "long" %}▲{% elif dirn == "short" %}▼{% endif %} {{ tok(value) }}</span>
+{%- endmacro %}
+{% macro state_badge(value) -%}
+{%- set v = (value|string|lower).strip() -%}
+{%- set tone = "ok" if v in ["open", "filled", "done", "closed_tp", "working", "acknowledged"] else ("bad" if v in ["rejected", "failed", "error"] else ("warn" if v in ["pending", "queued", "partial", "partially_filled", "submitting", "processing", "closing"] else "muted")) -%}
+<span class="sp-state-badge tone-{{ tone }}" data-state="{{ v }}">{{ tok(value) }}</span>
+{%- endmacro %}

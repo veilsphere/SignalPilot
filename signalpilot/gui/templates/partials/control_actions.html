@@ -5,11 +5,11 @@
   <p class="muted emergency-copy">{{ t("emergency_warn") }}</p>
   {% endif %}
   <div class="row actions">
-    <form method="post" action="/control/start">
+    <form method="post" action="/control/start"{% if cfg is defined and cfg and cfg.mode.value == "live" %} data-confirm="{{ t('btn_start_live_confirm') }}"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf }}" />
       <button class="btn primary" type="submit">{{ t("btn_start") }}</button>
     </form>
-    <form method="post" action="/control/stop">
+    <form method="post" action="/control/stop" data-confirm="{{ t('btn_stop_confirm') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf }}" />
       <button class="btn" type="submit">{{ t("btn_stop") }}</button>
     </form>
