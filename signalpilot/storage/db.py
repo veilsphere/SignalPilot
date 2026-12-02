@@ -508,6 +508,11 @@ def should_skip_unchanged(
     if existing.skip_reason and existing.skipped_raw_hash == raw_hash:
         if is_transient_entry_reason(existing.skip_reason):
             return None
+        from signalpilot.execution.entry_retry import recheck_policy
+
+        # Price / balance blocks are re-checked on a paced schedule (poller gate).
+        if recheck_policy(existing.skip_reason) is not None:
+            return None
         return existing.skip_reason
     return None
 
@@ -1103,6 +1108,19 @@ def enqueue_signal(
         return True, int(row_id)
     except sqlite3.IntegrityError:
         return False, None
+
+
+def reopen_rejected_queue_row(
+    conn: sqlite3.Connection, *, idempotency_key: str, payload_json: str
+) -> int:
+    """Move a rejected row back to pending for a re-check (never touches done rows)."""
+    cur = conn.execute(
+        "UPDATE signal_queue SET status = 'pending', payload_json = ?, updated_at = ? "
+        "WHERE idempotency_key = ? AND status = 'rejected'",
+        (payload_json, _utc_now_iso(), idempotency_key),
+    )
+    conn.commit()
+    return int(cur.rowcount)
 
 
 def latest_signal_payload(conn: sqlite3.Connection, signal_id: str) -> str | None:

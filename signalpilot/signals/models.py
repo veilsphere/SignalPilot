@@ -86,7 +86,13 @@ class NormalizedSignal(BaseModel):
     raw: dict[str, Any] = Field(default_factory=dict)
 
     def raw_hash(self) -> str:
-        return hash_raw(self.raw)
+        """Hash of the *material* payload (levels, side, status, ...).
+
+        MyTraderBot bumps ``updated_at`` (and re-ranks / re-computes sizing hints)
+        on every poll; hashing those made the same signal look new each cycle and
+        re-queued it forever. Only a meaningful change produces a new hash.
+        """
+        return material_hash(self.raw)
 
     def looks_truncated(self) -> bool:
         """Heuristic: list payloads often omit SL/TPs — refresh via GET /ext/signals/{id}."""
@@ -103,6 +109,31 @@ class SignalListPage(BaseModel):
     has_more: bool = False
     server_time: str | None = None
     raw_items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+# Fields the site refreshes without the trade changing (observed on the live API:
+# ``updated_at`` on every poll; rank / sizing hints occasionally).
+VOLATILE_RAW_KEYS = frozenset(
+    {
+        "updated_at",
+        "updatedAt",
+        "server_time",
+        "serverTime",
+        "sl_updated_at",
+        "rank",
+        "planned_rr",
+        "risk_level",
+        "account_risk_frac",
+        "position_notional_pct",
+        "initial_margin_pct",
+        "stats",
+    }
+)
+
+
+def material_hash(raw: dict[str, Any]) -> str:
+    """Content hash that ignores :data:`VOLATILE_RAW_KEYS`."""
+    return hash_raw({k: v for k, v in (raw or {}).items() if k not in VOLATILE_RAW_KEYS})
 
 
 def hash_raw(raw: dict[str, Any]) -> str:

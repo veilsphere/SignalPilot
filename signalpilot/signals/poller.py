@@ -75,6 +75,31 @@ class SignalPoller:
             logger.warning("Failed to refresh signal %s: %s", signal.id, exc)
             return signal
 
+    def _recheck_not_due(self, signal: NormalizedSignal, raw_hash: str) -> bool:
+        """Same payload blocked by price / funds: wait for its paced re-check slot."""
+        from signalpilot.execution import entry_retry
+
+        existing = storage.get_processed(self.conn, signal.id)
+        if existing is None or not existing.skip_reason:
+            return False
+        if entry_retry.recheck_policy(existing.skip_reason) is None:
+            return False
+        if existing.skipped_raw_hash != raw_hash:
+            entry_retry.clear(self.conn, signal.id)  # material change: re-check now
+            return False
+        if entry_retry.is_due(self.conn, signal.id):
+            return False
+        storage.upsert_processed(
+            self.conn,
+            signal_id=signal.id,
+            status=signal.status,
+            raw_hash=raw_hash,
+            skip_reason=existing.skip_reason,
+            symbol=signal.symbol,
+            side=signal.side,
+        )
+        return True
+
     def process_signal(
         self,
         signal: NormalizedSignal,
@@ -85,6 +110,11 @@ class SignalPoller:
         events: list[SignalEvent] = []
         signal = self._maybe_refresh(signal)
         raw_hash = signal.raw_hash()
+
+        if signal.status not in ("closed", "cancelled", "expired") and self._recheck_not_due(
+            signal, raw_hash
+        ):
+            return events
 
         prior_skip = storage.should_skip_unchanged(self.conn, signal.id, raw_hash)
         if prior_skip:

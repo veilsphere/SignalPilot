@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def idempotency_key_for(signal: NormalizedSignal) -> str:
-    """Stable dedupe key: signal id + content hash."""
+    """Stable dedupe key: signal id + material content hash (ignores ``updated_at``)."""
     return f"{signal.id}:{signal.raw_hash()}"
 
 
@@ -28,7 +28,7 @@ def enqueue_signal(
     expires = signal.expires_at.isoformat() if signal.expires_at else None
     payload = signal.model_dump_json()
     key = idempotency_key_for(signal)
-    return storage.enqueue_signal(
+    is_new, row_id = storage.enqueue_signal(
         conn,
         signal_id=signal.id,
         idempotency_key=key,
@@ -36,6 +36,11 @@ def enqueue_signal(
         priority=priority,
         expires_at=expires,
     )
+    if not is_new:
+        # Same material payload re-checked (e.g. price came back near entry):
+        # reuse its one queue row instead of inserting a new one each poll.
+        storage.reopen_rejected_queue_row(conn, idempotency_key=key, payload_json=payload)
+    return is_new, row_id
 
 
 def drain_queue(

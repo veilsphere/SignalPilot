@@ -204,8 +204,11 @@ class ExecutionManager:
         stay pending so a later poll can retry and keep the real reason instead
         of looking like too_old. Successful retries clear a previous skip.
         """
+        from signalpilot.execution import entry_retry
+
         ok = bool(result.get("ok"))
         if ok:
+            entry_retry.clear(self.conn, signal.id)
             storage.complete_queue_for_signal(self.conn, signal.id, status="done")
             from signalpilot.operator_audit import append_operator_audit
 
@@ -230,9 +233,14 @@ class ExecutionManager:
             return
         reason = result.get("reason")
         reason_text = str(reason) if reason else ""
+        prev = storage.get_processed(self.conn, signal.id)
+        repeated = bool(prev and prev.skip_reason == reason_text and reason_text)
+        # Price / funds blocks: pace the next re-check (no per-poll venue calls).
+        entry_retry.record_block(self.conn, signal.id, reason_text)
         # Place/cancel/close failures are recorded at the adapter call site.
-        # Other blocks (near-entry, risk, sizing, process state) are skips here.
-        if reason_text and not reason_text.startswith("create_order:"):
+        # Other blocks (near-entry, risk, sizing, process state) are skips here;
+        # the same reason again on a re-check is not logged again.
+        if reason_text and not reason_text.startswith("create_order:") and not repeated:
             self._record_order_event(
                 intent="skip",
                 outcome="skipped",
