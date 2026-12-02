@@ -328,6 +328,10 @@ class KuCoinAdapter:
             info = parse_http_error(resp.status_code, resp.text or "", headers=resp.headers)
             if private:
                 self._emit_error_event(method, path, info)
+            if info.is_rate_limited and not private:
+                # No retry for public data, but back off the whole public pool.
+                wait = info.retry_after if info.retry_after is not None else 5.0
+                self._rate.pause("public", min(max(float(wait), 1.0), 60.0))
             if info.is_rate_limited and private and rate_limit_retries < 2:
                 wait = info.retry_after if info.retry_after is not None else 2.0
                 wait = min(max(float(wait), 0.5), 30.0)
@@ -389,6 +393,8 @@ class KuCoinAdapter:
                 self._rate.acquire(pool)
                 headers = self._auth_headers(method, endpoint, body_s)
             else:
+                # Public calls share the server IP with the trader: pace them too.
+                self._rate.acquire("public")
                 headers = {"Content-Type": "application/json"}
             return self._client.request(
                 method, endpoint, content=body_s or None, headers=headers
@@ -860,14 +866,8 @@ class KuCoinAdapter:
                 if raw:
                     return self._normalize_order(raw)
         if order_id:
-            detail = self._fetch_order_by_id_with_retry(str(order_id))
-            if detail is not None:
-                return detail
-            try:
-                raw = self._request("GET", f"/api/v1/orders/{order_id}")
-            except ExchangeError:
-                return None
-            return self._normalize_order(raw) if raw else None
+            # (Previously followed by a third identical GET; dropped to save rate budget.)
+            return self._fetch_order_by_id_with_retry(str(order_id))
         return None
 
     def _fetch_open_stop_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:

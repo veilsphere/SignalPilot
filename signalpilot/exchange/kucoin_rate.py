@@ -18,6 +18,8 @@ class KuCoinRateLimiter:
             "spot": spot_per_second,
             "futures": futures_per_second,
             "private": min(spot_per_second, futures_per_second),
+            # Public market data (shares the IP limit with private calls).
+            "public": min(spot_per_second, futures_per_second, 3.0),
         }
         self._tokens = dict.fromkeys(self._pools, 0.0)
         self._updated = dict.fromkeys(self._pools, time.monotonic())

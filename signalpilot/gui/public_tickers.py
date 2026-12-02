@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -13,8 +14,12 @@ HEADER_SYMBOLS: tuple[tuple[str, str], ...] = (
     ("BNB/USDT", "BNB-USDT"),
 )
 _KUCOIN_ALL = "https://api.kucoin.com/api/v1/market/allTickers"
-_CACHE_TTL = 15.0
-_cache: tuple[float, list[dict[str, Any]]] | None = None
+# allTickers is a heavy public endpoint on the same IP as the trader: refresh at
+# most every 30s across all browser tabs, and back off for 2 minutes on failure.
+_CACHE_TTL = 30.0
+_FAILURE_TTL = 120.0
+_cache: tuple[float, list[dict[str, Any]], float] | None = None
+_lock = threading.Lock()
 
 
 def _empty() -> list[dict[str, Any]]:
@@ -26,9 +31,16 @@ def _empty() -> list[dict[str, Any]]:
 
 def fetch_header_tickers(*, force: bool = False) -> list[dict[str, Any]]:
     global _cache
-    now = time.monotonic()
-    if not force and _cache is not None and (now - _cache[0]) < _CACHE_TTL:
-        return _cache[1]
+    with _lock:  # one in-flight refresh; concurrent requests reuse its result
+        now = time.monotonic()
+        if _cache is not None and (now - _cache[0]) < _cache[2] and not (force and _cache[2] == _CACHE_TTL):
+            return _cache[1]
+        out, ttl = _fetch()
+        _cache = (now, out, ttl)
+        return out
+
+
+def _fetch() -> tuple[list[dict[str, Any]], float]:
     try:
         with httpx.Client(timeout=2.5) as client:
             resp = client.get(_KUCOIN_ALL)
@@ -58,11 +70,10 @@ def fetch_header_tickers(*, force: bool = False) -> list[dict[str, Any]]:
                 }
             )
         if not any(item["ok"] for item in out):
-            out = _empty()
+            return _empty(), _FAILURE_TTL
+        return out, _CACHE_TTL
     except Exception:  # noqa: BLE001 — public probe; keep dashes
-        out = _empty()
-    _cache = (now, out)
-    return out
+        return _empty(), _FAILURE_TTL
 
 
 def format_last(last: float | None) -> str:
