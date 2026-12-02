@@ -10,7 +10,7 @@
 
   {% set pro_chips = [
     {"label": t("pro_summary_total"), "value": positions|length, "modifier": "chip-ok" if positions else ""},
-    {"label": t("label_mode"), "value": t("mode_banner_paper") if cfg.mode.value == "paper" else cfg.mode.value},
+    {"label": t("label_mode"), "value": t("mode_banner_" ~ cfg.mode.value) if t("mode_banner_" ~ cfg.mode.value) != "mode_banner_" ~ cfg.mode.value else cfg.mode.value},
   ] %}
   {% include "partials/pro_summary_strip.html" %}
 

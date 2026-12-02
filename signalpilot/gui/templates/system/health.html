@@ -9,7 +9,7 @@
 
   {% set pro_chips = [
     {"label": t("health_bot_process"), "value": bot.pid if bot.running else t("bot_stopped"), "modifier": "chip-ok" if bot.running else ""},
-    {"label": t("label_mode"), "value": t("mode_banner_paper") if cfg.mode.value == "paper" else cfg.mode.value},
+    {"label": t("label_mode"), "value": t("mode_banner_" ~ cfg.mode.value) if t("mode_banner_" ~ cfg.mode.value) != "mode_banner_" ~ cfg.mode.value else cfg.mode.value},
     {"label": t("health_venue"), "value": cfg.exchange.name},
     {"label": t("col_status"), "value": t("killed") if killed else t("health_configured"), "modifier": "chip-crit" if killed else "chip-ok"},
   ] %}
