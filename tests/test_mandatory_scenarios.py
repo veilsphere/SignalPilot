@@ -490,8 +490,11 @@ def test_10_manual_sl_removal_on_exchange(tmp_path: Path) -> None:
   assert "s10" in rep.unprotected
   pos = storage.get_position(conn, "s10")
   assert pos is not None
-  assert pos["status"] == PositionState.unprotected.value
+  # Still a live position (visible to every open-position query); protection
+  # state lives in has_stop and the UNPROTECTED transition row.
+  assert pos["status"] == "open"
   assert not pos["has_stop"]
+  assert any(p["signal_id"] == "s10" for p in storage.list_open_positions(conn))
   conn.close()
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import sqlite3
 from pathlib import Path
@@ -26,7 +27,12 @@ from signalpilot.execution.near_entry import (
 )
 from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
 from signalpilot.execution.guardian import reconcile_fill_vs_protection
-from signalpilot.execution.idempotency import find_existing, make_client_order_id, remember_order
+from signalpilot.execution.idempotency import (
+    find_existing,
+    make_client_order_id,
+    next_client_order_id,
+    remember_order,
+)
 from signalpilot.execution.states import OrderState, PositionState
 from signalpilot.execution.transition import transition_position
 from signalpilot.execution.transition import transition_order
@@ -595,8 +601,36 @@ class ExecutionManager:
             )
         return result
 
-    def handle_tp_fill(self, signal: NormalizedSignal, tp_index: int) -> dict[str, Any]:
-        """After TP N fills: optionally move SL to breakeven."""
+    def _reduce_risk_book(
+        self, signal_id: str, *, closed_qty: float, position_qty_before: float
+    ) -> None:
+        """Shrink tracked risk by the fraction of the *current* position that closed.
+
+        The book holds the planned entry size; the position may differ (partial
+        fills, earlier TPs), so apply the same fraction instead of raw units.
+        """
+        book_pos = self.sizer.book.get(signal_id)
+        if book_pos is None or position_qty_before <= 0 or closed_qty <= 0:
+            return
+        fraction = min(1.0, closed_qty / position_qty_before)
+        if fraction >= 1.0 - 1e-9:
+            self.sizer.close(signal_id)
+            return
+        self.sizer.book.reduce(signal_id, book_pos.remaining_qty * fraction)
+
+    def handle_tp_fill(
+        self,
+        signal: NormalizedSignal,
+        tp_index: int,
+        *,
+        filled_qty: float | None = None,
+        position_qty_before: float | None = None,
+    ) -> dict[str, Any]:
+        """After TP N fills: shrink tracked risk, optionally move SL to breakeven."""
+        if filled_qty and position_qty_before:
+            self._reduce_risk_book(
+                signal.id, closed_qty=filled_qty, position_qty_before=position_qty_before
+            )
         n = self.config.sl.move_to_breakeven_after_tp
         if n > 0 and tp_index + 1 >= n:
             self.on_breakeven(signal.id)
@@ -668,7 +702,10 @@ class ExecutionManager:
                 qty=reduce_qty,
             )
         new_qty = max(0.0, qty - reduce_qty)
-        self.sizer.partial_close(signal.id, reduce_pct / 100.0)
+        self._reduce_risk_book(signal.id, closed_qty=reduce_qty, position_qty_before=qty)
+        if new_qty <= 0:
+            # Flat now: remove the reduce-only SL/TP legs on the venue too.
+            self._cancel_signal_orders(signal.id, legs="protective")
         storage.upsert_position(
             self.conn,
             signal_id=signal.id,
@@ -703,17 +740,13 @@ class ExecutionManager:
             return {"ok": False, "reason": "no_position"}
         qty = float(pos["qty"])
         side = pos.get("side") or signal.side
-        for order in storage.list_open_orders(self.conn):
-            if order.get("signal_id") == signal.id and str(order.get("leg") or "").lower() == "sl":
-                try:
-                    self.adapter.cancel_order(
-                        str(order.get("exchange_order_id") or ""),
-                        symbol,
-                        client_order_id=order.get("client_order_id"),
-                        stop=True,
-                    )
-                except Exception as exc:
-                    logger.warning("move_stop cancel old SL %s: %s", order.get("client_order_id"), exc)
+        old_stops = [
+            o
+            for o in storage.list_open_orders(self.conn)
+            if o.get("signal_id") == signal.id and str(o.get("leg") or "").lower() == "sl"
+        ]
+        # Place the new stop BEFORE cancelling the old one: never a window without a stop,
+        # and if placement fails the old stop stays in force.
         ok = repair_stop_if_missing(
             self.conn,
             self.adapter,
@@ -723,6 +756,8 @@ class ExecutionManager:
             qty=qty,
             stop_price=float(signal.sl),
         )
+        if ok:
+            self._cancel_order_rows(old_stops, symbol=symbol)
         if not ok:
             self.emergency.trigger(
                 EmergencyLevel.level_1,
@@ -734,8 +769,14 @@ class ExecutionManager:
         storage.append_risk_audit(self.conn, action="move_stop", detail=signal.id)
         return {"ok": True, "stop": float(signal.sl)}
 
-    def _cancel_signal_orders(self, signal_id: str) -> dict[str, float]:
-        """Cancel open legs; capture fills that race with cancel (§19.27)."""
+    def _cancel_signal_orders(
+        self, signal_id: str, *, legs: Literal["all", "entry", "protective"] = "all"
+    ) -> dict[str, float]:
+        """Cancel open legs; capture fills that race with cancel (§19.27).
+
+        ``legs="entry"`` cancels only entry orders (stops new fills before a close);
+        ``legs="protective"`` cancels only SL/TP legs (after the position is flat).
+        """
         captured: dict[str, float] = {"entry_filled": 0.0}
         for order in storage.list_open_orders(self.conn):
             if order.get("signal_id") != signal_id:
@@ -743,6 +784,11 @@ class ExecutionManager:
             cid = str(order["client_order_id"])
             sym = order.get("symbol")
             leg = str(order.get("leg") or "").lower()
+            is_entry = leg.startswith("entry")
+            if legs == "entry" and not is_entry:
+                continue
+            if legs == "protective" and is_entry:
+                continue
             before_filled = float(order.get("filled") or 0.0)
             if self.adapter.supports_client_order_id():
                 try:
@@ -820,6 +866,36 @@ class ExecutionManager:
                 captured["entry_filled"] = max(captured["entry_filled"], after_filled)
         return captured
 
+    def _cancel_order_rows(self, rows: list[dict[str, Any]], *, symbol: str | None = None) -> None:
+        """Cancel specific local order rows on the venue and mark them cancelled locally."""
+        for order in rows:
+            cid = str(order.get("client_order_id") or "")
+            leg = str(order.get("leg") or "").lower()
+            try:
+                with adapter_order_lock():
+                    self.adapter.cancel_order(
+                        str(order.get("exchange_order_id") or ""),
+                        order.get("symbol") or symbol,
+                        client_order_id=cid,
+                        stop=is_stop_or_tp_leg(leg),
+                    )
+            except Exception as exc:
+                logger.warning("cancel %s failed: %s", cid, exc)
+                continue
+            remember_order(
+                self.conn,
+                client_order_id=cid,
+                exchange_order_id=order.get("exchange_order_id"),
+                signal_id=order.get("signal_id"),
+                leg=order.get("leg") or "",
+                symbol=order.get("symbol") or symbol,
+                side=order.get("side"),
+                status="cancelled",
+                qty=order.get("qty"),
+                filled=order.get("filled"),
+                price=order.get("price"),
+            )
+
     def handle_site_close(
         self, signal: NormalizedSignal, *, inferred: bool = False, force: bool = False
     ) -> dict[str, Any]:
@@ -830,7 +906,9 @@ class ExecutionManager:
             self.on_closed(signal.id)
             return {"ok": True, "reason": "no_local_symbol"}
 
-        captured = self._cancel_signal_orders(signal.id)
+        # Order matters for safety: stop new entry fills first, flatten, and only
+        # then cancel SL/TP. If the flatten fails the position keeps its stop.
+        captured = self._cancel_signal_orders(signal.id, legs="entry")
 
         pos = storage.get_position(self.conn, signal.id)
         qty = float(pos["qty"]) if pos else 0.0
@@ -882,7 +960,17 @@ class ExecutionManager:
                     http_status=info.http_status,
                     detail=info.safe_text,
                 )
-                return {"ok": False, "reason": str(exc), "inferred": inferred}
+                storage.append_risk_audit(
+                    self.conn,
+                    action="close_failed_protection_kept",
+                    detail=f"signal={signal.id} reason={info.safe_text}"[:500],
+                )
+                return {
+                    "ok": False,
+                    "reason": str(exc),
+                    "inferred": inferred,
+                    "protection_kept": True,
+                }
             self._record_order_event(
                 intent="close",
                 outcome="success",
@@ -894,6 +982,7 @@ class ExecutionManager:
                 qty=qty,
             )
 
+        self._cancel_signal_orders(signal.id, legs="protective")
         storage.upsert_position(
             self.conn,
             signal_id=signal.id,
@@ -908,6 +997,194 @@ class ExecutionManager:
         self._symbol_by_signal.pop(signal.id, None)
         self.run_leftover_hygiene()
         return {"ok": True, "inferred": inferred}
+
+    # -- late fills / risk book -------------------------------------------------------
+
+    def _load_signal(self, signal_id: str) -> NormalizedSignal | None:
+        raw = storage.latest_signal_payload(self.conn, signal_id)
+        if not raw:
+            return None
+        try:
+            return NormalizedSignal.model_validate_json(raw)
+        except Exception as exc:  # noqa: BLE001 - corrupt payload: caller alerts
+            logger.error("cannot load signal payload %s: %s", signal_id, exc)
+            return None
+
+    def protect_entry_fill(
+        self, signal_id: str, symbol: str, total_filled: float, entry_avg: float
+    ) -> dict[str, Any]:
+        """Protect an entry that filled (or filled more) after it was placed.
+
+        First fill: place SL + TPs for the filled size. Further fills: place a new
+        SL for the full size FIRST, then cancel the old SL (never a gap), and add
+        TPs for the newly filled part only.
+        """
+        pos = storage.get_position(self.conn, signal_id)
+        prev_qty = float(pos.get("qty") or 0.0) if storage.is_position_open(pos) else 0.0
+        if total_filled <= prev_qty + 1e-12:
+            return {"ok": True, "reason": "no_new_fill"}
+        signal = self._load_signal(signal_id)
+        side = (signal.side if signal else None) or (pos or {}).get("side")
+        if signal is None or side not in ("long", "short"):
+            storage.upsert_position(
+                self.conn,
+                signal_id=signal_id,
+                symbol=symbol,
+                side=side if side in ("long", "short") else None,
+                qty=total_filled,
+                entry_price=entry_avg,
+                status="open",
+                has_stop=bool((pos or {}).get("has_stop")) and prev_qty > 0,
+            )
+            self.emergency.trigger(
+                EmergencyLevel.level_1,
+                reason="unprotected_position",
+                detail=f"{signal_id} late fill without signal data",
+                trigger_key=f"unprotected:{signal_id}",
+            )
+            return {"ok": False, "reason": "no_signal_payload"}
+        self._symbol_by_signal[signal_id] = symbol
+        old_stops = [
+            o
+            for o in storage.list_open_orders(self.conn)
+            if o.get("signal_id") == signal_id and str(o.get("leg") or "").lower() == "sl"
+        ]
+        stop = self._place_protective(signal, symbol, total_filled, entry_avg, place_tps=False)
+        stop_ok = bool(stop.get("stop_ok"))
+        if stop_ok and old_stops:
+            self._cancel_order_rows(old_stops, symbol=symbol)
+        delta = total_filled - prev_qty
+        tps = self._place_protective(signal, symbol, delta, entry_avg, place_stop=False)
+        has_stop = stop_ok or bool(old_stops)  # old stop still covers the earlier part
+        storage.upsert_position(
+            self.conn,
+            signal_id=signal_id,
+            symbol=symbol,
+            side=signal.side,
+            qty=total_filled,
+            entry_price=entry_avg,
+            status="open",
+            has_stop=has_stop,
+        )
+        if stop_ok:
+            record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal_id})
+        else:
+            self.emergency.trigger(
+                EmergencyLevel.level_1,
+                reason="unprotected_position",
+                detail=f"{signal_id} late-fill stop failed",
+                trigger_key=f"unprotected:{signal_id}",
+            )
+        storage.append_risk_audit(
+            self.conn,
+            action="late_fill_protected" if stop_ok else "late_fill_stop_failed",
+            detail=f"signal={signal_id} prev={prev_qty} filled={total_filled}",
+        )
+        return {"ok": stop_ok, "stop": stop, "tps": tps, "prev_qty": prev_qty}
+
+    def on_tp_executed(
+        self, signal_id: str, tp_index: int, *, filled_qty: float, position_qty_before: float
+    ) -> dict[str, Any]:
+        """A TP executed on the venue: shrink tracked risk; move the stop to breakeven
+        ON THE VENUE when configured, and only then release the trade's risk."""
+        self._reduce_risk_book(
+            signal_id, closed_qty=filled_qty, position_qty_before=position_qty_before
+        )
+        n = self.config.sl.move_to_breakeven_after_tp
+        if n <= 0 or tp_index < n:
+            return {"ok": True, "breakeven": False}
+        pos = storage.get_position(self.conn, signal_id)
+        if not storage.is_position_open(pos):
+            return {"ok": True, "breakeven": False}
+        assert pos is not None
+        entry = float(pos.get("entry_price") or 0.0)
+        side = str(pos.get("side") or "")
+        if entry <= 0 or side not in ("long", "short"):
+            return {"ok": False, "breakeven": False, "reason": "no_entry_price"}
+        off = float(self.config.sl.be_offset_pct or 0.0) / 100.0
+        be_price = entry * (1.0 + off) if side == "long" else entry * (1.0 - off)
+        info = self._market_info(str(pos["symbol"]))
+        snapped = snap_price_for_market(be_price, info, side=side, kind="stop")
+        if snapped.ok and snapped.price is not None:
+            be_price = snapped.price
+        old_stops = [
+            o
+            for o in storage.list_open_orders(self.conn)
+            if o.get("signal_id") == signal_id and str(o.get("leg") or "").lower() == "sl"
+        ]
+        ok = repair_stop_if_missing(
+            self.conn,
+            self.adapter,
+            signal_id=signal_id,
+            symbol=str(pos["symbol"]),
+            side=side,
+            qty=float(pos["qty"]),
+            stop_price=float(be_price),
+        )
+        if not ok:
+            # Old stop stays in force; risk is NOT released.
+            storage.append_risk_audit(self.conn, action="breakeven_move_failed", detail=signal_id)
+            return {"ok": False, "breakeven": False}
+        self._cancel_order_rows(old_stops, symbol=str(pos["symbol"]))
+        self.on_breakeven(signal_id)
+        storage.append_risk_audit(
+            self.conn, action="breakeven_moved", detail=f"signal={signal_id} stop={be_price}"
+        )
+        return {"ok": True, "breakeven": True, "stop": be_price}
+
+    def rehydrate_risk_book(self) -> int:
+        """Rebuild the in-memory open-risk book from SQLite after a restart.
+
+        Without this the total-open-risk cap starts at zero after every restart
+        even though positions / resting entries are still live on the venue.
+        """
+        from signalpilot.risk.limits import OpenPosition
+
+        added = 0
+        orders = storage.list_open_orders(self.conn)
+        stop_px: dict[str, float] = {}
+        for o in orders:
+            if str(o.get("leg") or "").lower() == "sl" and o.get("price"):
+                stop_px[str(o.get("signal_id"))] = float(o["price"])
+        candidates: list[tuple[str, str | None, float, float | None]] = []
+        for pos in storage.list_open_positions(self.conn):
+            if storage.is_position_open(pos):
+                candidates.append(
+                    (str(pos["signal_id"]), pos.get("symbol"), float(pos["qty"]), pos.get("entry_price"))
+                )
+        for o in orders:
+            if str(o.get("leg") or "").lower().startswith("entry"):
+                sid = str(o.get("signal_id") or "")
+                if sid and not any(c[0] == sid for c in candidates):
+                    candidates.append((sid, o.get("symbol"), float(o.get("qty") or 0.0), o.get("price")))
+        for sid, sym, qty, entry in candidates:
+            if not sid or qty <= 0 or sid in self.sizer.book:
+                continue
+            signal = self._load_signal(sid)
+            sl = stop_px.get(sid)
+            if sl is None and signal is not None:
+                sl = signal.initial_sl if signal.initial_sl is not None else signal.sl
+            ref = float(entry) if entry else (float(signal.entry) if signal and signal.entry else 0.0)
+            risk = abs(ref - float(sl)) * qty if sl and ref else 0.0
+            self.sizer.book.add(
+                OpenPosition(
+                    signal_id=sid,
+                    strategy_id=signal.strategy_id if signal else None,
+                    initial_qty=qty,
+                    remaining_qty=qty,
+                    initial_risk_usdt=risk,
+                )
+            )
+            if sym:
+                self._symbol_by_signal.setdefault(sid, str(sym))
+            added += 1
+        if added:
+            logger.info(
+                "risk book rehydrated: %d trade(s), open risk %.4f USDT",
+                added,
+                self.sizer.book.total_open_risk_usdt(),
+            )
+        return added
 
     def run_leftover_hygiene(self) -> int:
         from signalpilot.execution.leftover_hygiene import cleanup_leftover_protective_orders
@@ -924,6 +1201,9 @@ class ExecutionManager:
         symbol: str,
         qty: float,
         entry_avg: float,
+        *,
+        place_stop: bool = True,
+        place_tps: bool = True,
     ) -> dict[str, Any]:
         from signalpilot.execution.protective_plan import plan_protective_orders
 
@@ -946,7 +1226,12 @@ class ExecutionManager:
             info=info,
             tp_split=self.config.tp.split,
             tp_custom=self.config.tp.custom_portions,
+            stop_cover_full=reduce_only,
         )
+        if not place_stop:
+            plan = dataclasses.replace(plan, stop=None, stop_reject=None)
+        if not place_tps:
+            plan = dataclasses.replace(plan, take_profits=[], tp_reject=None)
         if plan.stop_reject:
             out["stop_error"] = plan.stop_reject
         if plan.tp_reject:
@@ -955,7 +1240,7 @@ class ExecutionManager:
         if plan.stop is not None:
             stop_qty = plan.stop.qty
             stop_px = plan.stop.price
-            cid = make_client_order_id(signal.id, "sl", 0)
+            cid = next_client_order_id(self.conn, signal.id, "sl")
             try:
                 order = self.adapter.place_protective_stop(
                     symbol,
@@ -1003,7 +1288,7 @@ class ExecutionManager:
                 )
 
         for tp_plan in plan.take_profits:
-            cid = make_client_order_id(signal.id, f"tp{tp_plan.leg_index}", 0)
+            cid = next_client_order_id(self.conn, signal.id, f"tp{tp_plan.leg_index}")
             tp_qty = tp_plan.qty
             tp_price = tp_plan.price
             try:

@@ -105,6 +105,20 @@ def review_unknown_order(conn: sqlite3.Connection, adapter: Any, client_order_id
         logger.warning("unknown review fetch failed %s: %s", cid, exc)
         return {"ok": False, "reason": "fetch_failed", "error": str(exc)}
     if found is None:
+        # "Not found by id" alone is weak evidence (lookup endpoints lag / miss
+        # conditional orders). Clearing UNKNOWN re-allows entries, so also require
+        # the venue's open-order list for the symbol to not contain it.
+        list_open = getattr(adapter, "fetch_open_orders", None)
+        try:
+            open_now = (list_open(sym) if sym else list_open()) if callable(list_open) else []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("unknown review open-orders check failed %s: %s", cid, exc)
+            return {"ok": False, "reason": "fetch_failed", "error": str(exc)}
+        for o in open_now or []:
+            ocid = str(o.get("clientOrderId") or o.get("clientOid") or "")
+            oid = str(o.get("id") or "")
+            if ocid == cid or (exchange_id and oid == exchange_id):
+                return {"ok": False, "reason": "still_open_on_venue"}
         filled = float(row.get("filled") or 0.0)
         storage.upsert_order(
             conn,

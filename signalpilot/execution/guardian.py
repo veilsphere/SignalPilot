@@ -97,7 +97,7 @@ def detect_manual_sl_removal(
             side=pos.get("side"),
             qty=float(pos.get("qty") or 0),
             entry_price=pos.get("entry_price"),
-            status=PositionState.unprotected.value,
+            status=PositionState.open.value.lower(),  # protection lives in has_stop
             has_stop=False,
         )
         storage.append_state_transition(
@@ -149,7 +149,7 @@ def audit_protection(
                 side=row.get("side"),
                 qty=pos_qty,
                 entry_price=row.get("entry_price"),
-                status=PositionState.unprotected.value,
+                status=PositionState.open.value.lower(),
                 has_stop=False,
             )
             storage.append_state_transition(
@@ -182,18 +182,31 @@ def repair_stop_if_missing(
     qty: float,
     stop_price: float,
 ) -> bool:
-    from signalpilot.execution.idempotency import make_client_order_id
+    from signalpilot.execution.idempotency import next_client_order_id, remember_order
 
     close_side = "sell" if side == "long" else "buy"
-    cid = make_client_order_id(signal_id, "sl", 1)
+    cid = next_client_order_id(conn, signal_id, "sl")
     try:
-        adapter.place_protective_stop(
+        order = adapter.place_protective_stop(
             symbol,
             close_side,  # type: ignore[arg-type]
             qty,
             stop_price,
             client_order_id=cid,
             reduce_only=True,
+        )
+        # Record the stop so guardian, close and hygiene paths can see and cancel it.
+        remember_order(
+            conn,
+            client_order_id=cid,
+            exchange_order_id=str(order.get("id")) if isinstance(order, dict) and order.get("id") else None,
+            signal_id=signal_id,
+            leg="sl",
+            symbol=symbol,
+            side=close_side,
+            status=str((order or {}).get("status") or "open") if isinstance(order, dict) else "open",
+            qty=qty,
+            price=stop_price,
         )
         pos = storage.get_position(conn, signal_id)
         if pos:
@@ -204,7 +217,7 @@ def repair_stop_if_missing(
                 side=side,
                 qty=qty,
                 entry_price=pos.get("entry_price"),
-                status=PositionState.protected.value,
+                status=PositionState.open.value.lower(),
                 has_stop=True,
             )
         return True

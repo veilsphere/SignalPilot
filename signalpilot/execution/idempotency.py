@@ -30,6 +30,16 @@ def make_client_order_id(signal_id: str, leg: str, n: int = 0, *, max_len: int =
     return raw[:max_len]
 
 
+def next_client_order_id(conn: sqlite3.Connection, signal_id: str, leg: str) -> str:
+    """First unused deterministic id for ``leg`` (venues reject a reused clientOid)."""
+    n = 0
+    while True:
+        cid = make_client_order_id(signal_id, leg, n)
+        if find_existing(conn, cid) is None:
+            return cid
+        n += 1
+
+
 def remember_order(
     conn: sqlite3.Connection,
     *,

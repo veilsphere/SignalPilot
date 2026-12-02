@@ -120,8 +120,7 @@ def test_dev_checkout_resolves_real_git(
     assert snap.status not in (
         UpdateStatus.not_a_git_checkout,
         UpdateStatus.deployed_install,
-        UpdateStatus.no_upstream,
-    )
+    )  # no_upstream is fine: a fresh local branch still proves git was resolved
     assert snap.branch not in ("HEAD", "—", "")
     assert snap.local_commit not in ("unknown", "—", "")
 

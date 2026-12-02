@@ -319,6 +319,9 @@ def start(
                 typer.echo(f"markets-cache: stored increments for {n_markets} symbol(s)")
         except Exception as exc:
             typer.echo(f"markets-cache: refresh failed ({exc}); orders will fetch per symbol", err=True)
+        rehydrated = manager.rehydrate_risk_book()
+        if rehydrated:
+            typer.echo(f"risk-book: restored {rehydrated} open trade(s) from the database")
         manager.mark_reconciled()
         cleaned = manager.run_leftover_hygiene()
         if cleaned:
@@ -440,7 +443,14 @@ def start(
                 if once:
                     _run_poller_once(poller, timeout=ONCE_POLL_TIMEOUT_SECONDS)
                 else:
-                    poller.watch(once=False)
+                    from signalpilot.execution.fill_monitor import FillMonitor
+
+                    fill_monitor = FillMonitor(
+                        manager,
+                        interval_s=cfg.execution.fill_check_interval_seconds,
+                        max_lookups=cfg.execution.fill_check_max_lookups,
+                    )
+                    poller.watch(once=False, on_tick=fill_monitor.tick)
         except MtbAuthError as exc:
             typer.echo(f"MTB auth error HTTP {exc.status_code}: {exc.body}", err=True)
             raise typer.Exit(code=1) from exc

@@ -170,6 +170,10 @@ class ExecutionConfig(BaseModel):
 
     unprotected_timeout_seconds: int = Field(default=10, ge=1)
     allow_unprotected_spot_exits: bool = False
+    # Late-fill / TP / SL watcher. Kept deliberately slow to protect the venue
+    # rate limit: <= fill_check_max_lookups order lookups every N seconds.
+    fill_check_interval_seconds: int = Field(default=30, ge=10)
+    fill_check_max_lookups: int = Field(default=3, ge=1, le=10)
 
 
 class ExitsConfig(BaseModel):

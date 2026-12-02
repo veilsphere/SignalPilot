@@ -14,6 +14,15 @@ from signalpilot.exchange.precision import (
     snap_to_increment,
 )
 
+def _ceil_to_step(qty: float, step: Any, fallback: float) -> float:
+    """Smallest step multiple >= qty, ignoring float noise (3.0000000001 -> 3)."""
+    nearest = snap_to_increment(qty, step, mode="nearest")
+    if nearest is not None and abs(float(nearest) - qty) <= 1e-9 * max(1.0, abs(qty)):
+        return max(float(nearest), fallback)
+    up = snap_to_increment(qty, step, mode="ceil")
+    return float(up) if up is not None else fallback
+
+
 def _tp_portions(n: int, split: str, custom: list[float] | None) -> list[float]:
     if n <= 0:
         return []
@@ -94,7 +103,10 @@ def plan_protective_orders(
     info: MarketInfo | None,
     tp_split: str,
     tp_custom: list[float] | None,
+    stop_cover_full: bool = False,
 ) -> ProtectivePlan:
+    """``stop_cover_full``: round the stop size UP to the lot step (reduce-only venues),
+    so step rounding can never leave part of the position without a stop."""
     stop_out: PlannedStop | None = None
     stop_reject: str | None = None
 
@@ -105,6 +117,8 @@ def plan_protective_orders(
             stop_reject = qsnap.reject_reason or "stop_qty_snap_failed"
         else:
             stop_qty = qsnap.amount
+            if stop_cover_full and stop_qty < position_qty:
+                stop_qty = _ceil_to_step(position_qty, market_amount_step(info), stop_qty)
 
     if stop_raw is not None and stop_reject is None:
         ok, stop_px, reason = _snap_price_strict(

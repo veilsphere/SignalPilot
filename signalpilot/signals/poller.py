@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from typing import Any
 from datetime import UTC, datetime
 
 from signalpilot.config import AppConfig, SignalsFilterConfig
@@ -322,8 +323,13 @@ class SignalPoller:
         symbol: str | None = None,
         limit: int = 50,
         stop_after: int | None = None,
+        on_tick: Callable[[], Any] | None = None,
     ) -> list[SignalEvent]:
-        """Poll once or until interrupted. ``stop_after`` is for tests."""
+        """Poll once or until interrupted. ``stop_after`` is for tests.
+
+        ``on_tick`` runs after every cycle on this thread (no extra threads, no
+        shared sqlite connection across threads); its errors are logged only.
+        """
         interval = max(5, self.filters.poll_interval_seconds)
         all_events: list[SignalEvent] = []
         cycles = 0
@@ -340,6 +346,11 @@ class SignalPoller:
             except MtbClientError as exc:
                 logger.warning("MTB poll error (transient); sleeping %.1fs: %s", interval, exc)
                 time.sleep(interval)
+            if on_tick is not None:
+                try:
+                    on_tick()
+                except Exception:  # noqa: BLE001
+                    logger.exception("poll on_tick failed")
             cycles += 1
             if once or (stop_after is not None and cycles >= stop_after):
                 break

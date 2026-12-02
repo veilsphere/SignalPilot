@@ -23,9 +23,7 @@ def cleanup_leftover_protective_orders(conn: sqlite3.Connection) -> int:
         if not signal_id:
             continue
         pos = storage.get_position(conn, signal_id)
-        qty = float(pos.get("qty") or 0.0) if pos else 0.0
-        status = str((pos or {}).get("status") or "").lower()
-        if pos and status == "open" and qty > 0:
+        if storage.is_position_open(pos):
             continue
 
         cid = str(row["client_order_id"])

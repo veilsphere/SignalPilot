@@ -37,6 +37,7 @@ def reconcile_on_startup(
     """
     storage.init_schema(conn)
     report = ReconcileReport()
+    storage.normalize_legacy_position_statuses(conn)
 
     adopted = recover_crash_before_persist(conn, adapter)
     if adopted:
@@ -62,11 +63,7 @@ def reconcile_on_startup(
             continue
         signal_id = str(local.get("signal_id") or "")
         pos = positions_by_signal.get(signal_id)
-        pos_closed = (
-            pos is None
-            or str(pos.get("status") or "").lower() != "open"
-            or float(pos.get("qty") or 0) <= 0
-        )
+        pos_closed = not storage.is_position_open(pos)
         if is_stop_or_tp_leg(local.get("leg")) and pos_closed:
             storage.upsert_order(
                 conn,

@@ -935,9 +935,36 @@ def get_position(conn: sqlite3.Connection, signal_id: str) -> dict[str, Any] | N
     return dict(row) if row else None
 
 
+# Position rows are "open" while the trade is live. Older guardian code wrote the
+# PositionState enum values (UNPROTECTED/PROTECTED) here, which made live trades
+# disappear from every "open positions" query; treat those as open too.
+OPEN_POSITION_STATUSES = ("open", "unprotected", "protected", "partially_closed")
+
+
+def is_position_open(pos: dict[str, Any] | None) -> bool:
+    if not pos:
+        return False
+    status = str(pos.get("status") or "").lower()
+    return status in OPEN_POSITION_STATUSES and float(pos.get("qty") or 0.0) > 0
+
+
 def list_open_positions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    cur = conn.execute("SELECT * FROM positions WHERE status = 'open'")
+    placeholders = ",".join("?" for _ in OPEN_POSITION_STATUSES)
+    cur = conn.execute(
+        f"SELECT * FROM positions WHERE LOWER(status) IN ({placeholders})",
+        OPEN_POSITION_STATUSES,
+    )
     return [dict(r) for r in cur.fetchall()]
+
+
+def normalize_legacy_position_statuses(conn: sqlite3.Connection) -> int:
+    """Rewrite legacy enum statuses on live rows back to 'open' (has_stop keeps protection)."""
+    cur = conn.execute(
+        "UPDATE positions SET status = 'open' "
+        "WHERE LOWER(status) IN ('unprotected', 'protected', 'partially_closed') AND qty > 0"
+    )
+    conn.commit()
+    return int(cur.rowcount or 0)
 
 
 def list_orders_with_status(conn: sqlite3.Connection, status: str) -> list[dict[str, Any]]:
@@ -1021,6 +1048,16 @@ def enqueue_signal(
         return True, int(row_id)
     except sqlite3.IntegrityError:
         return False, None
+
+
+def latest_signal_payload(conn: sqlite3.Connection, signal_id: str) -> str | None:
+    """Most recent normalized-signal JSON queued for ``signal_id`` (None if never queued)."""
+    init_schema(conn)
+    row = conn.execute(
+        "SELECT payload_json FROM signal_queue WHERE signal_id = ? ORDER BY id DESC LIMIT 1",
+        (signal_id,),
+    ).fetchone()
+    return str(row[0]) if row and row[0] else None
 
 
 def claim_next_queue_row(conn: sqlite3.Connection) -> dict[str, Any] | None:
