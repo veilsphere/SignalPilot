@@ -311,16 +311,22 @@ def _fetch_orders_page(
     sub = _orders_subquery_sql()
     if bucket_filter == "all":
         sql = f"""
-            SELECT * FROM ({sub})
-            ORDER BY updated_at DESC, created_at DESC
+            SELECT * FROM ({sub}) s
+            ORDER BY (SELECT MAX(x.updated_at) FROM orders x WHERE x.signal_id = s.signal_id) DESC,
+                     s.signal_id, CASE LOWER(COALESCE(s.leg, '')) WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
+                 WHEN 'tp1' THEN 2
+                 WHEN 'tp2' THEN 3 WHEN 'tp3' THEN 4 ELSE 9 END, s.created_at
             LIMIT ? OFFSET ?
         """
         params: tuple[Any, ...] = (limit, offset)
     else:
         sql = f"""
-            SELECT * FROM ({sub})
-            WHERE _bucket = ?
-            ORDER BY updated_at DESC, created_at DESC
+            SELECT * FROM ({sub}) s
+            WHERE s._bucket = ?
+            ORDER BY (SELECT MAX(x.updated_at) FROM orders x WHERE x.signal_id = s.signal_id) DESC,
+                     s.signal_id, CASE LOWER(COALESCE(s.leg, '')) WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
+                 WHEN 'tp1' THEN 2
+                 WHEN 'tp2' THEN 3 WHEN 'tp3' THEN 4 ELSE 9 END, s.created_at
             LIMIT ? OFFSET ?
         """
         params = (bucket_filter, limit, offset)

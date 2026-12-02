@@ -11,6 +11,13 @@
   {% set pro_chips = [{"label": t("pro_summary_total"), "value": pager_total}] %}
   {% include "partials/pro_summary_strip.html" %}
 
+  <nav class="sp-tabs" aria-label="{{ t('transitions_filter_aria') }}">
+    <a class="sp-tab{% if entity_filter == 'all' %} is-active{% endif %}" href="/system/transitions">{{ t("orders_filter_all") }}</a>
+    {% for et in entity_types %}
+    <a class="sp-tab{% if entity_filter == et %} is-active{% endif %}" href="/system/transitions?entity={{ et }}">{{ et }}</a>
+    {% endfor %}
+  </nav>
+
   <div class="card table-card pro-table-panel">
     {% if rows %}
     <div class="table-wrap">
@@ -27,10 +34,10 @@
         <tbody>
         {% for r in rows %}
           <tr>
-            <td class="tabular-nums" title="{{ r.created_at }}"><bdi dir="ltr">{{ r.created_at | format_feed_timestamp }}</bdi></td>
+            <td class="tabular-nums" style="white-space:nowrap" title="{{ r.created_at }}"><bdi dir="ltr">{{ r.created_at | format_feed_timestamp }}</bdi></td>
             <td><code class="sp-id" dir="ltr">{{ r.entity_type }}/{{ r.entity_id }}</code></td>
             <td>{{ state_badge(r.from_state) }}</td>
-            <td>{{ state_badge(r.to_state) }}</td>
+            <td>{{ state_badge(r.to_state) }}{% if r.repeat > 1 %} <span class="sp-repeat" title="{{ r.first_at | format_feed_timestamp }} → {{ r.created_at | format_feed_timestamp }}">×{{ r.repeat }}</span>{% endif %}</td>
             <td class="sp-cell-detail"><bdi>{{ r.detail or "—" }}</bdi></td>
           </tr>
         {% endfor %}

@@ -105,6 +105,11 @@ from signalpilot.gui.overview_data import (
     watch_symbols,
 )
 from signalpilot.gui.presets import apply_preset, list_preset_ids
+from signalpilot.gui.history_view import (
+    closed_positions_page,
+    queue_signal_counts,
+    transitions_page,
+)
 from signalpilot.gui.ui_format import fmt_num, fmt_signed
 from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.secrets import (
@@ -1406,7 +1411,32 @@ def system_regime(request: Request) -> Any:
 
 @router.get("/system/positions", response_class=HTMLResponse, response_model=None)
 def system_positions(request: Request) -> Any:
-    return _system_template(request, "system/positions.html")
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    tab = "history" if request.query_params.get("tab") == "history" else "open"
+    extra: dict[str, Any] = {"positions_tab": tab}
+    if tab == "history":
+        try:
+            page_num = int(request.query_params.get("page") or "1")
+        except ValueError:
+            page_num = 1
+        conn = db_conn_for_cfg(cfg, data_dir)
+        try:
+            extra.update(closed_positions_page(conn, page=page_num))
+        finally:
+            conn.close()
+    else:
+        conn = db_conn_for_cfg(cfg, data_dir)
+        try:
+            extra["history_total"] = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM positions WHERE LOWER(COALESCE(status,'')) "
+                    "NOT IN ('open','unprotected','protected','partially_closed')"
+                ).fetchone()[0]
+            )
+        finally:
+            conn.close()
+    return _system_template(request, "system/positions.html", **extra)
 
 
 def _safe_close_redirect(next_path: str, *, query: str) -> RedirectResponse:
@@ -1558,10 +1588,7 @@ def system_queue(request: Request) -> Any:
     cfg = load_app_config(config_path if config_path.is_file() else None)
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        cur = conn.execute(
-            "SELECT status, COUNT(*) AS n FROM signal_queue GROUP BY status ORDER BY status"
-        )
-        counts = [dict(r) for r in cur.fetchall()]
+        counts = queue_signal_counts(conn)
         dlq = int(conn.execute("SELECT COUNT(*) FROM signal_dlq").fetchone()[0])
     finally:
         conn.close()
@@ -1678,37 +1705,24 @@ def system_unknown_review(
     return RedirectResponse(f"/system/unknown?flash={flash}", status_code=303)
 
 
-_TRANSITIONS_PAGE_SIZE = 50
 
 
 @router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
 def system_transitions(request: Request) -> Any:
-    from signalpilot.gui.pagination import build_pager_context, page_bounds
-
     _, config_path, data_dir = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
     try:
         page_num = int(request.query_params.get("page") or "1")
     except ValueError:
         page_num = 1
+    entity = (request.query_params.get("entity") or "all").strip().lower()
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
-        total = storage.count_state_transitions(conn)
-        page_num, _pages, offset = page_bounds(
-            page=page_num, page_size=_TRANSITIONS_PAGE_SIZE, total=total
-        )
-        rows = storage.list_state_transitions(
-            conn, limit=_TRANSITIONS_PAGE_SIZE, offset=offset
-        )
-        pager = build_pager_context(
-            base_path="/system/transitions",
-            page=page_num,
-            page_size=_TRANSITIONS_PAGE_SIZE,
-            total=total,
-        )
+        storage.init_schema(conn)
+        data = transitions_page(conn, entity=entity, page=page_num)
     finally:
         conn.close()
-    return _system_template(request, "system/transitions.html", rows=rows, **pager)
+    return _system_template(request, "system/transitions.html", **data)
 
 
 @router.get("/system/audit", response_class=HTMLResponse, response_model=None)

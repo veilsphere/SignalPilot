@@ -1,5 +1,15 @@
 <ul class="sp-order-list">
+  {% set grp = namespace(sid=none) %}
   {% for r in rows %}
+  {% if r.signal_id != grp.sid %}
+  {% set grp.sid = r.signal_id %}
+  <li class="sp-order-group" aria-hidden="true">
+    <img src="{{ r.icon_url }}" width="22" height="22" alt="" />
+    <bdi dir="ltr" class="sp-order-group-sym">{{ r.symbol or "—" }}</bdi>
+    <span class="muted small">{{ t("orders_group_trade") }}</span>
+    <code class="sp-id" dir="ltr">{{ r.signal_id }}</code>
+  </li>
+  {% endif %}
   <li class="sp-order-row bucket-{{ r.bucket }}{% if r.is_leftover %} is-leftover{% endif %}">
     <div class="sp-order-main">
       <span class="sp-order-icon" aria-hidden="true">

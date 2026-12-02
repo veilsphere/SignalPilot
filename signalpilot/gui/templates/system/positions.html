@@ -14,9 +14,55 @@
   ] %}
   {% include "partials/pro_summary_strip.html" %}
 
+  <nav class="sp-tabs" aria-label="{{ t('positions_tabs_aria') }}">
+    <a class="sp-tab{% if positions_tab != 'history' %} is-active{% endif %}" href="/system/positions">{{ t("positions_tab_open") }} <span class="sp-tab-count">{{ positions|length }}</span></a>
+    <a class="sp-tab{% if positions_tab == 'history' %} is-active{% endif %}" href="/system/positions?tab=history">{{ t("positions_tab_history") }} <span class="sp-tab-count">{{ history_total }}</span></a>
+  </nav>
+
+  {% if positions_tab == 'history' %}
+  <div class="card table-card pro-table-panel">
+    <p class="muted small">{{ t("positions_history_hint") }}</p>
+    {% if history_rows %}
+    <div class="table-wrap">
+      <table class="data-table sp-responsive-table">
+        <thead>
+          <tr>
+            <th>{{ t("col_symbol") }}</th>
+            <th>{{ t("col_side") }}</th>
+            <th>{{ t("col_entry") }}</th>
+            <th>{{ t("col_filled") }}</th>
+            <th>{{ t("positions_col_closed_at") }}</th>
+            <th>{{ t("col_signal") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for h in history_rows %}
+          <tr>
+            <td data-label="{{ t('col_symbol') }}" class="sp-cell-symbol"><img class="sp-inline-icon" src="{{ h.icon_url }}" width="20" height="20" alt="" /> <bdi dir="ltr">{{ h.symbol }}</bdi></td>
+            <td data-label="{{ t('col_side') }}">{{ side_badge(h.side) }}</td>
+            <td data-label="{{ t('col_entry') }}" class="tabular-nums"><bdi dir="ltr">{{ (h.entry_price|num) or "—" }}</bdi></td>
+            <td data-label="{{ t('col_filled') }}" class="tabular-nums">
+              {% if h.never_filled %}<span class="sp-state-badge tone-muted">{{ t("positions_never_filled") }}</span>
+              {% else %}<bdi dir="ltr">{{ h.entry_filled|num(group=true) }}</bdi>{% endif %}
+            </td>
+            <td data-label="{{ t('positions_col_closed_at') }}" class="tabular-nums"><bdi dir="ltr">{{ h.updated_at | format_feed_timestamp }}</bdi></td>
+            <td data-label="{{ t('col_signal') }}"><code class="sp-id" dir="ltr">{{ h.signal_id }}</code></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    {% with empty_title_key="empty_positions_history_title", empty_body_key="empty_positions_history", empty_hint_key="" %}
+    {% include "partials/pro_empty.html" %}
+    {% endwith %}
+    {% endif %}
+    {% include "partials/pager.html" %}
+  </div>
+  {% else %}
   <div class="card table-card pro-table-panel">
     <div class="table-toolbar">
-      <h2>{{ t("pro_section_tables") }}</h2>
+      <h2>{{ t("positions_tab_open") }}</h2>
       <form method="post" action="/system/positions/stop-all"
             onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
             data-confirm="{{ t('btn_stop_all_confirm') }}">
@@ -74,5 +120,6 @@
     {% endwith %}
     {% endif %}
   </div>
+  {% endif %}
 </section>
 {% endblock %}

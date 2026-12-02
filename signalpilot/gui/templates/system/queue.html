@@ -22,7 +22,8 @@
         <thead>
           <tr>
             <th>{{ t("col_status") }}</th>
-            <th>{{ t("col_qty") }}</th>
+            <th>{{ t("queue_col_rows") }}</th>
+            <th>{{ t("queue_col_signals") }}</th>
           </tr>
         </thead>
         <tbody>
@@ -30,11 +31,13 @@
           <tr>
             <td><span class="sp-status-chip">{{ r.status }}</span></td>
             <td class="tabular-nums">{{ r.n }}</td>
+            <td class="tabular-nums">{{ r.signals }}</td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
     </div>
+    <p class="muted small">{{ t("queue_repeat_note") }}</p>
     {% else %}
     {% with empty_title_key="empty_queue_title", empty_body_key="intro_queue", empty_hint_key="empty_queue_hint" %}
     {% include "partials/pro_empty.html" %}

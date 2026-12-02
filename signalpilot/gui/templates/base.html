@@ -75,8 +75,7 @@
           </button>
           <div id="sp-nav-panel-pro-operations" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-operations">
             <a class="side-link sp-nav-link{% if path == '/' %} active{% endif %}" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ nav_ico('overview') }} {{ t("nav_overview") }}</a>
-            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('rocket') }} {{ t("nav_quick_start") }}</a>
-            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup">{{ nav_ico('link') }} {{ t("nav_connections") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('rocket') }} {{ t("nav_setup_connections") }}</a>
             <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_strategies") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/positions' %} active{% endif %}" href="/system/positions" {% if path == "/system/positions" %}aria-current="page"{% endif %}>{{ nav_ico('trades') }} {{ t("nav_trades") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/orders' %} active{% endif %}" href="/system/orders" {% if path == "/system/orders" %}aria-current="page"{% endif %}>{{ nav_ico('orders') }} {{ t("nav_orders") }}</a>
@@ -114,8 +113,6 @@
           </button>
           <div id="sp-nav-panel-pro-settings" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-pro-settings">
             <a class="side-link sp-nav-link{% if path == '/mode' %} active{% endif %}" href="/mode" {% if path == "/mode" %}aria-current="page"{% endif %}>{{ nav_ico('gear') }} {{ t("nav_settings") }}</a>
-            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('setup') }} {{ t("nav_setup") }}</a>
-            <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_filters") }}</a>
             <a class="side-link sp-nav-link{% if path == '/logs' %} active{% endif %}" href="/logs" {% if path == "/logs" %}aria-current="page"{% endif %}>{{ nav_ico('book') }} {{ t("nav_guide") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/audit' %} active{% endif %}" href="/system/audit" {% if path == "/system/audit" %}aria-current="page"{% endif %}>{{ nav_ico('audit') }} {{ t("nav_audit") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/transitions' %} active{% endif %}" href="/system/transitions" {% if path == "/system/transitions" %}aria-current="page"{% endif %}>{{ nav_ico('transitions') }} {{ t("panel_heading_transitions") }}</a>

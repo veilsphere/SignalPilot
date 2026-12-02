@@ -4,13 +4,6 @@
 {% include "partials/overview_incidents.html" %}
 {% include "partials/overview_metrics.html" %}
 
-{% set pro_chips = [
-  {"label": t("bot_running") if bot.running else t("bot_stopped"), "value": bot.pid or "—", "modifier": "chip-ok" if bot.running else ""},
-  {"label": t("label_mode"), "value": t("mode_banner_paper") if cfg.mode.value == "paper" else (t("mode_banner_live") if cfg.mode.value == "live" else t("mode_banner_testnet"))},
-  {"label": t("label_exchange"), "value": cfg.exchange.name ~ " / " ~ cfg.exchange.market_type},
-  {"label": t("pnl"), "value": pnl|signed, "modifier": "chip-ok" if pnl >= 0 else "chip-warn"},
-] %}
-{% include "partials/pro_summary_strip.html" %}
 {% if killed %}
 <div class="pro-summary-strip">
   <div class="pro-summary-chip chip-crit">
@@ -26,6 +19,7 @@
       <h2>{{ t("positions") }}</h2>
       <span class="pro-table-count tabular-nums">{{ t("pro_summary_total") }}: {{ positions|length }}</span>
     </div>
+    <a class="sp-link-quiet small" href="/system/positions?tab=history">{{ t("positions_tab_history") }} →</a>
     <input type="search" class="table-filter" data-table="positions-table"
            placeholder="{{ t('label_filter_table') }}" aria-label="{{ t('label_filter_table') }}" />
   </div>
@@ -112,7 +106,7 @@
         </tr>
       </thead>
       <tbody>
-      {% for o in orders %}
+      {% for o in orders[:8] %}
         <tr>
           <td data-label="{{ t('col_client_id') }}"><code class="sp-id" dir="ltr">{{ o.client_order_id }}</code></td>
           <td data-label="{{ t('col_symbol') }}" class="sp-cell-symbol"><bdi dir="ltr">{{ o.symbol }}</bdi></td>
@@ -124,6 +118,7 @@
       </tbody>
     </table>
   </div>
+  {% if orders|length > 8 %}<p class="sp-sig-more"><a class="btn sp-btn-outline" href="/system/orders">{{ t("signal_view_all") }}</a></p>{% endif %}
   {% else %}
   {% with empty_title_key="empty_orders_title", empty_body_key="empty_orders", empty_hint_key="empty_orders_hint" %}
   {% include "partials/pro_empty.html" %}

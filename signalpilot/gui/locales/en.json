@@ -977,5 +977,22 @@
   "ui_section_activity": "Activity",
   "ui_close_hint": "Closes at market price on the exchange",
   "btn_start_live_confirm": "Start the bot in LIVE mode? It will place real orders on the exchange with your money.",
-  "btn_stop_confirm": "Stop the trading worker? Open positions stay on the exchange with their stop-loss orders, but SignalPilot stops watching them until you start it again."
+  "btn_stop_confirm": "Stop the trading worker? Open positions stay on the exchange with their stop-loss orders, but SignalPilot stops watching them until you start it again.",
+  "positions_tabs_aria": "Positions view",
+  "positions_tab_open": "Open positions",
+  "positions_tab_history": "History (closed)",
+  "positions_history_hint": "Closed positions, newest first. One row per signal. \"Never filled\" means the entry order was placed but the exchange never filled it, so no trade happened.",
+  "positions_col_closed_at": "Closed / last update",
+  "positions_never_filled": "Never filled",
+  "empty_positions_history_title": "No closed positions yet",
+  "empty_positions_history": "Closed trades will be listed here.",
+  "transitions_filter_aria": "Filter by type",
+  "queue_col_rows": "Queue rows",
+  "queue_col_signals": "Distinct signals",
+  "queue_repeat_note": "One signal can create many queue rows: MyTraderBot updates the signal's timestamp on every poll, so each poll is stored as a new revision. Rows are repeats of the same signals, not new trades.",
+  "orders_group_trade": "trade / signal",
+  "signal_same_coin": "{n} signals for this coin",
+  "signal_same_coin_hint": "MyTraderBot sent more than one separate signal for this coin (different strategy / timeframe / entry). They are different signals, not a duplicate.",
+  "signal_created_at": "Signal created",
+  "nav_setup_connections": "Setup & connections"
 }

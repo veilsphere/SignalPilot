@@ -396,3 +396,53 @@ input:focus, select:focus, textarea:focus {
 .audit-detail { min-width: 16rem; overflow-wrap: anywhere; }
 .kill-btn { letter-spacing: .01em; }
 .pro-login-mark { display: none; }
+
+/* =========================================================
+ * Desktop layout (>= 901px)
+ * ========================================================= */
+.sp-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--ui-border); padding-bottom: 0; }
+.sp-tab {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 9px 16px; border-radius: 10px 10px 0 0;
+  color: var(--muted); font-weight: 600; text-decoration: none;
+  border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px;
+}
+.sp-tab:hover { color: var(--fg); background: var(--ui-surface-2); text-decoration: none; }
+.sp-tab.is-active { color: var(--fg); background: var(--ui-surface); border-color: var(--ui-border); box-shadow: inset 0 2px 0 var(--sp-green); }
+.sp-tab-count { font-size: 0.75rem; padding: 0 8px; border-radius: 999px; background: var(--ui-surface-2); color: var(--muted); }
+.sp-repeat { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; background: color-mix(in srgb, var(--ui-info) 16%, transparent); color: var(--ui-info); }
+.sp-inline-icon { border-radius: 50%; vertical-align: middle; margin-inline-end: 4px; }
+.sp-same-coin { margin: 2px 0 0; color: var(--ui-info); font-weight: 600; }
+.sp-sig-created { margin: 2px 0 0; }
+.sp-link-quiet { color: var(--muted); }
+.sp-order-group {
+  display: flex; align-items: center; gap: 8px;
+  margin: 10px 4px 0; padding-bottom: 4px;
+  border-bottom: 1px dashed var(--ui-border);
+}
+.sp-order-group:first-child { margin-top: 0; }
+.sp-order-group img { border-radius: 50%; }
+.sp-order-group-sym { font-weight: 700; }
+.sp-order-list { gap: 6px; }
+.sp-order-row { margin-inline-start: 14px; }
+
+@media (min-width: 901px) {
+  .sidebar.sp-sidebar { position: sticky; top: 0; height: 100vh; overflow-y: auto; align-self: start; }
+  .sp-main > * { max-width: 1360px; margin-inline: auto; }
+  .sp-main > .toast-root, .sp-main > .toast { max-width: none; }
+  .pro-metrics-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  header.operator, header.operator.sp-safety-bar { flex-wrap: wrap; }
+  .sp-safety-cluster { flex: 1 1 560px; }
+  .sp-order-row { display: block; }
+  .sp-order-main { align-items: center; flex-wrap: nowrap; }
+  .sp-order-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sp-order-explain { margin: 4px 0; font-size: 0.9rem; }
+  .sp-sig-row { padding: 12px 18px; }
+  .pro-overview > section.pro-hero { padding-block: 14px; }
+  .pro-overview .pro-hero-art { width: min(18%, 180px); }
+  .table-toolbar { align-items: center; }
+}
+@media (min-width: 1500px) {
+  .sp-main { padding-inline: 40px; }
+  .pro-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

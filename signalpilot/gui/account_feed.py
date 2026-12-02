@@ -101,6 +101,7 @@ def _payload_info(payload_json: str | None) -> dict[str, Any]:
         "strategy_id",
         "channel",
         "close_reason",
+        "created_at",
     ):
         value = _nonempty(data.get(key))
         if value is not None:
@@ -220,8 +221,21 @@ def _qty_value(row: dict[str, Any]) -> Any:
     return _as_number(row.get("order_qty"))
 
 
+def _same_coin_counts(conn) -> dict[str, int]:
+    """How many distinct signals exist per coin (display hint, e.g. WIF has two)."""
+    try:
+        cur = conn.execute(
+            "SELECT symbol, COUNT(*) AS n FROM processed_signals "
+            "WHERE symbol IS NOT NULL AND symbol != '' GROUP BY symbol"
+        )
+        return {str(r[0]): int(r[1]) for r in cur.fetchall()}
+    except Exception:  # noqa: BLE001 - older DBs without the column
+        return {}
+
+
 def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[str, Any]]:
     cards: list[dict[str, Any]] = []
+    same_coin = _same_coin_counts(conn)
     for row in storage.fetch_signal_feed_rows(conn, limit=limit, offset=offset):
         payload = _payload_info(row.get("payload_json"))
         dlq = _payload_info(row.get("dlq_payload_json"))
@@ -316,6 +330,8 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
                 "position_notional_pct": position_notional_pct,
                 "position_notional_pct_display": format_compact_number(position_notional_pct),
                 "channel": channel,
+                "created_at": _pick(payload.get("created_at"), dlq.get("created_at")),
+                "same_coin_count": same_coin.get(str(symbol), 1) if symbol else 1,
                 "close_reason": close_reason,
                 "close_price": close_price,
                 "close_price_display": format_compact_number(close_price),

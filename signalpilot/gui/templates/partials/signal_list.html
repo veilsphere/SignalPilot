@@ -28,6 +28,10 @@
           {% if card.timeframe %}<span dir="ltr">{{ card.timeframe }}</span>{% endif %}
           {% if card.channel %}<span dir="ltr">{{ card.channel }}</span>{% endif %}
         </p>
+        {% if card.created_at %}<p class="sp-sig-created muted small">{{ t("signal_created_at") }}: <bdi dir="ltr">{{ card.created_at | format_feed_timestamp }}</bdi></p>{% endif %}
+        {% if card.same_coin_count > 1 %}
+        <p class="sp-same-coin small" title="{{ t('signal_same_coin_hint') }}">{{ t("signal_same_coin").replace("{n}", card.same_coin_count|string) }}</p>
+        {% endif %}
         {% endif %}
       </div>
       <div class="sp-sig-flags">
