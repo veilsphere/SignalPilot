@@ -398,6 +398,12 @@ def upsert_processed(
     existing = get_processed(conn, signal_id)
     if clear_skip:
         skip_reason = None
+    # A locally closed position wins over a site row that is still "open".
+    pos = get_position(conn, signal_id)
+    if pos is not None and not is_position_open(pos):
+        incoming = str(status or "").lower()
+        if incoming in ("", "open", "partial", "new", "created"):
+            status = "closed"
     if existing is None:
         conn.execute(
             """
@@ -436,6 +442,33 @@ def upsert_processed(
     else:
         new_skip = existing.skip_reason
 
+    skip_changed = new_skip != existing.skip_reason
+    local_closed = pos is not None and not is_position_open(pos)
+    quiet = (not content_changed and not skip_changed) or (
+        local_closed
+        and str(existing.last_status or "").lower() in {"closed", "cancelled", "expired"}
+        and str(status or "").lower() in {"closed", "cancelled", "expired"}
+        and not skip_changed
+    )
+    if quiet:
+        # Same displayed state: do not bump last_seen_at (that made closed
+        # trades look like fresh signals on every poll). Still store a new hash.
+        sets = ["raw_hash = ?", "skip_reason = ?", "skipped_raw_hash = ?"]
+        params: list[Any] = [raw_hash, new_skip, new_skipped_hash]
+        if symbol is not None:
+            sets.append("symbol = ?")
+            params.append(symbol)
+        if side is not None:
+            sets.append("side = ?")
+            params.append(side)
+        params.append(signal_id)
+        conn.execute(
+            f"UPDATE processed_signals SET {', '.join(sets)} WHERE id = ?",
+            tuple(params),
+        )
+        conn.commit()
+        return False, False
+
     sets = [
         "last_seen_at = ?",
         "last_status = ?",
@@ -443,7 +476,7 @@ def upsert_processed(
         "skip_reason = ?",
         "skipped_raw_hash = ?",
     ]
-    params: list[Any] = [now, status, raw_hash, new_skip, new_skipped_hash]
+    params = [now, status, raw_hash, new_skip, new_skipped_hash]
     if symbol is not None:
         sets.append("symbol = ?")
         params.append(symbol)
@@ -485,6 +518,27 @@ def list_open_ids(conn: sqlite3.Connection) -> set[str]:
         "SELECT id FROM processed_signals WHERE last_status IN ('open', 'partial')"
     )
     return {row["id"] for row in cur.fetchall()}
+
+
+def mark_signal_locally_closed(
+    conn: sqlite3.Connection, signal_id: str, *, now_iso: str | None = None
+) -> None:
+    """Record that we closed this trade locally. Does not invent a site close.
+
+    last_status becomes 'closed' so the panel does not keep showing the API's
+    still-open status as a live signal. last_seen_at is set once (the close),
+    and later polls must not bump it just because the site still lists the row.
+    """
+    now = now_iso or _utc_now_iso()
+    conn.execute(
+        """
+        UPDATE processed_signals
+        SET last_status = 'closed', last_seen_at = ?
+        WHERE id = ? AND LOWER(COALESCE(last_status, '')) NOT IN ('closed', 'cancelled', 'expired')
+        """,
+        (now, signal_id),
+    )
+    conn.commit()
 
 
 def mark_inferred_closed(
@@ -656,6 +710,7 @@ def fetch_signal_feed_rows(
 
 _SIGNAL_OUTCOME_CASE = """
     CASE
+        WHEN LOWER(COALESCE(pos.status, '')) IN ('closed') THEN 'closed'
         WHEN ps.skip_reason IS NOT NULL AND TRIM(ps.skip_reason) != '' THEN 'skipped'
         WHEN LOWER(COALESCE(ps.last_status, '')) IN ('closed', 'cancelled', 'expired') THEN
             CASE

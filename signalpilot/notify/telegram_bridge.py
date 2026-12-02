@@ -27,6 +27,7 @@ def context_from_db(conn: sqlite3.Connection, *, mode: str, state: str) -> dict[
         "killed": risk.killed,
         "session_pnl": risk.session_realized_pnl,
         "emergency_level": emerg.level,
+        "emergency_reason": emerg.reason,
         "regime": regime.state,
         "open_positions": len(positions),
         "positions": positions,

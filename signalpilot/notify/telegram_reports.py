@@ -177,7 +177,9 @@ def _entry_gate_from_conn(
     if killed:
         return False, "killed"
     if not emerg_engine.allows_new_entries():
-        return False, f"emergency_l{int(emerg_engine.level)}"
+        from signalpilot.execution.entry_halt import halt_reason_for_gate
+
+        return False, halt_reason_for_gate(emerg_engine)
     if not bot_running:
         return False, "worker_stopped"
     if not MarketRegimeConsumer(conn).allows_new_entries():
@@ -189,6 +191,8 @@ def _entry_gate_from_ctx(ctx: dict[str, Any]) -> tuple[bool, str]:
     if ctx.get("killed"):
         return False, "killed"
     if int(ctx.get("emergency_level", 0)) >= 1:
+        if str(ctx.get("emergency_reason") or "").startswith("operator_stop_all"):
+            return False, "stop_all"
         return False, "emergency_l1"
     if not ctx.get("bot_running"):
         return False, "worker_stopped"
@@ -205,6 +209,7 @@ def _entry_reason_text(reason: str, lang: str, *, open_gate: bool) -> str:
         return t("operator_entries_reason_emergency", lang)
     mapping = {
         "killed": "operator_entries_reason_killed",
+        "stop_all": "operator_entries_reason_stop_all",
         "worker_stopped": "operator_entries_reason_worker_stopped",
         "regime_block": "operator_entries_reason_regime",
         "reconcile": "operator_entries_reason_reconcile",

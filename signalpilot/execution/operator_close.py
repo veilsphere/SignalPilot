@@ -140,6 +140,8 @@ def close_open_signal(
             except Exception:  # noqa: BLE001
                 logger.debug("operator close: adapter close failed", exc_info=True)
 
+    if result.get("ok"):
+        storage.mark_signal_locally_closed(conn, sid)
     reason = result.get("reason")
     append_operator_audit(
         conn,
@@ -151,3 +153,80 @@ def close_open_signal(
         reason=None if result.get("ok") else (str(reason) if reason else "close_failed"),
     )
     return result
+
+
+
+def _open_trade_ids(conn: sqlite3.Connection) -> list[str]:
+    ids: list[str] = []
+    seen: set[str] = set()
+    for pos in storage.list_open_positions(conn):
+        sid = str(pos.get("signal_id") or "")
+        if sid and sid not in seen:
+            ids.append(sid)
+            seen.add(sid)
+    for order in storage.list_open_orders(conn):
+        leg = str(order.get("leg") or "").lower()
+        if not (leg == "entry" or leg.startswith("entry")):
+            continue
+        sid = str(order.get("signal_id") or "")
+        if sid and sid not in seen:
+            ids.append(sid)
+            seen.add(sid)
+    return ids
+
+
+def stop_all_open_trades(
+    *,
+    cfg: AppConfig,
+    conn: sqlite3.Connection,
+    actor: str,
+    source: str,
+    adapter: Any | None = None,
+    manager: ExecutionManager | None = None,
+    secrets: Secrets | None = None,
+) -> dict[str, Any]:
+    """Close every open position and resting entry, then keep new entries blocked
+    until the operator explicitly resumes.
+
+    The halt is persisted first so a later poll cannot sneak in a new entry while
+    the closes are still running. Protective placement, existing stops, and the
+    fill monitor are not affected.
+    """
+    from signalpilot.execution.entry_halt import REASON_STOP_ALL, halt_new_entries
+
+    storage.init_schema(conn)
+    halted = halt_new_entries(
+        conn, reason=REASON_STOP_ALL, actor=actor, source=source, detail="stop_all"
+    )
+    closed: list[str] = []
+    failed: list[dict[str, Any]] = []
+    for sid in _open_trade_ids(conn):
+        result = close_open_signal(
+            cfg=cfg,
+            conn=conn,
+            signal_id=sid,
+            actor=actor,
+            source=source,
+            adapter=adapter,
+            manager=manager,
+            secrets=secrets,
+        )
+        if result.get("ok"):
+            closed.append(sid)
+        else:
+            failed.append({"signal_id": sid, "reason": result.get("reason")})
+    append_operator_audit(
+        conn,
+        action="stop_all",
+        category="trading",
+        actor=actor,
+        source=source,
+        detail=f"halted={int(halted)} closed={len(closed)} failed={len(failed)}",
+        reason=None if halted and not failed else "partial" if closed else "halt_or_close_failed",
+    )
+    return {
+        "ok": bool(halted) and not failed,
+        "halted": bool(halted),
+        "closed": closed,
+        "failed": failed,
+    }

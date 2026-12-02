@@ -271,9 +271,30 @@ class ExecutionManager:
     def _follow_api(self) -> bool:
         return follow_api_enabled(self.config)
 
+    def _reload_entry_gates(self) -> None:
+        """Re-read halt / kill from sqlite so a dashboard or Telegram stop-all
+        takes effect on the next entry without restarting the worker."""
+        from signalpilot.emergency.engine import EmergencyLevel
+        from signalpilot.risk.limits import KillReason
+
+        persisted = storage.load_emergency(self.conn)
+        self.emergency.level = EmergencyLevel(int(persisted.level or 0))
+        self.emergency.reason = persisted.reason
+        self.emergency.detail = persisted.detail
+        risk = storage.load_risk_state(self.conn)
+        self.risk_guard.state.killed = bool(risk.killed)
+        if risk.reason:
+            try:
+                self.risk_guard.state.reason = KillReason(risk.reason)
+            except ValueError:
+                self.risk_guard.state.reason = KillReason.manual if risk.killed else None
+        elif not risk.killed:
+            self.risk_guard.state.reason = None
+
     def _execute_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         if self.state != ProcessState.running:
             return {"ok": False, "reason": f"process_{self.state.value}"}
+        self._reload_entry_gates()
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
             return {"ok": False, "reason": "not_running"}
         follow = self._follow_api()
@@ -1098,6 +1119,7 @@ class ExecutionManager:
         )
         self.on_closed(signal.id)
         self._symbol_by_signal.pop(signal.id, None)
+        storage.mark_signal_locally_closed(self.conn, signal.id)
         self.run_leftover_hygiene()
         return {"ok": True, "inferred": inferred}
 

@@ -271,7 +271,7 @@
   "regime_state": "Regime",
   "regime_expires": "Expires",
   "telegram_unknown_cmd": "Unknown command. Send /help or tap Menu on the panel.",
-  "telegram_help_text": "📡 <b>SignalPilot control panel</b>\n\nUse the buttons under /start for status, today's report, digest, positions, and health. Pause, resume, stop, and emergency always need a 30-second confirm — tap Confirm or send /confirm with the code shown.\n\nLIVE worker start is only from the dashboard or CLI live gate — not from Telegram.\n\nChange language with the Language button or /language. Slash commands: /status /report /digest /positions /health /pause /resume /worker_start /stop /close /emergency.",
+  "telegram_help_text": "📡 <b>SignalPilot control panel</b>\n\nUse the buttons under /start for status, today's report, digest, positions, and health. Pause, resume, stop, and emergency always need a 30-second confirm — tap Confirm or send /confirm with the code shown.\n\nLIVE worker start is only from the dashboard or CLI live gate — not from Telegram.\n\nChange language with the Language button or /language. Slash commands: /status /report /digest /positions /health /pause /resume /worker_start /stop /stop_all /close /emergency.",
   "telegram_welcome_short": "SignalPilot — mode={mode} worker={worker} reporting={reporting}. Tap the panel or send /menu.",
   "telegram_brand": "SignalPilot",
   "telegram_welcome_lead": "Mode <b>{mode}</b> · worker <b>{worker}</b> · scheduled reports <b>{reporting}</b>",
@@ -940,5 +940,16 @@
   "operator_risk_caps_value": "Per trade {trade_pct}% · Portfolio {portfolio_pct}%",
   "operator_isolated_liq_title": "Isolated liq. distance (approx.)",
   "operator_isolated_liq_value": "~{pct}% at configured leverage",
-  "operator_isolated_liq_hint": "Approximate distance from entry to estimated liquidation at your configured leverage. Higher leverage does not increase profit if risk % is unchanged."
+  "operator_isolated_liq_hint": "Approximate distance from entry to estimated liquidation at your configured leverage. Higher leverage does not increase profit if risk % is unchanged.",
+  "btn_stop_all": "Stop all & halt entries",
+  "btn_stop_all_confirm": "Close every open position and resting entry, then block new entries until you resume? Existing stop-loss and take-profit stays in place until each trade is flattened.",
+  "flash_stop_all": "All open trades were closed. New entries are blocked until you resume.",
+  "flash_stop_all_partial": "New entries are blocked. Some positions could not be closed — check the positions page.",
+  "error_stop_all_failed": "Stop-all could not halt new entries. Nothing else was changed automatically.",
+  "operator_entries_reason_stop_all": "Blocked — stop-all is in effect until you resume entries",
+  "telegram_panel_stop_all": "Stop all",
+  "telegram_confirm_stop_all": "This will <b>close every open trade</b> and <b>block new entries</b> until you send /resume. Confirm within <b>{seconds}s</b> — tap Confirm or send /confirm <code>{token}</code>.",
+  "telegram_stop_all_ok": "Stop-all done. Closed {closed} trade(s), failed {failed}. New entries are blocked until you send /resume.",
+  "telegram_stop_all_failed": "Stop-all could not halt new entries.",
+  "telegram_stop_all_unavailable": "Stop-all is unavailable."
 }

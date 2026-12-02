@@ -155,6 +155,7 @@ _ERROR_KEYS = {
     "start_failed": "error_start_failed",
     "stop_failed": "error_stop_failed",
     "close_failed": "error_close_failed",
+    "stop_all_failed": "error_stop_all_failed",
     "close_missing": "error_close_missing",
     "close_no_signal": "error_close_no_signal",
     "unknown_missing": "error_unknown_missing",
@@ -169,6 +170,8 @@ _FLASH_KEYS = {
     "started_keys_warn": "flash_started_keys_warn",
     "stopped": "stopped",
     "killed": "killed",
+    "stop_all": "flash_stop_all",
+    "stop_all_partial": "flash_stop_all_partial",
     "telegram_saved": "telegram_flash_saved",
     "telegram_test": "telegram_flash_test_sent",
     "closed": "flash_position_closed",
@@ -1411,6 +1414,47 @@ def _safe_close_redirect(next_path: str, *, query: str) -> RedirectResponse:
     else:
         dest = f"{target}?{query}"
     return RedirectResponse(dest, status_code=303)
+
+
+
+@router.get("/system/positions/stop-all")
+def system_positions_stop_all_get(request: Request) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return redirect_post_only_form_get(request)
+
+
+@router.post("/system/positions/stop-all")
+def system_positions_stop_all(
+    request: Request,
+    csrf_token: str = Form(...),
+    next: str = Form("/system/positions"),
+) -> RedirectResponse:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    bad = _check_csrf(request, csrf_token)
+    if bad:
+        return bad
+    nxt = (next or "/system/positions").strip() or "/system/positions"
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    load_env_file(request.app.state.env_path)
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        from signalpilot.execution.operator_close import stop_all_open_trades
+
+        result = stop_all_open_trades(
+            cfg=cfg, conn=conn, actor="admin", source="dashboard"
+        )
+    finally:
+        conn.close()
+    if result.get("ok"):
+        return _safe_close_redirect(nxt, query="flash=stop_all")
+    if result.get("halted"):
+        return _safe_close_redirect(nxt, query="flash=stop_all_partial")
+    return _safe_close_redirect(nxt, query="error=stop_all_failed")
 
 
 @router.get("/system/positions/close")

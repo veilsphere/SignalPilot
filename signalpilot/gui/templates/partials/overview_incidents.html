@@ -18,6 +18,7 @@
       {% set gr = glance.entry_gate_reason | default('') %}
       {% if gr == 'worker_stopped' %}{{ t("operator_entries_reason_worker_stopped") }}
       {% elif gr.startswith('emergency') %}{{ t("overview_entry_paused") }}
+      {% elif gr == 'stop_all' %}{{ t("operator_entries_reason_stop_all") }}
       {% elif gr == 'killed' %}{{ t("operator_entries_reason_killed") }}
       {% elif gr == 'regime_block' %}{{ t("operator_entries_reason_regime") }}
       {% elif gr == 'awaiting_reconcile' %}{{ t("operator_entries_reason_reconcile") }}

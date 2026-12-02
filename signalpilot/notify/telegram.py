@@ -29,7 +29,7 @@ CALLBACK_LANG_PREFIX = "sp:lang:"
 CALLBACK_CLOSE_ASK_PREFIX = "sp:closeask:"
 CMD_WORKER_START = "/worker_start"
 
-SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop"})
+SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop", "/stop_all"})
 PUBLIC_COMMANDS = frozenset(
     {
         "/start",
@@ -43,6 +43,7 @@ PUBLIC_COMMANDS = frozenset(
         CMD_WORKER_START,
         "/stop",
         "/emergency",
+        "/stop_all",
         "/close",
         "/confirm",
         "/report",
@@ -58,6 +59,7 @@ _PENDING_COMMAND_MAP = {
     CMD_WORKER_START: "_do_start",
     "/stop": "_do_stop",
     "/emergency": "_do_emergency",
+    "/stop_all": "_do_stop_all",
 }
 
 _PANEL_ACTIONS = frozenset(
@@ -72,6 +74,7 @@ _PANEL_ACTIONS = frozenset(
         "resume",
         "stop",
         "emergency",
+        "stop_all",
         "worker_start",
         "language",
         "home",
@@ -91,6 +94,7 @@ _PANEL_ICONS = {
     "telegram_panel_worker_start": "🟢",
     "telegram_panel_stop": "⏹️",
     "telegram_panel_emergency": "🚨",
+    "telegram_panel_stop_all": "🛑",
     "telegram_panel_home": "🏠",
     "telegram_reply_menu": "🏠",
 }
@@ -378,6 +382,7 @@ class TelegramNotifier:
                 CMD_WORKER_START: "telegram_confirm_start",
                 "/stop": "telegram_confirm_stop",
                 "/emergency": "telegram_emergency_confirm",
+                "/stop_all": "telegram_confirm_stop_all",
             }[cmd]
             msg = self._tr(chat_id, key)
             icon = _CONFIRM_ICONS.get(key)
@@ -483,7 +488,8 @@ class TelegramNotifier:
                 [btn("telegram_panel_language", "language"), btn("telegram_panel_help", "help")],
                 [btn("telegram_panel_pause", "pause"), btn("telegram_panel_resume", "resume")],
                 [btn("telegram_panel_worker_start", "worker_start"), btn("telegram_panel_stop", "stop")],
-                [btn("telegram_panel_emergency", "emergency"), btn("telegram_panel_home", "home")],
+                [btn("telegram_panel_emergency", "emergency"), btn("telegram_panel_stop_all", "stop_all")],
+                [btn("telegram_panel_home", "home")],
             ]
         }
 
@@ -524,6 +530,7 @@ class TelegramNotifier:
             "resume": "/resume",
             "stop": "/stop",
             "emergency": "/emergency",
+            "stop_all": "/stop_all",
             "worker_start": CMD_WORKER_START,
         }
         mapped = cmd_map.get(action)
@@ -602,6 +609,29 @@ class TelegramNotifier:
                 reply_markup=self._admin_panel_keyboard(chat_id),
             )
         return CommandResponse(self._tr(chat_id, "telegram_emergency_noop"))
+
+    def _do_stop_all(self, chat_id: int) -> CommandResponse:
+        from signalpilot.notify.telegram_reports import _h
+
+        ctl = self.execution_control
+        if ctl is None or not hasattr(ctl, "stop_all"):
+            return CommandResponse(self._tr(chat_id, "telegram_stop_all_unavailable"))
+        result = ctl.stop_all(actor=f"chat:{int(chat_id)}", source="telegram")
+        closed = result.get("closed") or []
+        failed = result.get("failed") or []
+        if result.get("halted"):
+            text = self._tr(chat_id, "telegram_stop_all_ok").format(
+                closed=_h(len(closed)),
+                failed=_h(len(failed)),
+            )
+            if not text.startswith("🛑"):
+                text = f"🛑 {text}"
+            return CommandResponse(text, reply_markup=self._admin_panel_keyboard(chat_id))
+        return CommandResponse(
+            self._tr(chat_id, "telegram_stop_all_failed"),
+            reply_markup=self._admin_panel_keyboard(chat_id),
+        )
+
 
     def _with_icon(self, chat_id: int, key: str, icon: str) -> str:
         msg = self._tr(chat_id, key)

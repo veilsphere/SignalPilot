@@ -321,6 +321,7 @@ class FillMonitor:
         )
         self.manager.on_closed(sid)
         self.manager._symbol_by_signal.pop(sid, None)
+        storage.mark_signal_locally_closed(self.conn, sid)
         storage.append_risk_audit(self.conn, action="venue_flat", detail=f"signal={sid} via={reason}")
         return ("closed_on_venue", sid)
 

@@ -29,20 +29,6 @@ class ManagerExecutionControl:
     def pause(self) -> None:
         self._manager.pause()
 
-    def resume(self) -> bool:
-        from signalpilot.storage import db as storage
-
-        emerg = storage.load_emergency(self._manager.conn)
-        if int(emerg.level) >= int(EmergencyLevel.level_2):
-            return False
-        if self._manager.risk_guard.state.killed:
-            return False
-        try:
-            self._manager.start()
-        except RuntimeError:
-            return False
-        return True
-
     def apply_emergency_l2(self) -> bool:
         fired = self._manager.emergency.trigger(
             EmergencyLevel.level_2,
@@ -59,7 +45,31 @@ class ManagerExecutionControl:
             )
         return fired
 
+    def stop_all(self, *, actor: str, source: str) -> dict[str, object]:
+        from signalpilot.execution.operator_close import stop_all_open_trades
+
+        return stop_all_open_trades(
+            cfg=self._manager.config,
+            conn=self._manager.conn,
+            actor=actor,
+            source=source,
+            manager=self._manager,
+        )
+
+    def resume(self) -> bool:
+        from signalpilot.execution.entry_halt import resume_new_entries
+
+        result = resume_new_entries(self._manager.conn, actor="admin", source="telegram")
+        if not result.get("ok"):
+            return False
+        try:
+            self._manager.start()
+        except RuntimeError:
+            return False
+        return True
+
     def close_signal(self, signal_id: str, *, actor: str, source: str) -> dict[str, object]:
+
         from signalpilot.execution.operator_close import close_open_signal
 
         return close_open_signal(

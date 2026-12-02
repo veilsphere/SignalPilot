@@ -163,6 +163,10 @@ def format_feed_timestamp(iso_str: str | None) -> str:
 
 def classify_outcome(row: dict[str, Any]) -> tuple[OutcomeKind, str | None]:
     """Return outcome bucket and machine reason code for i18n lookup."""
+    pos_status = str(row.get("pos_status") or "").lower()
+    if pos_status == "closed":
+        return "closed", None
+
     skip = row.get("skip_reason")
     if skip:
         return "skipped", _normalize_reason_code(str(skip))
@@ -235,7 +239,12 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
             payload.get("side"),
             dlq.get("side"),
         )
-        status = _pick(row.get("last_status"), payload.get("status"), dlq.get("status")) or "unknown"
+        pos_status = str(row.get("pos_status") or "").lower()
+        last_status = str(row.get("last_status") or "").lower()
+        if pos_status == "closed" or last_status in ("closed", "cancelled", "expired"):
+            status = "closed" if pos_status == "closed" else (row.get("last_status") or "closed")
+        else:
+            status = _pick(row.get("last_status"), payload.get("status"), dlq.get("status")) or "unknown"
         outcome, reason_code = classify_outcome(row)
         entry = _pick(row.get("pos_entry_price"), payload.get("entry"), dlq.get("entry"))
         sl = _pick(payload.get("initial_sl"), payload.get("sl"), dlq.get("initial_sl"), dlq.get("sl"))

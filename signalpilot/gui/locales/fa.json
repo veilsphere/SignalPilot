@@ -270,7 +270,7 @@
   "regime_state": "رژیم",
   "regime_expires": "انقضا",
   "telegram_unknown_cmd": "دستور ناشناخته. /help بفرستید یا از دکمه منو استفاده کنید.",
-  "telegram_help_text": "📡 <b>پنل کنترل SignalPilot</b>\n\nبا دکمه‌های زیر /start وضعیت، گزارش امروز، خلاصه روزانه، پوزیشن‌ها و سلامت سیستم را ببینید. توقف، ادامه، خاموش و اضطرار همیشه با تأیید ۳۰ثانیه‌ای انجام می‌شود — دکمه تأیید یا /confirm به‌همراه کد.\n\nروشن کردن کارگر در حالت LIVE فقط از داشبورد یا دروازه LIVE در CLI است — نه از تلگرام.\n\nزبان را با دکمه زبان یا /language عوض کنید. فرمان‌ها: /status /report /digest /positions /health /pause /resume /worker_start /stop /close /emergency.",
+  "telegram_help_text": "📡 <b>پنل کنترل SignalPilot</b>\n\nبا دکمه‌های زیر /start وضعیت، گزارش امروز، خلاصه روزانه، پوزیشن‌ها و سلامت سیستم را ببینید. توقف، ادامه، خاموش و اضطرار همیشه با تأیید ۳۰ثانیه‌ای انجام می‌شود — دکمه تأیید یا /confirm به‌همراه کد.\n\nروشن کردن کارگر در حالت LIVE فقط از داشبورد یا دروازه LIVE در CLI است — نه از تلگرام.\n\nزبان را با دکمه زبان یا /language عوض کنید. فرمان‌ها: /status /report /digest /positions /health /pause /resume /worker_start /stop /stop_all /close /emergency.",
   "telegram_welcome_short": "سیگنال‌پایلوت — حالت={mode} کارگر={worker} گزارش={reporting}. از پنل زیر یا /menu استفاده کنید.",
   "telegram_brand": "SignalPilot",
   "telegram_welcome_lead": "حالت <b>{mode}</b> · کارگر <b>{worker}</b> · گزارش زمان‌بندی‌شده <b>{reporting}</b>",
@@ -940,5 +940,16 @@
   "operator_risk_caps_value": "هر معامله {trade_pct}٪ · پرتفو {portfolio_pct}٪",
   "operator_isolated_liq_title": "فاصله لیکوئیدیشن ایزوله (تقریبی)",
   "operator_isolated_liq_value": "~{pct}٪ با اهرم پیکربندی‌شده",
-  "operator_isolated_liq_hint": "فاصله تقریبی از ورود تا لیکوئیدیشن تخمینی با اهرم پیکربندی‌شده. افزایش اهرم سود را بیشتر نمی‌کند اگر درصد ریسک ثابت بماند."
+  "operator_isolated_liq_hint": "فاصله تقریبی از ورود تا لیکوئیدیشن تخمینی با اهرم پیکربندی‌شده. افزایش اهرم سود را بیشتر نمی‌کند اگر درصد ریسک ثابت بماند.",
+  "btn_stop_all": "بستن همه و توقف ورودها",
+  "btn_stop_all_confirm": "همه‌ی پوزیشن‌ها و سفارش‌های ورود باز بسته شوند و ورودهای جدید تا وقتی خودت از سر بگیری متوقف بمانند؟ استاپ و تیک‌پرافیت تا زمان بسته شدن هر معامله سر جایش می‌ماند.",
+  "flash_stop_all": "همه‌ی معاملات باز بسته شد. ورودهای جدید تا وقتی از سر نگیری مسدود است.",
+  "flash_stop_all_partial": "ورودهای جدید مسدود شد. بعضی پوزیشن‌ها بسته نشدند — صفحه‌ی پوزیشن‌ها را ببین.",
+  "error_stop_all_failed": "توقف ورودها انجام نشد. بقیه‌ی وضعیت عوض نشد.",
+  "operator_entries_reason_stop_all": "مسدود — بعد از بستن همه، ورودها تا از سرگیری متوقف است",
+  "telegram_panel_stop_all": "بستن همه",
+  "telegram_confirm_stop_all": "این کار <b>همه‌ی معاملات باز را می‌بندد</b> و <b>ورودهای جدید را مسدود می‌کند</b> تا /resume بفرستی. تا <b>{seconds}</b> ثانیه تأیید کن — Confirm را بزن یا /confirm <code>{token}</code> بفرست.",
+  "telegram_stop_all_ok": "بستن همه انجام شد. {closed} معامله بسته شد، {failed} ناموفق. ورودهای جدید تا /resume مسدود است.",
+  "telegram_stop_all_failed": "توقف ورودها انجام نشد.",
+  "telegram_stop_all_unavailable": "بستن همه در دسترس نیست."
 }

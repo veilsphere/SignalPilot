@@ -169,6 +169,20 @@ class SignalPoller:
                 )
             return events
 
+        local_pos = storage.get_position(self.conn, signal.id)
+        if local_pos is not None and not storage.is_position_open(local_pos):
+            # Already closed locally; the site may still list this id as open.
+            # Do not re-enter it or bump it to the top of the feed.
+            storage.upsert_processed(
+                self.conn,
+                signal_id=signal.id,
+                status="closed",
+                raw_hash=raw_hash,
+                symbol=signal.symbol,
+                side=signal.side,
+            )
+            return events
+
         existing = storage.get_processed(self.conn, signal.id)
         is_new, content_changed = storage.upsert_processed(
             self.conn,

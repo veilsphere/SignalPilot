@@ -940,5 +940,16 @@
   "operator_risk_caps_value": "单笔 {trade_pct}% · 组合 {portfolio_pct}%",
   "operator_isolated_liq_title": "逐仓清算距离（约）",
   "operator_isolated_liq_value": "按配置杠杆约 {pct}%",
-  "operator_isolated_liq_hint": "按配置杠杆估算的入场至清算距离。风险百分比不变时，提高杠杆不会放大盈利。"
+  "operator_isolated_liq_hint": "按配置杠杆估算的入场至清算距离。风险百分比不变时，提高杠杆不会放大盈利。",
+  "btn_stop_all": "Stop all & halt entries",
+  "btn_stop_all_confirm": "Close every open position and resting entry, then block new entries until you resume? Existing stop-loss and take-profit stays in place until each trade is flattened.",
+  "flash_stop_all": "All open trades were closed. New entries are blocked until you resume.",
+  "flash_stop_all_partial": "New entries are blocked. Some positions could not be closed — check the positions page.",
+  "error_stop_all_failed": "Stop-all could not halt new entries. Nothing else was changed automatically.",
+  "operator_entries_reason_stop_all": "Blocked — stop-all is in effect until you resume entries",
+  "telegram_panel_stop_all": "Stop all",
+  "telegram_confirm_stop_all": "This will <b>close every open trade</b> and <b>block new entries</b> until you send /resume. Confirm within <b>{seconds}s</b> — tap Confirm or send /confirm <code>{token}</code>.",
+  "telegram_stop_all_ok": "Stop-all done. Closed {closed} trade(s), failed {failed}. New entries are blocked until you send /resume.",
+  "telegram_stop_all_failed": "Stop-all could not halt new entries.",
+  "telegram_stop_all_unavailable": "Stop-all is unavailable."
 }

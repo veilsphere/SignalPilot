@@ -45,6 +45,8 @@
         <span class="pill connected" data-entry-gate="open" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_open") }}</span>
         {% elif gate_reason == 'worker_stopped' %}
         <span class="pill neutral" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_worker_stopped") }}</span>
+        {% elif gate_reason == 'stop_all' %}
+        <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_stop_all") }}</span>
         {% elif gate_reason.startswith('emergency') %}
         <span class="pill warning" data-entry-gate="blocked" data-entry-reason="{{ gate_reason }}">{{ t("operator_entries_reason_emergency") }}</span>
         {% elif gate_reason == 'killed' %}
@@ -62,6 +64,7 @@
           {{ t("operator_entries_open_but_filtered") }}
         {% elif glance.entry_gate_open %}{{ t("operator_entries_open") }}
         {% elif gate_reason == 'worker_stopped' %}{{ t("operator_entries_hint_idle") }}
+        {% elif gate_reason == 'stop_all' %}{{ t("operator_entries_reason_stop_all") }}
         {% elif gate_reason.startswith('emergency') %}{{ t("operator_safety_l1_hint") }}
         {% elif gate_reason == 'killed' %}{{ t("operator_entries_reason_killed") }}
         {% elif gate_reason == 'regime_block' %}{{ t("operator_entries_reason_regime") }}

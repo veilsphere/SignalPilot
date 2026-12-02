@@ -79,7 +79,9 @@ def entry_gate_status(
             return False, "killed"
     if not emerg_engine.allows_new_entries():
         if not follow or is_binding_emergency_reason(emerg_engine.reason):
-            return False, f"emergency_l{level}"
+            from signalpilot.execution.entry_halt import halt_reason_for_gate
+
+            return False, halt_reason_for_gate(emerg_engine)
     if not bot.running:
         return False, "worker_stopped"
     regime = MarketRegimeConsumer(conn)

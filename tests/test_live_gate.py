@@ -67,13 +67,27 @@ def test_paper_start_without_flag_ok(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "mode=paper" in result.output
 
 
-def test_cli_pause_resume_stop_are_honest() -> None:
-    for cmd in ("pause", "resume", "stop"):
-        result = runner.invoke(app, [cmd])
-        assert result.exit_code == 2, result.output
-        assert "not implemented" in result.output.lower()
-        assert "dashboard" in result.output.lower() or "telegram" in result.output.lower()
-        assert "stub (Phase 4)" not in result.output
+def test_cli_stop_is_honest() -> None:
+    result = runner.invoke(app, ["stop"])
+    assert result.exit_code == 2, result.output
+    assert "not implemented" in result.output.lower()
+    assert "dashboard" in result.output.lower() or "telegram" in result.output.lower()
+    assert "stub (Phase 4)" not in result.output
+
+
+def test_cli_pause_resume_stop_all(tmp_path: Path) -> None:
+    cfg = tmp_path / "p.yaml"
+    cfg.write_text(f"mode: paper\ndata_dir: {tmp_path.as_posix()}\n", encoding="utf-8")
+    paused = runner.invoke(app, ["pause", "--config", str(cfg)])
+    assert paused.exit_code == 0, paused.output
+    assert "paused" in paused.output.lower()
+    resumed = runner.invoke(app, ["resume", "--config", str(cfg)])
+    assert resumed.exit_code == 0, resumed.output
+    assert "resumed" in resumed.output.lower()
+    stopped = runner.invoke(app, ["stop-all", "--config", str(cfg)])
+    assert stopped.exit_code == 0, stopped.output
+    assert "halted=True" in stopped.output
+    assert "signalpilot resume" in stopped.output
 
 
 def test_paper_once_skips_telegram_poll(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

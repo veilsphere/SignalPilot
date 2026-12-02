@@ -16,6 +16,13 @@
   <div class="card table-card pro-table-panel">
     <div class="table-toolbar">
       <h2>{{ t("pro_section_tables") }}</h2>
+      <form method="post" action="/system/positions/stop-all"
+            onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
+            data-confirm="{{ t('btn_stop_all_confirm') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+        <input type="hidden" name="next" value="/system/positions" />
+        <button class="btn danger" type="submit">{{ t("btn_stop_all") }}</button>
+      </form>
     </div>
     {% if positions %}
     <div class="table-wrap">
