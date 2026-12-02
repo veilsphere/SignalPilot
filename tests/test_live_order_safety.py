@@ -397,3 +397,12 @@ def test_public_429_backs_off_without_retry() -> None:
             ad._request("GET", "/api/v1/market/allTickers", private=False)
         assert route.call_count == 1
         assert ad._rate._paused_until["public"] > time.monotonic() + 5
+
+
+def test_full_stop_plus_tp_ladder_is_not_a_mismatch(env) -> None:  # type: ignore[no-untyped-def]
+    from signalpilot.execution.guardian import reconcile_fill_vs_protection
+
+    mgr, _ = env
+    _open_position(mgr, qty=1.0)  # SL 1.0 + TP 1.0
+    assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=1.0).qty_mismatch == []
+    assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=2.0).qty_mismatch == ["s1"]

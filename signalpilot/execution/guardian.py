@@ -23,15 +23,23 @@ class GuardianReport:
     qty_mismatch: list[str]
 
 
-def _protected_qty_for_signal(conn: sqlite3.Connection, signal_id: str) -> float:
-    total = 0.0
+def _protected_qty_for_signal(conn: sqlite3.Connection, signal_id: str) -> tuple[float, float]:
+    """Open (stop qty, take-profit qty) for one signal.
+
+    They are separate on purpose: a full stop plus full TP ladder is normal and must not
+    be summed (that produced a false "protected = 2x position" alarm on every startup).
+    """
+    sl_total = 0.0
+    tp_total = 0.0
     for row in storage.list_open_orders(conn):
         if row.get("signal_id") != signal_id:
             continue
         leg = str(row.get("leg") or "").lower()
-        if leg == "sl" or leg.startswith("tp"):
-            total += float(row.get("qty") or 0.0)
-    return total
+        if leg == "sl":
+            sl_total += float(row.get("qty") or 0.0)
+        elif leg.startswith("tp"):
+            tp_total += float(row.get("qty") or 0.0)
+    return sl_total, tp_total
 
 
 def reconcile_fill_vs_protection(
@@ -41,13 +49,26 @@ def reconcile_fill_vs_protection(
     position_qty: float,
 ) -> GuardianReport:
     report = GuardianReport(unprotected=[], repaired=[], qty_mismatch=[])
-    protected = _protected_qty_for_signal(conn, signal_id)
-    if protected > 0 and abs(protected - position_qty) > 1e-6:
+    sl_qty, tp_qty = _protected_qty_for_signal(conn, signal_id)
+    eps = max(1e-9, abs(position_qty) * 1e-6)
+    problems: list[str] = []
+    if sl_qty > 0 and sl_qty < position_qty - eps:
+        problems.append("stop_smaller_than_position")
+    # Stops are rounded UP to the lot step, so only a clearly oversized stop
+    # (e.g. a stale duplicate) is reported.
+    if sl_qty > max(position_qty * 1.5, position_qty + eps):
+        problems.append("stop_oversized")
+    if tp_qty > position_qty * 1.5 + eps:
+        problems.append("take_profits_exceed_position")
+    if problems:
         report.qty_mismatch.append(signal_id)
         storage.append_risk_audit(
             conn,
             action="protection_qty_mismatch",
-            detail=f"signal={signal_id} pos={position_qty} protected={protected}",
+            detail=(
+                f"signal={signal_id} pos={position_qty} stop={sl_qty} tps={tp_qty} "
+                f"issue={','.join(problems)}"
+            ),
         )
     return report
 
