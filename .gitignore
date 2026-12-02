@@ -73,3 +73,6 @@ graphify-out/
 **/.gui_password
 gui_auth.json
 **/gui_auth.json
+
+# Written by scripts/deploy.sh on the server
+REVISION

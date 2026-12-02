@@ -1,0 +1,12 @@
+# Installed to /etc/logrotate.d/signalpilot by install_server.sh / scripts/deploy.sh
+/opt/signalpilot/data/*.log /opt/signalpilot/logs/*.log {
+    weekly
+    maxsize 20M
+    rotate 4
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su signalpilot signalpilot
+}

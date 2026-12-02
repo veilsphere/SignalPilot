@@ -13,6 +13,22 @@ Copy `.env.example` → `.env` (never commit). Set permissions `chmod 600 .env`.
 
 ## Updating a server install
 
+**Preferred: `scripts/deploy.sh <ssh-host>`** (from a clean checkout). It deploys exactly
+the committed `git HEAD`, first runs `scripts/smoke_check.py --inproc` on the server
+(server Python + server SQLite + a copy of the live DB; catches SQL the server's older
+SQLite rejects), backs up the current code to `/opt/signalpilot-backups/`, syncs with
+`--delete` (never touching `.env*`, `data/`, `logs/`, `.venv/`, `configs/local.yaml`),
+writes `/opt/signalpilot/REVISION`, restarts GUI + Telegram, then checks `/healthz`,
+`/login` and the GUI journal and rolls back automatically on failure. The trading worker
+is restarted only with `--restart-trader`. Use `--dry-run` to see what would change.
+
+Server-specific settings (bind address, HTTPS proxy) live only in systemd drop-ins under
+`/etc/systemd/system/signalpilot.service.d/`; the unit files in `packaging/` are canonical
+(`127.0.0.1`). For remote access use `scripts/setup-nginx-ssl.sh` (see README) instead of
+binding `0.0.0.0`.
+
+Manual alternative:
+
 The systemd unit runs as `signalpilot`. A root `rsync -a` keeps the source file
 owner (often uid 1000), so Setup cannot create `configs/local.yaml` and the
 dashboard returns HTTP 500 until ownership is fixed.

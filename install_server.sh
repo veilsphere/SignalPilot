@@ -64,6 +64,10 @@ install -m 644 "$APP_DIR/packaging/signalpilot.service" /etc/systemd/system/sign
 install -m 644 "$APP_DIR/packaging/signalpilot-telegram.service" /etc/systemd/system/signalpilot-telegram.service
 install -m 644 "$APP_DIR/packaging/signalpilot-trader.service" /etc/systemd/system/signalpilot-trader.service
 install -m 755 "$APP_DIR/packaging/signalpilot-trader-ctl.sh" /usr/local/bin/signalpilot-trader-ctl
+install -m 644 "$APP_DIR/packaging/logrotate-signalpilot" /etc/logrotate.d/signalpilot
+mkdir -p /etc/systemd/journald.conf.d
+install -m 644 "$APP_DIR/packaging/journald-signalpilot.conf" /etc/systemd/journald.conf.d/signalpilot.conf
+systemctl restart systemd-journald || true
 
 SUDOERS="/etc/sudoers.d/signalpilot-trader"
 cat >"$SUDOERS" <<EOF
