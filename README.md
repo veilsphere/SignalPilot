@@ -329,6 +329,32 @@ risk to 0. Paper, testnet and live run the same sizing code; paper stays the def
 | 5 CLI wizard, Telegram, Docker UX | GUI dashboard + one-click run + Docker/systemd |
 | 6 Replay tests, CI, docs hardening | in progress |
 
+## Optional: HTTPS with nginx (manual)
+
+For a VPS with a public IP, you can put the dashboard behind **nginx** with HTTPS
+without changing `install_server.sh`. This is optional and intended for beginners
+who want a normal browser URL.
+
+After the normal server install, from the app directory on the server:
+
+```bash
+sudo bash scripts/setup-nginx-ssl.sh
+```
+
+- **Domain + Let's Encrypt:** pass `--domain your.name` and `--email you@example.com`.
+  The domain must have a DNS **A record** pointing to this server's public IP (the
+  script checks that before requesting a certificate).
+- **Self-signed (no domain):** omit `--domain` or use `--self-signed`. The script
+  uses your server's public IP; browsers will show a security warning you can accept
+  for testing.
+- **Renewal:** Let's Encrypt certificates renew automatically via `certbot.timer`.
+- **Revert:** `sudo bash scripts/setup-nginx-ssl.sh --uninstall` removes the nginx
+  site and proxy settings; certificates are left on disk. Afterwards the dashboard
+  listens on `127.0.0.1` only, so reach it with an SSH tunnel
+  (`ssh -L 8765:127.0.0.1:8765 root@SERVER`, then open http://127.0.0.1:8765/).
+
+Non-interactive example: `sudo bash scripts/setup-nginx-ssl.sh --domain dash.example.com --email you@example.com --yes`
+
 ## License
 
 [MIT](LICENSE) — see also [DISCLAIMER.md](DISCLAIMER.md).
