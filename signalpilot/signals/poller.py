@@ -99,12 +99,16 @@ class SignalPoller:
 
         sym = signal.symbol or "?"
         side = signal.side or "?"
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        lang = alert_lang_for_config(cfg) if cfg is not None else "en"
         text = tpl.render_entry_skipped(
             signal_id=signal.id,
             symbol=sym,
             side=side,
             reason=reason,
             reason_code=reason,
+            lang=lang,
         )
         try:
             alerts.alert("entry_skipped", signal.id, text, extra=reason)

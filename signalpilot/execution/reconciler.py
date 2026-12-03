@@ -35,6 +35,19 @@ def _has_open_entry(conn, signal_id: str) -> bool:
     return False
 
 
+def _operator_closed(conn, signal_id: str) -> bool:
+    row = conn.execute(
+        """
+        SELECT 1 FROM risk_audit
+        WHERE action = 'operator_close'
+          AND (detail = ? OR detail LIKE ?)
+        LIMIT 1
+        """,
+        (signal_id, f"{signal_id} %"),
+    ).fetchone()
+    return row is not None
+
+
 def _locally_closed(conn, signal_id: str) -> bool:
     from signalpilot.execution.close_mirror import is_site_closed
 
@@ -90,6 +103,11 @@ class LifecycleReconciler:
         rc = getattr(self.manager.config, "reconciler", None)
         return bool(getattr(rc, "reentry", True))
 
+    def _alert_lang(self) -> str:
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        return alert_lang_for_config(self.manager.config)
+
     def tick(self) -> dict[str, Any] | None:
         if not self.enabled or self.client is None:
             return None
@@ -103,6 +121,7 @@ class LifecycleReconciler:
     def _run(self) -> dict[str, Any]:
         out: dict[str, Any] = {"actions": 0, "alerts": 0}
         signals, walk_ok = self._fetch_open_signals()
+        lang = self._alert_lang()
         if not walk_ok:
             self.consecutive_mtb_failures += 1
             err = self.last_mtb_error or "mtb_walk_incomplete"
@@ -111,7 +130,7 @@ class LifecycleReconciler:
                     "mtb_unreachable",
                     "reconciler",
                     tpl.render_mtb_unreachable(
-                        failures=self.consecutive_mtb_failures, error=err
+                        failures=self.consecutive_mtb_failures, error=err, lang=lang
                     ),
                     extra="down",
                 )
@@ -125,7 +144,7 @@ class LifecycleReconciler:
             self._trade_alert(
                 "mtb_unreachable",
                 "reconciler",
-                tpl.render_mtb_recovered(),
+                tpl.render_mtb_recovered(lang=lang),
                 extra="recovered",
             )
             self._mtb_alerted_down = False
@@ -152,6 +171,7 @@ class LifecycleReconciler:
                         signal_id=signal.id,
                         symbol=signal.symbol or "?",
                         reason=reason,
+                        lang=lang,
                     ),
                     extra=reason,
                 )
@@ -171,6 +191,7 @@ class LifecycleReconciler:
                         signal_id=signal.id,
                         symbol=signal.symbol or "?",
                         reason=near,
+                        lang=lang,
                     ),
                     extra=near,
                 )
@@ -210,6 +231,7 @@ class LifecycleReconciler:
                         symbol=sym,
                         kind="venue_flat",
                         local_qty=local,
+                        lang=lang,
                     ),
                     extra="venue_flat",
                 )
@@ -229,6 +251,7 @@ class LifecycleReconciler:
                         kind="qty_drift",
                         local_qty=local,
                         venue_qty=venue,
+                        lang=lang,
                     ),
                     extra="qty_drift",
                 )
@@ -242,7 +265,7 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "unprotected_position",
                     sid,
-                    tpl.render_unprotected_position(signal_id=sid, symbol=sym),
+                    tpl.render_unprotected_position(signal_id=sid, symbol=sym, lang=lang),
                     extra="no_sl",
                 )
                 out["alerts"] += 1
@@ -252,6 +275,8 @@ class LifecycleReconciler:
                 continue
             if not _locally_closed(self.conn, signal.id):
                 continue
+            if _operator_closed(self.conn, signal.id):
+                continue
             pos = storage.get_position(self.conn, signal.id)
             if storage.is_position_open(pos):
                 continue
@@ -259,7 +284,7 @@ class LifecycleReconciler:
             self._trade_alert(
                 "venue_closed_site_open",
                 signal.id,
-                tpl.render_venue_closed_site_open(signal_id=signal.id, symbol=sym),
+                tpl.render_venue_closed_site_open(signal_id=signal.id, symbol=sym, lang=lang),
                 extra="site_still_open",
             )
             out["alerts"] += 1

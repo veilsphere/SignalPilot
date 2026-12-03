@@ -329,12 +329,22 @@ def start(
         from signalpilot.notify.trade_alerts import TradeAlerts
 
         notify_trade = None
+        trade_outbox = None
         if (not once) and cfg.notifications.enabled and cfg.notifications.trade_alerts:
             from signalpilot.execution.close_mirror import telegram_notifier_from_env
 
             if cfg.notifications.telegram:
                 notify_trade = telegram_notifier_from_env(cfg)
-        manager.trade_alerts = TradeAlerts(notify_trade)
+                from signalpilot.notify.telegram_outbox import TelegramOutbox, outbox_db_path
+
+                trade_outbox = TelegramOutbox(outbox_db_path(Path(cfg.data_dir)))
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        manager.trade_alerts = TradeAlerts(
+            notify_trade,
+            lang=lambda: alert_lang_for_config(cfg),
+            outbox=trade_outbox,
+        )
         manager.start()
         from signalpilot.operator_audit import append_operator_audit
 

@@ -7,10 +7,23 @@ import math
 import re
 from typing import Any
 
+from signalpilot.gui.i18n import t
+
 _TAG_RE = re.compile(r"<[^>]+>")
+
 
 def esc(value: Any) -> str:
     return html.escape("" if value is None else str(value), quote=True)
+
+
+def _tg(key: str, lang: str, **fmt: Any) -> str:
+    text = t(key, lang)
+    if fmt:
+        try:
+            return text.format(**fmt)
+        except (KeyError, ValueError):
+            return text
+    return text
 
 
 def short_signal_id(signal_id: str) -> str:
@@ -18,12 +31,18 @@ def short_signal_id(signal_id: str) -> str:
     return sid[:8] if sid else "—"
 
 
-def side_badge(side: str | None) -> str:
+def _ltr(value: str) -> str:
+    if not value:
+        return ""
+    return f"<code>{esc(value)}</code>"
+
+
+def side_badge(side: str | None, *, lang: str = "en") -> str:
     s = (side or "").strip().lower()
     if s == "long":
-        return "🟢 LONG"
+        return f"🟢 {esc(_tg('tg_side_long', lang))}"
     if s == "short":
-        return "🔴 SHORT"
+        return f"🔴 {esc(_tg('tg_side_short', lang))}"
     return esc(side or "—")
 
 
@@ -33,7 +52,7 @@ def fmt_number(value: float | int | None, *, max_decimals: int = 8) -> str:
     try:
         x = float(value)
     except (TypeError, ValueError):
-        return esc(value)
+        return esc(str(value))
     if not math.isfinite(x):
         return ""
     if x == 0:
@@ -68,19 +87,87 @@ def _footer(signal_id: str) -> str:
     return f"<code>#{esc(short_signal_id(signal_id))}</code>"
 
 
-def _header(emoji: str, title: str, symbol: str, side: str | None = None) -> str:
+def _header(
+    emoji: str,
+    title: str,
+    symbol: str,
+    side: str | None = None,
+    *,
+    lang: str = "en",
+) -> str:
     sym = esc(symbol or "—")
-    badge = side_badge(side) if side else ""
+    badge = side_badge(side, lang=lang) if side else ""
     head = f"{emoji} <b>{esc(title)}</b>  {sym}"
     if badge:
         head = f"{head}  {badge}"
     return head
 
 
-def _line(label: str, value: str) -> str:
+def _line_i18n(label_key: str, value: str, lang: str) -> str:
     if not value:
         return ""
-    return f"<b>{esc(label)}</b>  {value}"
+    return f"<b>{esc(_tg(label_key, lang))}</b>  {value}"
+
+
+_ENTRY_EXPIRED_RE = re.compile(r"(\d+)\s*s", re.I)
+_SCALED_CONTRACT_PREFIX = "unsupported_scaled_contract"
+
+
+def _reason_lookup_code(code: str) -> str:
+    text = (code or "").strip()
+    if text.startswith(_SCALED_CONTRACT_PREFIX):
+        return _SCALED_CONTRACT_PREFIX
+    return text
+
+
+def _reason_locale_key(code: str) -> str:
+    return f"tg_reason_{_reason_lookup_code(code)}"
+
+
+def _has_reason_locale(code: str, lang: str) -> bool:
+    key = _reason_locale_key(code)
+    return _tg(key, lang) != key
+
+
+def _localized_reason_phrase(
+    reason: str,
+    lang: str,
+    *,
+    reason_code: str | None = None,
+    **fmt: Any,
+) -> str:
+    code = (reason_code or "").strip()
+    if not code and _has_reason_locale(reason, lang):
+        code = reason.strip()
+    if code:
+        key = _reason_locale_key(code)
+        params = dict(fmt)
+        if code == "entry_expired" and "seconds" not in params:
+            m = _ENTRY_EXPIRED_RE.search(reason)
+            if m:
+                params["seconds"] = int(m.group(1))
+        if code == "max_open_trades" and "current" not in params:
+            m = re.search(r"\((\d+)/(\d+)\)", reason)
+            if m:
+                params["current"], params["max"] = m.group(1), m.group(2)
+        localized = _tg(key, lang, **params)
+        if localized != key:
+            return localized
+    return reason
+
+
+def _reason_value_html(
+    reason: str,
+    lang: str,
+    *,
+    reason_code: str | None = None,
+    **fmt: Any,
+) -> str:
+    phrase = _localized_reason_phrase(reason, lang, reason_code=reason_code, **fmt)
+    human = esc(phrase)
+    if reason_code and reason_code.strip() and reason_code.strip() != reason:
+        human = f"{human} <i>({esc(reason_code.strip())})</i>"
+    return human
 
 
 def render_entry_filled(
@@ -94,25 +181,26 @@ def render_entry_filled(
     leverage: float | int | None = None,
     sl: float | None = None,
     tp_prices: list[float] | None = None,
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("🚀", "Entry filled", symbol, side),
-        _line("Entry", fmt_number(entry)),
+        _header("🚀", _tg("tg_entry_filled", lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_entry", _ltr(fmt_number(entry)), lang),
     ]
     if sl is not None and sl > 0:
-        lines.append(_line("SL", fmt_number(sl)))
+        lines.append(_line_i18n("tg_lbl_sl", _ltr(fmt_number(sl)), lang))
     if tp_prices:
-        tp_s = " · ".join(fmt_number(p) for p in tp_prices if p and p > 0)
+        tp_s = " · ".join(_ltr(fmt_number(p)) for p in tp_prices if p and p > 0)
         if tp_s:
-            lines.append(_line("TP", tp_s))
+            lines.append(_line_i18n("tg_lbl_tp", tp_s, lang))
     if size is not None and size > 0:
-        sz = fmt_number(size)
+        sz = _ltr(fmt_number(size))
         usd = fmt_usd(notional_usd)
-        size_val = f"{sz} ({usd})" if usd else sz
-        lines.append(_line("Size", size_val))
+        size_val = f"{sz} ({_ltr(usd)})" if usd else sz
+        lines.append(_line_i18n("tg_lbl_size", size_val, lang))
     if leverage is not None and float(leverage) > 0:
         lev = int(leverage) if float(leverage).is_integer() else float(leverage)
-        lines.append(_line("Lev", f"{lev}x"))
+        lines.append(_line_i18n("tg_lbl_lev", _ltr(f"{lev}x"), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
@@ -126,14 +214,16 @@ def render_tp_hit(
     closed_qty: float,
     remaining_qty: float,
     price: float | None = None,
+    lang: str = "en",
 ) -> str:
+    title = _tg("tg_tp_hit", lang, index=tp_index)
     lines = [
-        _header("🎯", f"TP{tp_index} hit", symbol, side),
-        _line("Closed", fmt_number(closed_qty)),
-        _line("Left", fmt_number(remaining_qty)),
+        _header("🎯", title, symbol, side, lang=lang),
+        _line_i18n("tg_lbl_closed", _ltr(fmt_number(closed_qty)), lang),
+        _line_i18n("tg_lbl_left", _ltr(fmt_number(remaining_qty)), lang),
     ]
     if price is not None and price > 0:
-        lines.append(_line("Price", fmt_number(price)))
+        lines.append(_line_i18n("tg_lbl_price", _ltr(fmt_number(price)), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
@@ -145,13 +235,14 @@ def render_sl_hit(
     side: str,
     qty: float,
     price: float | None = None,
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("🛑", "Stop loss", symbol, side),
-        _line("Size", fmt_number(qty)),
+        _header("🛑", _tg("tg_sl_hit", lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_size", _ltr(fmt_number(qty)), lang),
     ]
     if price is not None and price > 0:
-        lines.append(_line("Price", fmt_number(price)))
+        lines.append(_line_i18n("tg_lbl_price", _ltr(fmt_number(price)), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
@@ -162,15 +253,23 @@ def render_position_closed(
     symbol: str,
     side: str | None,
     reason: str,
+    reason_code: str | None = None,
     pnl_usdt: float | None = None,
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("🏁", "Position closed", symbol, side),
-        _line("Reason", esc(reason)),
+        _header("🏁", _tg("tg_position_closed", lang), symbol, side, lang=lang),
+        _line_i18n(
+            "tg_lbl_reason",
+            _reason_value_html(reason, lang, reason_code=reason_code),
+            lang,
+        ),
     ]
     if pnl_usdt is not None:
         sign = "+" if pnl_usdt >= 0 else ""
-        lines.append(_line("PnL", f"{sign}{fmt_number(pnl_usdt)} USDT"))
+        pnl = _ltr(f"{sign}{fmt_number(pnl_usdt)}")
+        suffix = esc(_tg("tg_pnl_usdt", lang))
+        lines.append(_line_i18n("tg_lbl_pnl", f"{pnl} {suffix}", lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
@@ -182,13 +281,16 @@ def render_entry_skipped(
     side: str | None,
     reason: str,
     reason_code: str | None = None,
+    lang: str = "en",
 ) -> str:
-    human = esc(reason)
-    if reason_code and reason_code != reason:
-        human = f"{human} <i>({esc(reason_code)})</i>"
+    title_key = "tg_entry_expired" if reason_code == "entry_expired" else "tg_entry_skipped"
     lines = [
-        _header("⚠️", "Entry skipped", symbol, side),
-        _line("Reason", human),
+        _header("⚠️", _tg(title_key, lang), symbol, side, lang=lang),
+        _line_i18n(
+            "tg_lbl_reason",
+            _reason_value_html(reason, lang, reason_code=reason_code),
+            lang,
+        ),
         _footer(signal_id),
     ]
     return "\n".join(x for x in lines if x)
@@ -199,10 +301,16 @@ def render_missed_signal(
     signal_id: str,
     symbol: str,
     reason: str,
+    reason_code: str | None = None,
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("⚠️", "Missed signal", symbol),
-        _line("Reason", esc(reason)),
+        _header("⚠️", _tg("tg_missed_signal", lang), symbol, lang=lang),
+        _line_i18n(
+            "tg_lbl_reason",
+            _reason_value_html(reason, lang, reason_code=reason_code),
+            lang,
+        ),
         _footer(signal_id),
     ]
     return "\n".join(x for x in lines if x)
@@ -215,56 +323,69 @@ def render_position_mismatch(
     kind: str,
     local_qty: float | None = None,
     venue_qty: float | None = None,
+    lang: str = "en",
 ) -> str:
-    title = "Position mismatch"
-    lines = [_header("🔍", title, symbol)]
+    lines = [_header("🔍", _tg("tg_position_mismatch", lang), symbol, lang=lang)]
     if kind == "venue_flat" and local_qty is not None:
-        lines.append(_line("Local", fmt_number(local_qty)))
-        lines.append(_line("Venue", "0"))
+        lines.append(_line_i18n("tg_lbl_local", _ltr(fmt_number(local_qty)), lang))
+        lines.append(_line_i18n("tg_lbl_venue", _ltr("0"), lang))
     elif local_qty is not None and venue_qty is not None:
-        lines.append(_line("Local", fmt_number(local_qty)))
-        lines.append(_line("Venue", fmt_number(venue_qty)))
+        lines.append(_line_i18n("tg_lbl_local", _ltr(fmt_number(local_qty)), lang))
+        lines.append(_line_i18n("tg_lbl_venue", _ltr(fmt_number(venue_qty)), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
 
-def render_unprotected_position(*, signal_id: str, symbol: str) -> str:
+def render_unprotected_position(*, signal_id: str, symbol: str, lang: str = "en") -> str:
     lines = [
-        _header("🔍", "No stop loss", symbol),
-        _line("Status", "Open without resting SL"),
+        _header("🔍", _tg("tg_unprotected_title", lang), symbol, lang=lang),
+        _line_i18n("tg_lbl_status", esc(_tg("tg_status_unprotected", lang)), lang),
         _footer(signal_id),
     ]
     return "\n".join(x for x in lines if x)
 
 
-def render_venue_closed_site_open(*, signal_id: str, symbol: str) -> str:
+def render_venue_closed_site_open(*, signal_id: str, symbol: str, lang: str = "en") -> str:
     lines = [
-        _header("🔍", "Site still open", symbol),
-        _line("State", "Closed on venue, open on MyTraderBot"),
+        _header("🔍", _tg("tg_venue_closed_site_open", lang), symbol, lang=lang),
+        _line_i18n("tg_lbl_state", esc(_tg("tg_state_venue_closed", lang)), lang),
         _footer(signal_id),
     ]
     return "\n".join(x for x in lines if x)
 
 
-def render_mtb_unreachable(*, failures: int = 0, error: str = "") -> str:
-    detail = esc(error[:200]) if error else "walk failed"
-    return f"📡 <b>MyTraderBot unreachable</b>\n<b>Failures</b>  {failures}\n<b>Error</b>  {detail}"
+def render_mtb_unreachable(*, failures: int = 0, error: str = "", lang: str = "en") -> str:
+    detail = esc(error[:200]) if error else esc(_tg("tg_mtb_walk_failed", lang))
+    title = esc(_tg("tg_mtb_unreachable", lang))
+    return (
+        f"📡 <b>{title}</b>\n"
+        f"<b>{esc(_tg('tg_lbl_failures', lang))}</b>  {_ltr(str(failures))}\n"
+        f"<b>{esc(_tg('tg_lbl_error', lang))}</b>  {detail}"
+    )
 
 
-def render_mtb_recovered() -> str:
-    return "📡 <b>MyTraderBot recovered</b>\n<b>Status</b>  open-signal walk OK"
+def render_mtb_recovered(*, lang: str = "en") -> str:
+    title = esc(_tg("tg_mtb_recovered", lang))
+    status = esc(_tg("tg_mtb_recovered_status", lang))
+    return f"📡 <b>{title}</b>\n<b>{esc(_tg('tg_lbl_status', lang))}</b>  {status}"
 
 
-def render_trader_heartbeat_missing() -> str:
-    return "💔 <b>Trader heartbeat</b>\n<b>Status</b>  missing (no trader_heartbeat.json)"
+def render_trader_heartbeat_missing(*, lang: str = "en") -> str:
+    title = esc(_tg("tg_trader_heartbeat", lang))
+    status = esc(_tg("tg_heartbeat_missing", lang))
+    return f"💔 <b>{title}</b>\n<b>{esc(_tg('tg_lbl_status', lang))}</b>  {status}"
 
 
-def render_trader_heartbeat_stale(*, age_s: int) -> str:
-    return f"💔 <b>Trader heartbeat</b>\n<b>Status</b>  stale ({age_s}s since last tick)"
+def render_trader_heartbeat_stale(*, age_s: int, lang: str = "en") -> str:
+    title = esc(_tg("tg_trader_heartbeat", lang))
+    status = esc(_tg("tg_heartbeat_stale", lang, age_s=age_s))
+    return f"💔 <b>{title}</b>\n<b>{esc(_tg('tg_lbl_status', lang))}</b>  {status}"
 
 
-def render_trader_heartbeat_recovered() -> str:
-    return "💚 <b>Trader heartbeat</b>\n<b>Status</b>  recovered"
+def render_trader_heartbeat_recovered(*, lang: str = "en") -> str:
+    title = esc(_tg("tg_trader_heartbeat", lang))
+    status = esc(_tg("tg_heartbeat_recovered", lang))
+    return f"💚 <b>{title}</b>\n<b>{esc(_tg('tg_lbl_status', lang))}</b>  {status}"
 
 
 def render_site_close_mirrored(
@@ -273,13 +394,14 @@ def render_site_close_mirrored(
     symbol: str,
     side: str | None,
     detail: str = "",
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("✅", "Site close mirrored", symbol, side),
-        _line("Action", "Flattened on exchange, SL/TP cancelled"),
+        _header("✅", _tg("tg_site_close_mirrored", lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_action", esc(_tg("tg_action_mirror", lang)), lang),
     ]
     if detail:
-        lines.append(_line("Note", esc(detail[:240])))
+        lines.append(_line_i18n("tg_lbl_note", esc(detail[:240]), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
 
@@ -292,12 +414,13 @@ def render_site_close_failed(
     attempt: int,
     wait_s: int,
     error: str,
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("⚠️", "Site close pending", symbol, side),
-        _line("Attempt", str(attempt)),
-        _line("Retry", f"{wait_s}s"),
-        _line("Error", esc(error[:200])),
+        _header("⚠️", _tg("tg_site_close_pending", lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_attempt", _ltr(str(attempt)), lang),
+        _line_i18n("tg_lbl_retry", _ltr(f"{wait_s}s"), lang),
+        _line_i18n("tg_lbl_error", esc(error[:200]), lang),
         _footer(signal_id),
     ]
     return "\n".join(x for x in lines if x)
@@ -309,22 +432,35 @@ def render_site_close_dry_run(
     symbol: str,
     side: str | None,
     detail: str = "",
+    lang: str = "en",
 ) -> str:
     lines = [
-        _header("🧪", "Dry-run site close", symbol, side),
-        _line("Action", "Would mirror close on exchange"),
+        _header("🧪", _tg("tg_site_close_dry_run", lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_action", esc(_tg("tg_action_mirror_dry", lang)), lang),
     ]
     if detail:
-        lines.append(_line("Note", esc(detail[:240])))
+        lines.append(_line_i18n("tg_lbl_note", esc(detail[:240]), lang))
     lines.append(_footer(signal_id))
     return "\n".join(x for x in lines if x)
+
+
+def render_digest_header(*, count: int, lang: str = "en", date_label: str | None = None) -> str:
+    title = esc(_tg("tg_digest_title", lang))
+    if date_label:
+        return f"📋 <b>{title}</b> · {esc(date_label)}"
+    events = esc(_tg("tg_digest_events", lang, count=count))
+    return f"📋 <b>{title}</b> · {events}"
+
+
+def render_digest_more_extra(*, extra: int, lang: str = "en") -> str:
+    return esc(_tg("tg_digest_more", lang, count=extra))
 
 
 def strip_html(text: str) -> str:
     return html.unescape(_TAG_RE.sub("", text or ""))
 
 
-def render_samples() -> dict[str, str]:
+def render_samples(lang: str = "en") -> dict[str, str]:
     """Sample rendered messages (for docs/tests)."""
     sid = "7f3c9a12-b4e8-4d1c-9f02-8e5d6c7a1b90"
     sym = "RAY/USDT"
@@ -336,6 +472,7 @@ def render_samples() -> dict[str, str]:
         side=side_short,
         reason="Max open trades (3/3)",
         reason_code="max_open_trades",
+        lang=lang,
     )
     skip_link = render_entry_skipped(
         signal_id="d92f1103-bb44",
@@ -343,6 +480,7 @@ def render_samples() -> dict[str, str]:
         side="long",
         reason="Symbol not in allowlist",
         reason_code="symbol_filtered",
+        lang=lang,
     )
     skip_avax = render_entry_skipped(
         signal_id="e05a3371-cc55",
@@ -350,11 +488,12 @@ def render_samples() -> dict[str, str]:
         side="long",
         reason="Margin below minimum",
         reason_code="insufficient_margin",
+        lang=lang,
     )
     digest_note = "\n".join(
         [
-            "📋 <b>Digest</b> · 2025-12-03",
-            "<b>Skips</b>",
+            render_digest_header(count=3, lang=lang, date_label="2025-12-03"),
+            f"<b>{esc(_tg('tg_digest_skips', lang))}</b>",
             skip_ray,
             skip_link,
             skip_avax,
@@ -372,6 +511,7 @@ def render_samples() -> dict[str, str]:
             size=142.5,
             notional_usd=188.87,
             leverage=5,
+            lang=lang,
         ),
         "tp_hit": render_tp_hit(
             signal_id=sid,
@@ -381,6 +521,7 @@ def render_samples() -> dict[str, str]:
             closed_qty=71.25,
             remaining_qty=71.25,
             price=1.2687,
+            lang=lang,
         ),
         "sl_hit": render_sl_hit(
             signal_id="9a8b7c6d-1111",
@@ -388,19 +529,23 @@ def render_samples() -> dict[str, str]:
             side=side_short,
             qty=142.5,
             price=1.5523,
+            lang=lang,
         ),
         "position_closed": render_position_closed(
             signal_id=sid,
             symbol=sym,
             side=side_short,
             reason="TP1 on exchange",
+            reason_code="tp1_exchange",
             pnl_usdt=4.02,
+            lang=lang,
         ),
         "site_close_mirror": render_site_close_mirrored(
             signal_id="f1e2d3c4-2222",
             symbol="SOL/USDT",
             side="long",
             detail="MyTraderBot marked closed; mirrored flatten on Binance USDT-M",
+            lang=lang,
         ),
         "entry_skipped": render_entry_skipped(
             signal_id="c41e8820-aa01",
@@ -408,6 +553,7 @@ def render_samples() -> dict[str, str]:
             side=side_short,
             reason="Duplicate signal within coalesce window",
             reason_code="duplicate_signal",
+            lang=lang,
         ),
         "entry_expired": render_entry_skipped(
             signal_id="b9e8f7a6-3333",
@@ -415,6 +561,7 @@ def render_samples() -> dict[str, str]:
             side="long",
             reason="Entry order expired after 3600s",
             reason_code="entry_expired",
+            lang=lang,
         ),
         "position_mismatch": render_position_mismatch(
             signal_id="a1b2c3d4-4444",
@@ -422,21 +569,25 @@ def render_samples() -> dict[str, str]:
             kind="qty_drift",
             local_qty=142.5,
             venue_qty=140.0,
+            lang=lang,
         ),
         "unprotected_position": render_unprotected_position(
             signal_id="5e6f7a8b-5555",
             symbol=sym,
+            lang=lang,
         ),
         "venue_closed_site_open": render_venue_closed_site_open(
             signal_id="6f7a8b9c-6666",
             symbol=sym,
+            lang=lang,
         ),
         "mtb_unreachable": render_mtb_unreachable(
             failures=3,
             error="GET /api/open-signals: Connection timed out (10s)",
+            lang=lang,
         ),
-        "mtb_recovered": render_mtb_recovered(),
-        "heartbeat_down": render_trader_heartbeat_stale(age_s=127),
-        "heartbeat_recovered": render_trader_heartbeat_recovered(),
+        "mtb_recovered": render_mtb_recovered(lang=lang),
+        "heartbeat_down": render_trader_heartbeat_stale(age_s=127, lang=lang),
+        "heartbeat_recovered": render_trader_heartbeat_recovered(lang=lang),
         "digest_note": digest_note,
     }

@@ -154,6 +154,7 @@ class TelegramNotifier:
         self._pending_confirm: dict[int, dict[str, Any]] = {}
         self._close_asks: dict[str, dict[str, Any]] = {}
         self._chat_lang: dict[int, str] = dict(chat_languages or {})
+        self._data_dir: Path | None = Path(data_dir) if data_dir is not None else None
         self._rate: dict[int, list[float]] = {}
         self._outbox = None
         if use_outbox and token and data_dir is not None:
@@ -353,6 +354,10 @@ class TelegramNotifier:
         return {}
 
     def _lang(self, chat_id: int) -> str:
+        if self._data_dir is not None:
+            from signalpilot.notify.telegram_lang import resolve_chat_language
+
+            return resolve_chat_language(self._data_dir, chat_id)
         return self._chat_lang.get(chat_id, "en")
 
     def build_report_text(self, chat_id: int) -> str:

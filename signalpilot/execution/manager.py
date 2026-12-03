@@ -340,12 +340,16 @@ class ExecutionManager:
             info = parse_from_exception(reason_text.split(":", 1)[-1])
             code = info.official_code or reason_text[:80]
             extra = f"create_order:{code}"
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        lang = alert_lang_for_config(self.config)
         text = tpl.render_entry_skipped(
             signal_id=signal.id,
             symbol=sym,
             side=side,
             reason=reason_text,
             reason_code=code,
+            lang=lang,
         )
         try:
             alerts.alert("entry_skipped", signal.id, text, extra=extra)

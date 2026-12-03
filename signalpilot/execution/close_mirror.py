@@ -252,6 +252,11 @@ class SiteCloseMirror:
         except Exception as exc:  # noqa: BLE001
             logger.warning("close mirror operator audit failed: %s", exc)
 
+    def _alert_lang(self) -> str:
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        return alert_lang_for_config(self.config)
+
     def _notify(self, text: str) -> None:
         if self.notify is None:
             return
@@ -499,12 +504,14 @@ class SiteCloseMirror:
         if self.dry_run:
             self._write(sid, state="dry_run", result="dry_run", done_at=_iso(now))
             self._audit(AUDIT_REASON + "_dry_run", sid, why)
+            lang = self._alert_lang()
             self._notify(
                 tpl.render_site_close_dry_run(
                     signal_id=sid,
                     symbol=sym,
                     side=side,
                     detail=why,
+                    lang=lang,
                 )
             )
             return {"signal_id": sid, "ok": True, "action": "dry_run"}
@@ -526,12 +533,14 @@ class SiteCloseMirror:
                 attempts=int(row.get("attempts") or 0) + 1,
             )
             self._audit(AUDIT_REASON, sid, why)
+            lang = self._alert_lang()
             self._notify(
                 tpl.render_site_close_mirrored(
                     signal_id=sid,
                     symbol=sym,
                     side=side,
                     detail=why,
+                    lang=lang,
                 )
             )
             return {"signal_id": sid, "ok": True, "action": "closed"}
@@ -546,6 +555,7 @@ class SiteCloseMirror:
         )
         self._audit(AUDIT_REASON + "_retry", sid, f"{why} attempt={attempts} error={reason}")
         if attempts == 1 or attempts % 5 == 0:
+            lang = self._alert_lang()
             self._notify(
                 tpl.render_site_close_failed(
                     signal_id=sid,
@@ -554,6 +564,7 @@ class SiteCloseMirror:
                     attempt=attempts,
                     wait_s=int(wait),
                     error=reason,
+                    lang=lang,
                 )
             )
         return {"signal_id": sid, "ok": False, "action": "retry", "wait": wait}

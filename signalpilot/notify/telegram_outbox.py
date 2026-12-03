@@ -12,6 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from signalpilot.notify import templates as tpl
+from signalpilot.notify.telegram_lang import resolve_chat_language
 from signalpilot.notify.templates import strip_html
 
 if TYPE_CHECKING:
@@ -28,6 +30,10 @@ PRUNE_AFTER_SEC = 3 * 86400.0
 LOOP_INTERVAL_SEC = 0.25
 DIGEST_CHAR_CAP = 3500
 MAX_ATTEMPTS = 10
+ALERT_INFO_TTL_SEC = 86400.0
+_ALERT_FOREVER_KINDS = frozenset(
+    {"entry_filled", "tp_hit", "sl_hit", "position_closed"}
+)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS outbox (
@@ -53,6 +59,10 @@ CREATE TABLE IF NOT EXISTS chat_rate (
     last_sent_at REAL NOT NULL DEFAULT 0,
     minute_window_start REAL NOT NULL DEFAULT 0,
     minute_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS alert_keys (
+    key TEXT PRIMARY KEY,
+    sent_at REAL NOT NULL
 );
 """
 
@@ -219,6 +229,8 @@ class TelegramOutbox:
             "AND COALESCE(sent_at, created_at) < ?",
             (cutoff,),
         )
+        info_cutoff = now - ALERT_INFO_TTL_SEC
+        conn.execute("DELETE FROM alert_keys WHERE sent_at < ?", (info_cutoff,))
 
     def _rate_allows(self, conn: sqlite3.Connection, chat_id: int, now: float) -> bool:
         row = conn.execute(
@@ -341,6 +353,39 @@ class TelegramOutbox:
             conn.rollback()
             raise
 
+    def alert_key_seen(self, key: str, kind: str) -> bool:
+        now = _now(self._clock)
+        try:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT sent_at FROM alert_keys WHERE key = ?", (key,)
+            ).fetchone()
+            if row is None:
+                return False
+            if kind in _ALERT_FOREVER_KINDS:
+                return True
+            sent_at = float(row["sent_at"] or 0)
+            if now - sent_at > ALERT_INFO_TTL_SEC:
+                conn.execute("DELETE FROM alert_keys WHERE key = ?", (key,))
+                conn.commit()
+                return False
+            return True
+        except sqlite3.Error as exc:
+            logger.warning("alert_keys lookup failed: %s", exc)
+            return False
+
+    def record_alert_key(self, key: str, kind: str) -> None:
+        now = _now(self._clock)
+        try:
+            conn = self._connect()
+            conn.execute(
+                "INSERT OR REPLACE INTO alert_keys (key, sent_at) VALUES (?, ?)",
+                (key, now),
+            )
+            conn.commit()
+        except sqlite3.Error as exc:
+            logger.warning("alert_keys insert failed: %s", exc)
+
     def _build_payload(
         self, batch: dict[str, Any]
     ) -> tuple[str, str | None, dict[str, Any] | None]:
@@ -349,18 +394,20 @@ class TelegramOutbox:
         parse_mode = batch.get("parse_mode")
         markup_json = batch.get("reply_markup_json")
         reply_markup = json.loads(markup_json) if markup_json else None
+        chat_id = int(batch.get("chat_id") or 0)
+        lang = resolve_chat_language(self.db_path.parent, chat_id)
         if coalesce and len(texts) > 1:
-            header = f"📋 <b>Digest</b> · {len(texts)} events"
+            header = tpl.render_digest_header(count=len(texts), lang=lang)
             lines = [header]
-            for t in texts:
-                line = strip_html(t) if parse_mode == "HTML" else t
+            for piece in texts:
+                line = strip_html(piece) if parse_mode == "HTML" else piece
                 lines.append(line)
             body = "\n".join(lines)
             if len(body) > DIGEST_CHAR_CAP:
                 kept: list[str] = [header]
                 n = 0
-                for t in texts:
-                    line = strip_html(t) if parse_mode == "HTML" else t
+                for piece in texts:
+                    line = strip_html(piece) if parse_mode == "HTML" else piece
                     candidate = "\n".join(kept + [line])
                     if len(candidate) > DIGEST_CHAR_CAP - 40:
                         break
@@ -368,7 +415,7 @@ class TelegramOutbox:
                     n += 1
                 extra = len(texts) - n
                 if extra > 0:
-                    kept.append(f"… +{extra} more")
+                    kept.append(f"… {tpl.render_digest_more_extra(extra=extra, lang=lang)}")
                 body = "\n".join(kept)
             return body, "HTML", None
         text = texts[0]
@@ -386,6 +433,7 @@ class TelegramOutbox:
         batch = batches[0]
         ids: list[int] = batch["ids"]
         chat_id = int(batch["chat_id"])
+        batch["chat_id"] = chat_id
         text, parse_mode, reply_markup = self._build_payload(batch)
         html_retry = int(batch.get("html_retry") or 0)
         result = notifier._deliver_send_message(  # noqa: SLF001

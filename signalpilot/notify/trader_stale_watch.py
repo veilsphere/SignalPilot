@@ -47,19 +47,25 @@ class TraderStaleWatcher:
             self._stale_alerted = False
             return
         age = heartbeat_age_seconds(heartbeat_path(self.data_dir))
+        lang = self._alert_lang()
         if age is None:
             if not self._stale_alerted:
-                self._send(tpl.render_trader_heartbeat_missing())
+                self._send(tpl.render_trader_heartbeat_missing(lang=lang))
                 self._stale_alerted = True
             return
         if age > self.stale_after_s:
             if not self._stale_alerted:
-                self._send(tpl.render_trader_heartbeat_stale(age_s=int(age)))
+                self._send(tpl.render_trader_heartbeat_stale(age_s=int(age), lang=lang))
                 self._stale_alerted = True
             return
         if self._stale_alerted:
-            self._send(tpl.render_trader_heartbeat_recovered())
+            self._send(tpl.render_trader_heartbeat_recovered(lang=lang))
             self._stale_alerted = False
+
+    def _alert_lang(self) -> str:
+        from signalpilot.notify.telegram_lang import resolve_chat_language
+
+        return resolve_chat_language(self.data_dir, 0)
 
     def _trader_expected_running(self) -> bool:
         unit = (os.environ.get(ENV_TRADER_UNIT) or "").strip()

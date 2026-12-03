@@ -11,6 +11,8 @@ from collections.abc import Iterator
 
 import pytest
 
+pytest_plugins = ["tests.test_reconciler"]
+
 
 @pytest.fixture(autouse=True)
 def _isolate_env_file() -> Iterator[None]:

@@ -590,6 +590,17 @@ def set_lang(request: Request, code: str) -> RedirectResponse:
         httponly=False,
         samesite="lax",
     )
+    data_dir = getattr(request.app.state, "data_dir", None)
+    if data_dir is not None:
+        try:
+            from signalpilot.notify.telegram_lang import set_operator_language
+
+            config_path: Path = request.app.state.config_path
+            cfg = load_app_config(config_path if config_path.is_file() else None)
+            chat_ids = list(cfg.notifications.telegram_chat_ids or [])
+            set_operator_language(data_dir, lang, chat_ids)
+        except Exception:
+            logger.warning("could not persist dashboard language for telegram", exc_info=True)
     return resp
 
 

@@ -516,13 +516,16 @@ class FillMonitor:
                 alerts = getattr(self.manager, "trade_alerts", None)
                 if alerts is not None:
                     from signalpilot.notify import templates as tpl
+                    from signalpilot.notify.telegram_lang import alert_lang_for_config
 
+                    lang = alert_lang_for_config(cfg)
                     text = tpl.render_entry_skipped(
                         signal_id=sid,
                         symbol=sym or "?",
                         side=None,
                         reason=f"Entry order expired after {int(age)}s",
                         reason_code="entry_expired",
+                        lang=lang,
                     )
                     try:
                         alerts.alert("entry_skipped", sid, text, extra="entry_expired")
