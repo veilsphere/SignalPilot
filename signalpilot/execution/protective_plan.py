@@ -14,6 +14,7 @@ from signalpilot.exchange.precision import (
     snap_to_increment,
 )
 
+
 def _ceil_to_step(qty: float, step: Any, fallback: float) -> float:
     """Smallest step multiple >= qty, ignoring float noise (3.0000000001 -> 3)."""
     nearest = snap_to_increment(qty, step, mode="nearest")
@@ -24,17 +25,53 @@ def _ceil_to_step(qty: float, step: Any, fallback: float) -> float:
 
 
 def _tp_portions(n: int, split: str, custom: list[float] | None) -> list[float]:
+    """Split position qty across N TP prices using *config* ``tp.split``.
+
+    Payload ``portion`` fields from MTB are intentionally ignored: they may not
+    sum to 1.0 (legacy ladders used [1.0, 0.33, 0.33]) and the publisher no
+    longer recalculates them in legacy_single_tp mode. Local config owns sizing.
+    """
     if n <= 0:
         return []
     if split == "custom" and custom:
-        if abs(sum(custom) - 1.0) > 1e-9 or len(custom) != n:
-            raise ValueError("custom_portions must match TP count and sum to 1.0")
-        return list(custom)
+        if abs(sum(custom) - 1.0) <= 1e-9 and len(custom) == n:
+            return list(custom)
+        # MTB may send 1/2/4+ TPs against a 3-way custom config — fall back to
+        # even so SL/TP placement still runs (never raise out of the planner).
+        return [1.0 / n] * n
     if split == "first_heavy":
+        if n == 1:
+            return [1.0]
         first = 0.5
         rest = (1.0 - first) / (n - 1)
         return [first] + [rest] * (n - 1)
     return [1.0 / n] * n
+
+
+def _tp_profit_distance(side: str, entry: float, tp_px: float) -> float:
+    """Distance from entry toward profit (positive when TP is on the correct side)."""
+    if side == "long":
+        return tp_px - entry
+    if side == "short":
+        return entry - tp_px
+    return 0.0
+
+
+def _merge_equal_tp_slices(
+    slices: list[tuple[int, float, float]],
+) -> list[tuple[int, float, float]]:
+    """Collapse identical snapped prices into one order; sum qtys, keep min leg index."""
+    if not slices:
+        return []
+    out: list[list[float]] = [[float(slices[0][0]), slices[0][1], slices[0][2]]]
+    for leg_i, qty, px in slices[1:]:
+        prev = out[-1]
+        if abs(prev[2] - px) <= 1e-12 * max(1.0, abs(px)):
+            prev[0] = min(prev[0], float(leg_i))
+            prev[1] += qty
+        else:
+            out.append([float(leg_i), qty, px])
+    return [(int(leg), qty, px) for leg, qty, px in out]
 
 
 @dataclass(frozen=True)
@@ -131,7 +168,6 @@ def plan_protective_orders(
         else:
             stop_out = PlannedStop(qty=stop_qty, price=stop_px)
 
-    portions = _tp_portions(len(tp_prices), tp_split, tp_custom)
     min_amt = float(getattr(info, "min_amount", 0.0) or 0.0) if info else 0.0
     one_lot = min_amt > 0 and abs(position_qty - min_amt) < 1e-12
 
@@ -143,13 +179,9 @@ def plan_protective_orders(
             stop=stop_out, stop_reject=stop_reject, take_profits=[], tp_reject=None
         )
 
-    valid_slices: list[tuple[int, float, float]] = []
-    remaining = position_qty
-    for i, (tp_price, portion) in enumerate(zip(tp_prices, portions, strict=False)):
-        tp_qty = position_qty * portion if i < len(portions) - 1 else remaining
-        remaining = max(0.0, remaining - tp_qty)
-        if tp_qty <= 0:
-            continue
+    # Snap + side-check using payload prices as given (never recompute/halve levels).
+    snapped: list[tuple[int, float]] = []
+    for i, tp_price in enumerate(tp_prices):
         ok, tp_px, reason = _snap_price_strict(
             float(tp_price), info, side=side, kind="take_profit"
         )
@@ -158,6 +190,19 @@ def plan_protective_orders(
             continue
         if not _tp_on_correct_side(side, entry_avg, tp_px):
             tp_reject = "tp_wrong_side"
+            continue
+        snapped.append((i + 1, tp_px))
+
+    # Nearest-to-furthest in the profit direction (unordered payloads).
+    snapped.sort(key=lambda t: (_tp_profit_distance(side, entry_avg, t[1]), t[0]))
+
+    portions = _tp_portions(len(snapped), tp_split, tp_custom)
+    sized: list[tuple[int, float, float]] = []
+    remaining = position_qty
+    for i, ((leg_index, tp_px), portion) in enumerate(zip(snapped, portions, strict=False)):
+        tp_qty = position_qty * portion if i < len(portions) - 1 else remaining
+        remaining = max(0.0, remaining - tp_qty)
+        if tp_qty <= 0:
             continue
         if info is not None:
             asnap = snap_amount_for_market(tp_qty, info)
@@ -169,35 +214,34 @@ def plan_protective_orders(
             tp_qty = asnap.amount
         if min_amt > 0 and tp_qty < min_amt:
             continue
-        valid_slices.append((i, tp_qty, tp_px))
+        sized.append((leg_index, tp_qty, tp_px))
+
+    # Equal prices (or equal after tick snap) → one order with summed qty.
+    valid_slices = _merge_equal_tp_slices(sized)
 
     # Collapse to one full-qty TP only when the position is a single lot,
     # or every split slice was below min size (valid_slices empty).
-    collapse_to_single = one_lot or (len(tp_prices) > 1 and not valid_slices and min_amt > 0)
+    collapse_to_single = one_lot or (len(snapped) > 1 and not valid_slices and min_amt > 0)
     if collapse_to_single:
-        # Single full-qty TP at the first price still on the correct side.
-        for idx, raw_px in enumerate(tp_prices):
-            ok, tp_px, _ = _snap_price_strict(
-                float(raw_px), info, side=side, kind="take_profit"
-            )
-            if ok and tp_px is not None and _tp_on_correct_side(side, entry_avg, tp_px):
-                full_qty = stop_qty
-                if info is not None:
-                    fsnap = snap_amount_for_market(position_qty, info)
-                    if fsnap.ok and fsnap.amount is not None:
-                        full_qty = fsnap.amount
-                tps = [PlannedTakeProfit(leg_index=idx + 1, qty=full_qty, price=tp_px)]
-                break
+        # Single full-qty TP at the nearest correct-side price (after sort).
+        for leg_index, tp_px in snapped:
+            full_qty = stop_qty
+            if info is not None:
+                fsnap = snap_amount_for_market(position_qty, info)
+                if fsnap.ok and fsnap.amount is not None:
+                    full_qty = fsnap.amount
+            tps = [PlannedTakeProfit(leg_index=leg_index, qty=full_qty, price=tp_px)]
+            break
         if not tps and not tp_reject:
             tp_reject = "tp_no_valid_single_lot"
     else:
         allocated = 0.0
-        for i, tp_qty, tp_px in valid_slices:
+        for leg_index, tp_qty, tp_px in valid_slices:
             if allocated + tp_qty > position_qty + 1e-12:
                 tp_qty = max(0.0, position_qty - allocated)
             if tp_qty <= 0:
                 continue
-            tps.append(PlannedTakeProfit(leg_index=i + 1, qty=tp_qty, price=tp_px))
+            tps.append(PlannedTakeProfit(leg_index=leg_index, qty=tp_qty, price=tp_px))
             allocated += tp_qty
 
     return ProtectivePlan(

@@ -186,20 +186,8 @@ class LifecycleReconciler:
                 follow=self.manager._follow_api(),
             )
             if near:
-                if self._entry_skip_already_alerted(signal.id):
-                    continue
-                self._trade_alert(
-                    "missed_signal",
-                    signal.id,
-                    tpl.render_missed_signal(
-                        signal_id=signal.id,
-                        symbol=signal.symbol or "?",
-                        reason=near,
-                        lang=lang,
-                    ),
-                    extra=near,
-                )
-                out["alerts"] += 1
+                # Waiting for price / past TP1 / sticky not-near is an entry skip,
+                # not a "missed" signal. Manager already owns that alert path.
                 continue
             if self.reentry_enabled and self.manager.state.value == "running":
                 result = self.manager.handle_signal_opened(venue_sig)

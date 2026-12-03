@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -18,6 +19,22 @@ CB_REASON = "circuit_breaker_tripped"
 CB_DETAIL_KEY = "circuit_breaker"
 META_EVENTS = "circuit_breaker.events"
 META_TRIPPED_AT = "circuit_breaker.tripped_at"
+
+_BALANCE = re.compile(r"insufficient\s+(balance|margin)|balance insufficient|200004", re.I)
+_AUTH = re.compile(
+    r"unauthorized|forbidden|invalid\s+api|permission|api.?key|400001|400003|400006|400007",
+    re.I,
+)
+_TIMEOUT = re.compile(
+    r"timeout|timed\s+out|connection\s+reset|network|temporarily unavailable",
+    re.I,
+)
+_BENIGN_DEFINITE = re.compile(
+    r"increment invalid|invalid size|below[_ ]min|min[_ ](amount|size)|precision|"
+    r"order size|price.*invalid|already\s+(closed|filled|canceled|cancelled)|"
+    r"position.*exist|no\s+position|reduceOnly|400100|300000",
+    re.I,
+)
 
 
 def _get_meta(conn: sqlite3.Connection, key: str) -> str | None:
@@ -34,21 +51,87 @@ def _set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.commit()
 
 
-def _load_events(conn: sqlite3.Connection) -> list[float]:
+def _load_events(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     raw = _get_meta(conn, META_EVENTS)
     if not raw:
         return []
     try:
         data = json.loads(raw)
-        if isinstance(data, list):
-            return [float(x) for x in data if isinstance(x, (int, float))]
+        if not isinstance(data, list):
+            return []
+        out: list[dict[str, Any]] = []
+        for item in data:
+            if isinstance(item, (int, float)):
+                out.append({"t": float(item), "signal_id": None})
+            elif isinstance(item, dict) and "t" in item:
+                out.append(
+                    {
+                        "t": float(item["t"]),
+                        "signal_id": str(item["signal_id"]) if item.get("signal_id") else None,
+                    }
+                )
+        return out
     except Exception:
         return []
-    return []
 
 
-def _save_events(conn: sqlite3.Connection, events: list[float]) -> None:
+def _save_events(conn: sqlite3.Connection, events: list[dict[str, Any]]) -> None:
     _set_meta(conn, META_EVENTS, json.dumps(events))
+
+
+def is_systemic_order_failure(
+    *,
+    definite: bool = False,
+    venue_info: Any | None = None,
+    detail: str | None = None,
+) -> bool:
+    """True for failures that should trip the breaker (balance/auth/429/5xx/network).
+
+    Per-order definite rejects (size/price/precision/min-size, already-closed) and
+    benign cancel races do not count.
+    """
+    text = str(detail or "")
+    http_status = getattr(venue_info, "http_status", None) if venue_info is not None else None
+    official = str(getattr(venue_info, "official_code", None) or "") if venue_info else ""
+    msg = str(getattr(venue_info, "message", None) or "") if venue_info else ""
+    blob = " ".join(x for x in (text, msg, official) if x)
+
+    if venue_info is not None and bool(getattr(venue_info, "is_rate_limited", False)):
+        return True
+    if http_status == 429 or official in {"429", "429000", "1015"}:
+        return True
+    if isinstance(http_status, int) and http_status >= 500:
+        return True
+    if _BALANCE.search(blob) or official == "200004":
+        return True
+    if _AUTH.search(blob):
+        return True
+    if _TIMEOUT.search(blob):
+        return True
+    definite_flag = definite or (
+        venue_info is not None and bool(getattr(venue_info, "is_definite_reject", False))
+    )
+    if definite_flag:
+        if _BENIGN_DEFINITE.search(blob):
+            return False
+        # Unknown definite business reject: still treat as non-systemic unless matched above.
+        return False
+    # Ambiguous / non-definite failure (often network) counts as systemic.
+    return bool(blob.strip())
+
+
+def should_count_order_failure(
+    *,
+    outcome: str,
+    definite: bool = False,
+    venue_info: Any | None = None,
+    detail: str | None = None,
+) -> bool:
+    if outcome not in ("failure", "rejected"):
+        return False
+    return is_systemic_order_failure(
+        definite=definite, venue_info=venue_info, detail=detail
+    )
 
 
 def record_circuit_failure(
@@ -56,14 +139,25 @@ def record_circuit_failure(
     *,
     safety: SafetyConfig,
     kind: str,
+    signal_id: str | None = None,
 ) -> int:
-    """Append one failure timestamp; return count within the rolling window."""
+    """Append one failure; count each signal at most once per rolling window."""
     if not safety.circuit_breaker:
         return 0
     now = time.time()
     window = float(safety.circuit_breaker_window_seconds)
-    events = [t for t in _load_events(conn) if now - t <= window]
-    events.append(now)
+    events = [e for e in _load_events(conn) if now - float(e["t"]) <= window]
+    sid = str(signal_id) if signal_id else None
+    if sid:
+        for e in events:
+            if e.get("signal_id") == sid:
+                storage_audit(
+                    conn,
+                    action="circuit_failure_deduped",
+                    detail=f"{kind} signal={sid} count={len(events)}",
+                )
+                return len(events)
+    events.append({"t": now, "signal_id": sid})
     _save_events(conn, events)
     storage_audit(conn, action="circuit_failure", detail=f"{kind} count={len(events)}")
     return len(events)

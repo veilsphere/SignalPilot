@@ -542,13 +542,23 @@ def test_reduce_floors_to_whole_lots(env) -> None:  # type: ignore[no-untyped-de
 # -- lot size / PEPE ---------------------------------------------------------------------------
 
 def test_one_lot_position_gets_single_tp_but_three_lots_get_a_ladder() -> None:
-    pepe = _lot_info("PEPE/USDT", step=520000.0)
+    pepe = MarketInfo(
+        symbol="PEPE/USDT",
+        base="PEPE",
+        quote="USDT",
+        amount_step=520000.0,
+        price_step=1e-10,
+        min_amount=520000.0,
+        amount_increment="520000",
+        price_increment="0.0000000001",
+    )
     kw = dict(side="short", entry_avg=3.471e-06, stop_raw=3.87e-06,
               tp_prices=[3.17e-06, 2.87e-06, 2.57e-06], info=pepe, tp_split="even", tp_custom=None)
     one = plan_protective_orders(position_qty=520000.0, **kw)
     assert len(one.take_profits) == 1 and one.take_profits[0].qty == 520000.0
     three = plan_protective_orders(position_qty=1560000.0, **kw)
     assert [t.qty for t in three.take_profits] == [520000.0] * 3
+    assert len({t.price for t in three.take_profits}) == 3
 
 
 def test_repair_stop_rounds_up_to_lot_step(env) -> None:  # type: ignore[no-untyped-def]

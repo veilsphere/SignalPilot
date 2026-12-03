@@ -39,9 +39,13 @@ def test_entry_zone_is_preferred_over_slippage() -> None:
 
 def test_slippage_band_uses_configured_cap_only() -> None:
     sig = _sig(entry=100.0)
-    ok, reason = price_is_near_entry(sig, 100.15, max_slippage_pct=0.15)
+    ok, reason = price_is_near_entry(
+        sig, 100.15, max_slippage_pct=0.15, max_adverse_r=0.0
+    )
     assert ok is True
-    ok, reason = price_is_near_entry(sig, 100.16, max_slippage_pct=0.15)
+    ok, reason = price_is_near_entry(
+        sig, 100.16, max_slippage_pct=0.15, max_adverse_r=0.0
+    )
     assert ok is False and reason == "price_not_near_entry"
 
 

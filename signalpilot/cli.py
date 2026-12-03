@@ -465,11 +465,19 @@ def start(
                 typer.echo(f"  close-mirror: {result}")
             elif event.kind in ("SignalClosed", "SignalCancelled") or (
                 event.kind in ("SignalUpdated", "SignalTargetHit")
-                and event.signal.status in ("closed", "cancelled", "expired", "open", "partial")
+                and event.signal.status in ("closed", "cancelled", "expired")
             ):
                 # Debounced + persisted; the actual close runs from close_mirror.tick().
                 result = close_mirror.observe(event.signal)
                 typer.echo(f"  close-mirror: {result}")
+            elif event.kind in ("SignalUpdated", "SignalTargetHit") and event.signal.status in (
+                "open",
+                "partial",
+            ):
+                # Keep watching-state in sync, but never re-place TPs on revision.
+                close_mirror.observe(event.signal)
+                result = manager.handle_signal_update(event.signal)
+                typer.echo(f"  update: {result}")
 
         try:
             if client is None:

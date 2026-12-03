@@ -6,11 +6,11 @@ import json
 import logging
 import sqlite3
 from enum import StrEnum
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from signalpilot.execution.states import SignalState
 from signalpilot.execution.transition import transition_signal
-from signalpilot.signals.models import NormalizedSignal, normalize_signal
+from signalpilot.signals.models import normalize_signal
 from signalpilot.storage import db as storage
 
 if TYPE_CHECKING:
@@ -129,7 +129,7 @@ def dispatch_vnext(
         transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.queued)
         transition_signal(conn, signal_id=signal.id, from_state=SignalState.queued.value, to_state=SignalState.approved)
         if action == SignalAction.update:
-            return {"ok": True, "action": "UPDATE", "signal_id": signal.id}
+            return manager.handle_signal_update(signal)
         return manager.handle_signal_opened(signal)
 
     return {"ok": False, "reason": "unknown_action"}

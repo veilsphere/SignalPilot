@@ -56,6 +56,9 @@ class EntryConfig(BaseModel):
 
     type: Literal["limit", "market"] = "limit"
     max_slippage_pct: float = Field(default=0.15, ge=0.0)
+    # Adverse-side R fraction (MTB may publish up to ~0.25R from entry). Cap is
+    # max(max_slippage_pct, max_adverse_r * stop_distance_pct), never above 0.25R.
+    max_adverse_r: float = Field(default=0.10, ge=0.0, le=0.25)
     staleness_seconds: int = Field(default=300, ge=0)
     # Cancel resting entry orders with no fill after this many seconds (0 = off).
     unfilled_timeout_seconds: int = Field(default=1800, ge=0)

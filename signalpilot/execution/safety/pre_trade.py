@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any
 
 from signalpilot.config import AppConfig
+from signalpilot.execution.near_entry import adverse_tolerance_pct, entry_reference_price
 from signalpilot.risk.sizing import SizingResult
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
@@ -17,6 +18,14 @@ def _stop_price(signal: NormalizedSignal) -> float | None:
     if raw is None or not math.isfinite(raw):
         return None
     return float(raw)
+
+
+def _is_adverse(signal: NormalizedSignal, last: float, ref: float) -> bool:
+    if signal.side == "long":
+        return last > ref
+    if signal.side == "short":
+        return last < ref
+    return False
 
 
 def check_pre_trade(
@@ -59,9 +68,18 @@ def check_pre_trade(
         return "ticker_unavailable"
     if last is None:
         return "ticker_unavailable"
-    dev = abs(last - entry) / entry * 100.0
-    if dev > safety.max_entry_deviation_pct:
-        return "max_entry_deviation"
+    # Adverse deviation is measured vs the signal entry, not the live sizing price.
+    signal_ref = entry_reference_price(signal) or entry
+    if _is_adverse(signal, last, signal_ref):
+        adverse_pct = abs(last - signal_ref) / signal_ref * 100.0
+        r_tol = adverse_tolerance_pct(
+            signal,
+            max_slippage_pct=config.entry.max_slippage_pct,
+            max_adverse_r=config.entry.max_adverse_r,
+        )
+        cap = max(float(safety.max_entry_deviation_pct), r_tol)
+        if adverse_pct > cap + 1e-12:
+            return "max_entry_deviation"
     notional = float(sizing.notional_usdt or 0.0)
     open_notional = 0.0
     for row in storage.list_open_positions(conn):

@@ -88,6 +88,32 @@ def _tp_leg_index(leg: str) -> int | None:
     return int(leg[2:]) if leg.startswith("tp") and leg[2:].isdigit() else None
 
 
+def _stop_move_allowed(
+    *,
+    side: str,
+    new_sl: float,
+    current_sl: float | None,
+    initial_sl: float | None,
+) -> str | None:
+    """Reject SL moves that widen risk beyond the initial stop.
+
+    MTB may still move the stop inside the initial risk envelope (e.g. after a
+    breakeven lift, a later revision may sit between entry and ``initial_sl``).
+    ``current_sl`` is accepted for call-site logging; the hard guard is initial.
+    """
+    _ = current_sl
+    eps = 1e-12 * max(1.0, abs(new_sl))
+    if side == "long":
+        if initial_sl is not None and new_sl < float(initial_sl) - eps:
+            return "sl_widens_initial"
+        return None
+    if side == "short":
+        if initial_sl is not None and new_sl > float(initial_sl) + eps:
+            return "sl_widens_initial"
+        return None
+    return "unknown_side"
+
+
 class ExecutionManager:
     """Turns accepted signals into exchange orders. Starts in stopped state."""
 
@@ -147,21 +173,34 @@ class ExecutionManager:
             logger.exception("order audit write failed")
 
     def _maybe_trip_circuit_from_order_failure(
-        self, outcome: str, *, definite: bool = False
+        self,
+        outcome: str,
+        *,
+        definite: bool = False,
+        signal_id: str | None = None,
+        venue_info: Any | None = None,
+        detail: str | None = None,
     ) -> None:
         if outcome not in ("failure", "rejected"):
             return
-        if definite and outcome == "rejected":
-            pass  # still count balance / hard rejects
         from signalpilot.execution.safety.circuit_breaker import (
             maybe_trip_circuit_breaker,
             record_circuit_failure,
+            should_count_order_failure,
         )
 
+        if not should_count_order_failure(
+            outcome=outcome,
+            definite=definite,
+            venue_info=venue_info,
+            detail=detail,
+        ):
+            return
         n = record_circuit_failure(
             self.conn,
             safety=self.config.safety,
             kind="order_failure",
+            signal_id=signal_id,
         )
         maybe_trip_circuit_breaker(
             self.conn,
@@ -205,11 +244,13 @@ class ExecutionManager:
         *,
         equity: float,
         limits: MarketLimits | None = None,
+        entry_ref: float | None = None,
     ) -> SizingResult:
         return self.sizer.plan_entry(
             signal,
             equity=equity,
             limits=limits,
+            entry_ref=entry_ref,
             follow_api=self._follow_api(),
             max_portfolio_risk_pct=self.config.risk.max_portfolio_risk_pct,
         )
@@ -499,8 +540,8 @@ class ExecutionManager:
         self.risk_guard.observe_equity(equity)
 
         limits = self._limits_for(symbol)
-        entry_ref = self._entry_ref(signal)
-        sizing = self.plan_entry(signal, equity=equity, limits=limits)
+        entry_ref = self._live_entry_ref(signal, symbol) or self._entry_ref(signal)
+        sizing = self.plan_entry(signal, equity=equity, limits=limits, entry_ref=entry_ref)
         if not sizing.ok or sizing.quantity is None:
             # Already reserved in the book from a prior successful entry.
             # Do not record a skip or reject the queue for a trade that is open.
@@ -705,7 +746,13 @@ class ExecutionManager:
                     http_status=info.http_status,
                     detail=info.safe_text,
                 )
-                self._maybe_trip_circuit_from_order_failure(outcome, definite=definite)
+                self._maybe_trip_circuit_from_order_failure(
+                    outcome,
+                    definite=definite,
+                    signal_id=signal.id,
+                    venue_info=info,
+                    detail=info.safe_text,
+                )
                 reason = "definite_venue_reject" if definite else f"create_order:{exc}"
                 return {"ok": False, "reason": reason}
             order = found
@@ -1093,7 +1140,11 @@ class ExecutionManager:
         return out
 
     def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
-        """Cancel/replace SL at ``signal.sl`` when position exists."""
+        """Cancel/replace SL at ``signal.sl`` when position exists.
+
+        Never loosens a stop vs the working venue SL, and never widens risk past
+        the signal's initial stop.
+        """
         signal = self._venue_signal(signal)
         if signal.sl is None:
             return {"ok": False, "reason": "no_sl_price"}
@@ -1105,11 +1156,41 @@ class ExecutionManager:
             return {"ok": False, "reason": "no_position"}
         qty = float(pos["qty"])
         side = pos.get("side") or signal.side
+        if side not in ("long", "short"):
+            return {"ok": False, "reason": "unknown_side"}
+        new_sl = float(signal.sl)
         old_stops = [
             o
             for o in storage.list_open_orders(self.conn)
             if o.get("signal_id") == signal.id and str(o.get("leg") or "").lower() == "sl"
         ]
+        current_sl = None
+        if old_stops:
+            try:
+                current_sl = float(old_stops[-1].get("price") or 0.0) or None
+            except (TypeError, ValueError):
+                current_sl = None
+        initial = signal.initial_sl
+        if initial is None:
+            initial = current_sl
+        guard = _stop_move_allowed(
+            side=str(side), new_sl=new_sl, current_sl=current_sl, initial_sl=initial
+        )
+        if guard is not None:
+            logger.info(
+                "move_stop rejected signal=%s reason=%s new=%s current=%s initial=%s",
+                signal.id,
+                guard,
+                new_sl,
+                current_sl,
+                initial,
+            )
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_rejected",
+                detail=f"signal={signal.id} reason={guard} new={new_sl}",
+            )
+            return {"ok": False, "reason": guard}
         # Place the new stop BEFORE cancelling the old one: never a window without a stop,
         # and if placement fails the old stop stays in force.
         ok = repair_stop_if_missing(
@@ -1119,7 +1200,7 @@ class ExecutionManager:
             symbol=symbol,
             side=str(side),
             qty=qty,
-            stop_price=float(signal.sl),
+            stop_price=new_sl,
             info=self._market_info(symbol),
         )
         if ok:
@@ -1133,7 +1214,60 @@ class ExecutionManager:
             )
             return {"ok": False, "reason": "sl_placement_failed"}
         storage.append_risk_audit(self.conn, action="move_stop", detail=signal.id)
-        return {"ok": True, "stop": float(signal.sl)}
+        return {"ok": True, "stop": new_sl}
+
+    def handle_signal_update(self, signal: NormalizedSignal) -> dict[str, Any]:
+        """Revision stream for an open position: keep placed TPs; follow tighter SL only."""
+        signal = self._venue_signal(signal)
+        pos = storage.get_position(self.conn, signal.id)
+        if not storage.is_position_open(pos):
+            return {"ok": True, "action": "ignored_no_position"}
+        placed = [
+            o
+            for o in storage.list_open_orders(self.conn)
+            if o.get("signal_id") == signal.id
+            and str(o.get("leg") or "").lower().startswith("tp")
+        ]
+        placed_px = sorted(
+            float(o["price"]) for o in placed if o.get("price") is not None
+        )
+        new_px = sorted(float(tp.price) for tp in signal.tps if tp.price is not None)
+        tps_changed = False
+        if new_px and placed_px:
+            if len(new_px) != len(placed_px) or any(
+                abs(a - b) > 1e-9 * max(1.0, abs(a)) for a, b in zip(new_px, placed_px, strict=True)
+            ):
+                tps_changed = True
+        elif new_px and not placed_px:
+            tps_changed = True
+        if tps_changed:
+            logger.info(
+                "revision tps differ from placed legs for signal=%s; keeping placed TPs "
+                "(placed=%s revision=%s)",
+                signal.id,
+                placed_px,
+                new_px,
+            )
+            storage.append_risk_audit(
+                self.conn,
+                action="revision_tps_kept",
+                detail=f"signal={signal.id} placed={placed_px} revision={new_px}",
+            )
+        out: dict[str, Any] = {
+            "ok": True,
+            "action": "update",
+            "tps_kept": tps_changed or bool(placed_px),
+        }
+        if signal.sl is not None:
+            move = self.handle_move_stop(signal)
+            out["move_stop"] = move
+            if not move.get("ok") and move.get("reason") not in (
+                "sl_widens_initial",
+                "no_position",
+            ):
+                out["ok"] = bool(move.get("ok"))
+                out["reason"] = move.get("reason")
+        return out
 
     def _cancel_signal_orders(
         self, signal_id: str, *, legs: Literal["all", "entry", "protective"] = "all"
@@ -1808,7 +1942,10 @@ class ExecutionManager:
         try:
             last = float(self.adapter.fetch_ticker(symbol).get("last") or 0.0)
             ok, reason = price_is_near_entry(
-                signal, last, max_slippage_pct=self.config.entry.max_slippage_pct
+                signal,
+                last,
+                max_slippage_pct=self.config.entry.max_slippage_pct,
+                max_adverse_r=self.config.entry.max_adverse_r,
             )
         except Exception:
             ok, reason = False, "entry_price_unavailable"
@@ -1868,9 +2005,22 @@ class ExecutionManager:
         if last <= 0:
             return True
         ok, _reason = price_is_near_entry(
-            signal, last, max_slippage_pct=self.config.entry.max_slippage_pct
+            signal,
+            last,
+            max_slippage_pct=self.config.entry.max_slippage_pct,
+            max_adverse_r=self.config.entry.max_adverse_r,
         )
         return ok
+
+    def _live_entry_ref(self, signal: NormalizedSignal, symbol: str) -> float | None:
+        """Prefer live last for sizing/limit so risk_pct matches the fill price."""
+        try:
+            last = float(self.adapter.fetch_ticker(symbol).get("last") or 0.0)
+        except Exception:
+            last = 0.0
+        if last > 0:
+            return last
+        return self._entry_ref(signal)
 
     def _entry_ref(self, signal: NormalizedSignal) -> float | None:
         if signal.entry is not None:

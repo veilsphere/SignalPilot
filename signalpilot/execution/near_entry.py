@@ -15,7 +15,9 @@ REASON_OUTSIDE_ZONE = "price_outside_entry_zone"
 REASON_NOT_NEAR = "price_not_near_entry"
 REASON_NO_REF = "no_entry"
 REASON_PRICE_UNAVAILABLE = "entry_price_unavailable"
+REASON_PAST_TP1 = "entry_past_tp1"
 _AFTER_MAX_AGE = "_after_max_age"
+_MAX_ADVERSE_R_CAP = 0.25
 
 
 def signal_age_seconds(signal: NormalizedSignal, *, now: datetime | None = None) -> float | None:
@@ -62,6 +64,67 @@ def _resolve_stop(signal: NormalizedSignal) -> float | None:
     return value
 
 
+def _tp1_price(signal: NormalizedSignal) -> float | None:
+    if not signal.tps:
+        return None
+    ref = entry_reference_price(signal)
+    if ref is None or signal.side not in ("long", "short"):
+        try:
+            return float(signal.tps[0].price)
+        except (TypeError, ValueError, IndexError):
+            return None
+    best: float | None = None
+    best_dist: float | None = None
+    for tp in signal.tps:
+        try:
+            px = float(tp.price)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(px) or px <= 0:
+            continue
+        if signal.side == "long":
+            if px <= ref:
+                continue
+            dist = px - ref
+        else:
+            if px >= ref:
+                continue
+            dist = ref - px
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best = px
+    return best
+
+
+def stop_distance_pct(signal: NormalizedSignal) -> float | None:
+    ref = entry_reference_price(signal)
+    stop = _resolve_stop(signal)
+    if ref is None or stop is None or ref <= 0:
+        return None
+    return abs(ref - stop) / ref * 100.0
+
+
+def adverse_tolerance_pct(
+    signal: NormalizedSignal,
+    *,
+    max_slippage_pct: float,
+    max_adverse_r: float = 0.10,
+) -> float:
+    """Adverse-side tolerance in percent of entry.
+
+    ``max(max_slippage_pct, max_adverse_r * stop_distance_pct)``, never above
+    ``0.25R``. When stop distance is unknown, falls back to ``max_slippage_pct``.
+    """
+    base = max(0.0, float(max_slippage_pct))
+    r = max(0.0, min(float(max_adverse_r), _MAX_ADVERSE_R_CAP))
+    dist = stop_distance_pct(signal)
+    if dist is None or dist <= 0:
+        return base
+    r_band = r * dist
+    cap = _MAX_ADVERSE_R_CAP * dist
+    return min(max(base, r_band), cap)
+
+
 def _favorable_entry_ref(signal: NormalizedSignal) -> float | None:
     zone = signal.entry_zone
     if zone is not None:
@@ -96,16 +159,36 @@ def _is_favorable_price(signal: NormalizedSignal, price: float, stop: float) -> 
     return stop < price <= ref
 
 
+def _is_adverse_price(signal: NormalizedSignal, price: float, ref: float) -> bool:
+    if signal.side == "long":
+        return price > ref
+    if signal.side == "short":
+        return price < ref
+    return False
+
+
+def _price_past_tp1(signal: NormalizedSignal, price: float) -> bool:
+    tp1 = _tp1_price(signal)
+    if tp1 is None:
+        return False
+    if signal.side == "long":
+        return price >= tp1
+    if signal.side == "short":
+        return price <= tp1
+    return False
+
+
 def price_is_near_entry(
     signal: NormalizedSignal,
     last: float,
     *,
     max_slippage_pct: float,
+    max_adverse_r: float = 0.10,
 ) -> tuple[bool, str | None]:
-    """True when last is inside the entry zone, or within max_slippage_pct of entry.
+    """True when last is inside the entry zone, or within the R-aware adverse band.
 
-    Prefers the signal's entry zone when present. Does not invent a wider band
-    than the configured slippage cap.
+    Adverse = worse than entry for our side (long above / short below). Favorable
+    prices are accepted until the stop. Never enter at or beyond TP1 in profit.
     """
     try:
         price = float(last)
@@ -115,6 +198,9 @@ def price_is_near_entry(
         return False, REASON_PRICE_UNAVAILABLE
 
     stop = _resolve_stop(signal)
+    if _price_past_tp1(signal, price):
+        return False, REASON_PAST_TP1
+
     zone = signal.entry_zone
     if zone is not None:
         try:
@@ -136,10 +222,20 @@ def price_is_near_entry(
         return False, REASON_NO_REF
     if stop is not None and _price_through_stop(signal, price, stop):
         return False, REASON_NOT_NEAR
-    slip_pct = abs(price - ref) / ref * 100.0
-    if slip_pct <= float(max_slippage_pct) + 1e-12:
-        return True, None
     if stop is not None and _is_favorable_price(signal, price, stop):
+        return True, None
+
+    slip_pct = abs(price - ref) / ref * 100.0
+    if not _is_adverse_price(signal, price, ref):
+        # Same as entry or floating noise on the favorable side without a stop.
+        if slip_pct <= float(max_slippage_pct) + 1e-12:
+            return True, None
+        return False, REASON_NOT_NEAR
+
+    tol = adverse_tolerance_pct(
+        signal, max_slippage_pct=max_slippage_pct, max_adverse_r=max_adverse_r
+    )
+    if slip_pct <= tol + 1e-12:
         return True, None
     return False, REASON_NOT_NEAR
 

@@ -360,7 +360,12 @@ def test_follow_api_requires_price_near_entry_even_before_five_minutes(tmp_path:
     mgr.mark_reconciled()
     mgr.start()
     now = datetime.now(UTC)
-    far = _sig(id="far-live", created_at=now, entry=100.0)
+    far = _sig(
+        id="far-live",
+        created_at=now,
+        entry=100.0,
+        tps=[TakeProfitLevel(price=150.0)],
+    )
     broker.set_ticker("BTC/USDT", last=110.0, bid=109.9, ask=110.1)
     result = mgr.handle_signal_opened(far)
     assert result["ok"] is False
@@ -395,7 +400,12 @@ def test_follow_api_after_five_minutes_enters_only_if_still_near(tmp_path: Path)
     mgr.start()
     now = datetime.now(UTC)
     stale = now - timedelta(seconds=400)
-    far = _sig(id="stale-far", created_at=stale, entry=100.0)
+    far = _sig(
+        id="stale-far",
+        created_at=stale,
+        entry=100.0,
+        tps=[TakeProfitLevel(price=150.0)],
+    )
     broker.set_ticker("BTC/USDT", last=110.0, bid=109.9, ask=110.1)
     skipped = mgr.handle_signal_opened(far)
     assert skipped["ok"] is False

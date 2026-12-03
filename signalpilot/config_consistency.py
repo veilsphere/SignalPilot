@@ -35,6 +35,9 @@ def collect_config_issues(cfg: AppConfig) -> list[str]:
         issues.append(f"reconciler.interval_seconds ({rec}) < 30s minimum")
     if cfg.safety.stop_distance_min_pct >= cfg.safety.stop_distance_max_pct:
         issues.append("safety.stop_distance_min_pct must be < stop_distance_max_pct")
+    adverse_r = float(cfg.entry.max_adverse_r)
+    if adverse_r < 0.0 or adverse_r > 0.25:
+        issues.append("entry.max_adverse_r must be between 0 and 0.25 inclusive")
     return issues
 
 

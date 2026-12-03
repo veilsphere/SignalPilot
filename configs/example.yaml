@@ -24,12 +24,17 @@ sizing:
 entry:
   type: limit        # limit | market — default limit at signal entry if provided
   max_slippage_pct: 0.15
+  # Adverse tolerance in units of R (stop distance). Effective adverse band is
+  # max(max_slippage_pct, max_adverse_r * stop_distance_pct), never above 0.25R
+  # and never past TP1/SL. Favorable moves still use the stop bound.
+  max_adverse_r: 0.10
   staleness_seconds: 300
   # Cancel unfilled resting entries after N seconds (0 = disabled).
   unfilled_timeout_seconds: 1800
   use_all_entry_levels: false
 
 tp:
+  # Local split only — MTB payload portion is ignored (may not sum to 1).
   split: even        # even | first_heavy | custom
 
 sl:
@@ -103,7 +108,8 @@ safety:
   circuit_breaker_window_seconds: 600    # 10 minutes
   circuit_breaker_cooldown_seconds: 1800 # 30 minutes auto-reset
   pre_trade_guard: true
-  max_entry_deviation_pct: 1.0           # vs signal entry (in addition to near-entry)
+  # Adverse-side only; effective cap = max(this, R-aware entry tolerance).
+  max_entry_deviation_pct: 1.0
   max_total_notional_x_equity: 3.0
   stop_distance_min_pct: 0.05
   stop_distance_max_pct: 50.0

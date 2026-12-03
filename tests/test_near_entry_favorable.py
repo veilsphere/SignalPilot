@@ -15,7 +15,9 @@ def test_short_above_entry_accepted_within_stop() -> None:
 
 def test_short_below_entry_beyond_slippage_rejected() -> None:
     sig = _sig(side="short", entry=100.0, sl=105.0)
-    ok, reason = price_is_near_entry(sig, 99.8, max_slippage_pct=0.15)
+    ok, reason = price_is_near_entry(
+        sig, 99.8, max_slippage_pct=0.15, max_adverse_r=0.0
+    )
     assert ok is False and reason == "price_not_near_entry"
 
 
@@ -35,7 +37,9 @@ def test_long_below_entry_accepted_within_stop() -> None:
 
 def test_long_above_entry_beyond_slippage_rejected() -> None:
     sig = _sig(side="long", entry=100.0, sl=95.0)
-    ok, reason = price_is_near_entry(sig, 100.3, max_slippage_pct=0.15)
+    ok, reason = price_is_near_entry(
+        sig, 100.3, max_slippage_pct=0.15, max_adverse_r=0.0
+    )
     assert ok is False and reason == "price_not_near_entry"
 
 

@@ -176,6 +176,47 @@ def test_missed_signal_skipped_when_entry_skip_already_alerted(stack) -> None:  
     assert sent == []
 
 
+def test_near_entry_wait_does_not_raise_missed_signal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Price-not-near is an entry skip/wait — reconciler must not call it a miss."""
+    monkeypatch.chdir(tmp_path)
+    conn = storage.connect(tmp_path / "near.db")
+    storage.init_schema(conn)
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            "signals": {"follow_api": True},
+            "entry": {"max_slippage_pct": 0.15, "max_adverse_r": 0.10},
+            "recovery": {"block_entries_until_reconciled": False},
+            "reconciler": {"enabled": True, "interval_seconds": 60, "reentry": True},
+            "notifications": {"enabled": True, "trade_alerts": True},
+        }
+    )
+    ad = FakeAdapter()
+    ad.ticker_last = 103.0  # adverse ~3% with R=5% → not near, not past TP1
+    mgr = ExecutionManager(cfg, ad, conn)
+    mgr.start()
+    mgr.mark_reconciled()
+    sent: list[str] = []
+    mgr.trade_alerts = TradeAlerts(lambda t: sent.append(t), lang=lambda: "en")
+    mtb = FakeMtb()
+    mtb.pages = [
+        SignalListPage(
+            items=[_sig(tps=[TakeProfitLevel(price=150.0)])],
+            raw_items=[],
+            has_more=False,
+        )
+    ]
+    clock = {"t": 0.0}
+    rec = LifecycleReconciler(mgr, client=mtb, interval_s=60.0, clock=lambda: clock["t"])
+    clock["t"] += 61.0
+    rec.tick()
+    assert ad.entries == []
+    assert not any("missed" in t.lower() for t in sent)
+
+
 def test_orphan_sweep_cancels_prefixed_reduce_only_on_flat_symbol(stack) -> None:  # type: ignore[no-untyped-def]
     from signalpilot.execution.idempotency import make_client_order_id
     from signalpilot.storage import db as storage
