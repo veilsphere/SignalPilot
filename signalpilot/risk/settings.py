@@ -7,6 +7,7 @@
     SIGNALPILOT_MAX_TOTAL_OPEN_RISK_PCT cap on summed open risk  (default 6.0)
     SIGNALPILOT_FEE_PCT_PER_SIDE        taker fee per side in %  (default 0.1)
     SIGNALPILOT_SLIPPAGE_PCT            slippage in %            (default 0.05)
+    SIGNALPILOT_BUMP_TO_MIN_LOT         snap small sizes up to min lot (default off)
 
 Malformed values fail fast (ConfigError) rather than silently trading with a
 risk number the operator did not intend.
@@ -71,6 +72,7 @@ class RiskSizingSettings(BaseSettings):
     max_total_open_risk_pct: float = Field(default=6.0, gt=0.0, le=100.0)
     fee_pct_per_side: float = Field(default=0.1, ge=0.0, lt=50.0)
     slippage_pct: float = Field(default=0.05, ge=0.0, lt=50.0)
+    bump_to_min_lot: bool = False
 
     @field_validator("risk_overrides")
     @classmethod

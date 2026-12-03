@@ -1,0 +1,71 @@
+"""Bump sub-min-lot sizes when exchange min lot still fits per-trade risk cap."""
+
+from __future__ import annotations
+
+import pytest
+
+from signalpilot.config import SizingConfig
+from signalpilot.risk.sizing import MarketLimits, size_position
+from signalpilot.risk.settings import load_risk_settings
+from tests.test_risk_sizing import sig
+
+CFG = SizingConfig()
+# Equity small enough that 1% risk sizes below a 10-unit min lot (XRP-style).
+_SMALL_EQUITY = 18.0
+_XRP = {"entry": 0.95, "sl": 0.97}
+
+
+def test_bump_off_below_min_amount() -> None:
+    settings = load_risk_settings(bump_to_min_lot=False, max_risk_pct=2.0)
+    s = sig(side="short", account_risk_pct=1.0, **_XRP)
+    r = size_position(
+        s,
+        equity=_SMALL_EQUITY,
+        config=CFG,
+        settings=settings,
+        limits=MarketLimits(min_amount=10.0, amount_step=1.0),
+    )
+    assert not r.ok and r.reject_reason == "below_min_amount"
+
+
+def test_bump_on_risk_under_cap_uses_min_lot() -> None:
+    settings = load_risk_settings(bump_to_min_lot=True, max_risk_pct=2.0)
+    s = sig(side="short", account_risk_pct=1.0, **_XRP)
+    r = size_position(
+        s,
+        equity=_SMALL_EQUITY,
+        config=CFG,
+        settings=settings,
+        limits=MarketLimits(min_amount=10.0, amount_step=1.0),
+    )
+    assert r.ok
+    assert r.quantity == pytest.approx(10.0)
+    assert r.risk_usdt is not None
+    assert r.risk_usdt <= _SMALL_EQUITY * 0.02 + 1e-6
+
+
+def test_bump_on_risk_over_max_still_rejects() -> None:
+    settings = load_risk_settings(bump_to_min_lot=True, max_risk_pct=1.0)
+    s = sig(side="short", entry=1.0, sl=1.05, account_risk_pct=1.0)
+    r = size_position(
+        s,
+        equity=50.0,
+        config=CFG,
+        settings=settings,
+        limits=MarketLimits(min_amount=10.0, amount_step=1.0),
+    )
+    assert not r.ok and r.reject_reason == "below_min_amount"
+
+
+def test_bump_follow_api_snap_path() -> None:
+    settings = load_risk_settings(bump_to_min_lot=True, max_risk_pct=2.0)
+    s = sig(side="short", account_risk_pct=1.0, **_XRP)
+    r = size_position(
+        s,
+        equity=_SMALL_EQUITY,
+        config=CFG,
+        settings=settings,
+        limits=MarketLimits(min_amount=10.0, amount_step=1.0),
+        follow_api=True,
+    )
+    assert r.ok and r.quantity == pytest.approx(10.0)

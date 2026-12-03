@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -48,6 +49,53 @@ def entry_reference_price(signal: NormalizedSignal) -> float | None:
     return None
 
 
+def _resolve_stop(signal: NormalizedSignal) -> float | None:
+    stop = signal.initial_sl if signal.initial_sl is not None else signal.sl
+    if stop is None:
+        return None
+    try:
+        value = float(stop)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _favorable_entry_ref(signal: NormalizedSignal) -> float | None:
+    zone = signal.entry_zone
+    if zone is not None:
+        try:
+            low, high = float(zone.low), float(zone.high)
+        except (TypeError, ValueError):
+            return None
+        if signal.side == "short":
+            return high if low <= high else low
+        if signal.side == "long":
+            return low if low <= high else high
+        return None
+    return entry_reference_price(signal)
+
+
+def _price_through_stop(signal: NormalizedSignal, price: float, stop: float) -> bool:
+    if signal.side == "short":
+        return price >= stop
+    if signal.side == "long":
+        return price <= stop
+    return False
+
+
+def _is_favorable_price(signal: NormalizedSignal, price: float, stop: float) -> bool:
+    ref = _favorable_entry_ref(signal)
+    if ref is None or signal.side not in ("long", "short"):
+        return False
+    if _price_through_stop(signal, price, stop):
+        return False
+    if signal.side == "short":
+        return ref <= price < stop
+    return stop < price <= ref
+
+
 def price_is_near_entry(
     signal: NormalizedSignal,
     last: float,
@@ -66,6 +114,7 @@ def price_is_near_entry(
     if price <= 0:
         return False, REASON_PRICE_UNAVAILABLE
 
+    stop = _resolve_stop(signal)
     zone = signal.entry_zone
     if zone is not None:
         try:
@@ -76,15 +125,23 @@ def price_is_near_entry(
             low, high = high, low
         if low <= price <= high:
             return True, None
+        if stop is not None and _price_through_stop(signal, price, stop):
+            return False, REASON_OUTSIDE_ZONE
+        if stop is not None and _is_favorable_price(signal, price, stop):
+            return True, None
         return False, REASON_OUTSIDE_ZONE
 
     ref = entry_reference_price(signal)
     if ref is None:
         return False, REASON_NO_REF
-    slip_pct = abs(price - ref) / ref * 100.0
-    if slip_pct > float(max_slippage_pct) + 1e-12:
+    if stop is not None and _price_through_stop(signal, price, stop):
         return False, REASON_NOT_NEAR
-    return True, None
+    slip_pct = abs(price - ref) / ref * 100.0
+    if slip_pct <= float(max_slippage_pct) + 1e-12:
+        return True, None
+    if stop is not None and _is_favorable_price(signal, price, stop):
+        return True, None
+    return False, REASON_NOT_NEAR
 
 
 def near_entry_skip_reason(

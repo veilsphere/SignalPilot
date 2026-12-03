@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from decimal import ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Literal
 
 from signalpilot.config import SizingConfig
@@ -144,6 +144,35 @@ def floor_to_step(qty: float, step: float | None) -> float:
     return float((q / s).to_integral_value(rounding=ROUND_FLOOR) * s)
 
 
+def ceil_to_step(qty: float, step: float | None) -> float:
+    """Round UP to the exchange step."""
+    if not step or step <= 0:
+        return qty
+    q = Decimal(repr(round(qty, 12)))
+    s = Decimal(repr(step))
+    return float((q / s).to_integral_value(rounding=ROUND_CEILING) * s)
+
+
+def _bumped_min_lot_qty(
+    settings: RiskSizingSettings,
+    limits: MarketLimits,
+    *,
+    entry: float,
+    eff_dist: float,
+    equity: float,
+) -> float | None:
+    if not settings.bump_to_min_lot or limits.min_amount <= 0:
+        return None
+    step = limits.amount_increment or limits.amount_step
+    qty = ceil_to_step(limits.min_amount, float(step) if step not in (None, "") else None)
+    if qty < limits.min_amount:
+        qty = limits.min_amount
+    risk_pct = qty * entry * eff_dist / equity * 100.0
+    if risk_pct <= settings.max_risk_pct + 1e-12:
+        return qty
+    return None
+
+
 def _reject(reason: str, **kw: object) -> SizingResult:
     return SizingResult(ok=False, reject_reason=reason, **kw)  # type: ignore[arg-type]
 
@@ -228,8 +257,19 @@ def size_position(
             min_amount=limits.min_amount if limits else None,
         )
         if not snapped.ok:
-            return _reject(snapped.reject_reason or "below_min_amount", **base)
-        qty = float(snapped.amount or 0.0)
+            reject_reason = snapped.reject_reason or "below_min_amount"
+            if reject_reason == "below_min_amount" and limits is not None:
+                bumped = _bumped_min_lot_qty(
+                    settings, limits, entry=entry, eff_dist=eff_dist, equity=equity
+                )
+                if bumped is not None:
+                    qty = bumped
+                else:
+                    return _reject("below_min_amount", **base)
+            else:
+                return _reject(reject_reason, **base)
+        else:
+            qty = float(snapped.amount or 0.0)
     else:
         qty = floor_to_step(raw_qty, float(step) if step not in (None, "") else None)
 
@@ -237,7 +277,13 @@ def size_position(
         if qty <= 0:
             return _reject("below_min_size", **base)
         if limits.min_amount and qty < limits.min_amount:
-            return _reject("below_min_amount", **base)
+            bumped = _bumped_min_lot_qty(
+                settings, limits, entry=entry, eff_dist=eff_dist, equity=equity
+            )
+            if bumped is not None:
+                qty = bumped
+            else:
+                return _reject("below_min_amount", **base)
         if limits.min_cost and qty * entry < limits.min_cost:
             return _reject("below_min_cost", **base)
     if qty <= 0:
