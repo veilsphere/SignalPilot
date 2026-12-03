@@ -82,7 +82,7 @@ def test_build_signal_cards_exposes_real_fields_and_icon(tmp_path: Path) -> None
     assert card["icon_url"] == "/static/icons/crypto/eth.svg"
     assert card["entry_display"] == "3001"
     assert card["sl_display"] == "2900"
-    assert card["tps_display"] == "3100 · 3200"
+    assert card["tps_display"] == "3100 (100%)"
     assert card["qty_display"] == "0.25"
     assert card["leverage_display"] == "5×"
     assert card["exchange"] == "kucoin"

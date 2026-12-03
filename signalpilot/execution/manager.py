@@ -1170,6 +1170,9 @@ class ExecutionManager:
                 current_sl = float(old_stops[-1].get("price") or 0.0) or None
             except (TypeError, ValueError):
                 current_sl = None
+        # MTB never revises SL after creation; skip no-op replaces.
+        if current_sl is not None and abs(new_sl - current_sl) <= 1e-12 * max(1.0, abs(current_sl)):
+            return {"ok": True, "reason": "sl_unchanged", "stop": current_sl}
         initial = signal.initial_sl
         if initial is None:
             initial = current_sl
@@ -1217,7 +1220,11 @@ class ExecutionManager:
         return {"ok": True, "stop": new_sl}
 
     def handle_signal_update(self, signal: NormalizedSignal) -> dict[str, Any]:
-        """Revision stream for an open position: keep placed TPs; follow tighter SL only."""
+        """Revision stream for an open position: never edit TPs; follow tighter SL only.
+
+        MTB never revises TP prices after creation. A level mismatch is logged at
+        debug only — never order edits, alerts, or skip-state resets.
+        """
         signal = self._venue_signal(signal)
         pos = storage.get_position(self.conn, signal.id)
         if not storage.is_position_open(pos):
@@ -1232,37 +1239,31 @@ class ExecutionManager:
             float(o["price"]) for o in placed if o.get("price") is not None
         )
         new_px = sorted(float(tp.price) for tp in signal.tps if tp.price is not None)
-        tps_changed = False
-        if new_px and placed_px:
-            if len(new_px) != len(placed_px) or any(
-                abs(a - b) > 1e-9 * max(1.0, abs(a)) for a, b in zip(new_px, placed_px, strict=True)
-            ):
-                tps_changed = True
-        elif new_px and not placed_px:
-            tps_changed = True
-        if tps_changed:
-            logger.info(
-                "revision tps differ from placed legs for signal=%s; keeping placed TPs "
+        if new_px and placed_px and (
+            len(new_px) != len(placed_px)
+            or any(
+                abs(a - b) > 1e-9 * max(1.0, abs(a))
+                for a, b in zip(new_px, placed_px, strict=True)
+            )
+        ):
+            logger.debug(
+                "revision tps differ from placed legs for signal=%s; ignoring "
                 "(placed=%s revision=%s)",
                 signal.id,
                 placed_px,
                 new_px,
             )
-            storage.append_risk_audit(
-                self.conn,
-                action="revision_tps_kept",
-                detail=f"signal={signal.id} placed={placed_px} revision={new_px}",
-            )
         out: dict[str, Any] = {
             "ok": True,
             "action": "update",
-            "tps_kept": tps_changed or bool(placed_px),
+            "tps_kept": True,
         }
         if signal.sl is not None:
             move = self.handle_move_stop(signal)
             out["move_stop"] = move
             if not move.get("ok") and move.get("reason") not in (
                 "sl_widens_initial",
+                "sl_unchanged",
                 "no_position",
             ):
                 out["ok"] = bool(move.get("ok"))
@@ -1397,10 +1398,100 @@ class ExecutionManager:
                 price=order.get("price"),
             )
 
+    def handle_site_cancel_or_expire(self, signal: NormalizedSignal) -> dict[str, Any]:
+        """Handle MTB ``cancelled`` / ``expired``.
+
+        * Pending (unfilled) entry → cancel resting entry + protective legs, one alert.
+        * Partially filled resting entry → cancel remainder, keep/verify protection, alert.
+        * Open position → alert only; keep protection (``honor_site_close`` is for
+          ``closed`` only; no blind flatten).
+        """
+        signal = self._venue_signal(signal)
+        status = str(signal.status or "").lower()
+        if status not in ("cancelled", "expired"):
+            return {"ok": False, "reason": "not_cancel_or_expire"}
+        symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
+        pos = storage.get_position(self.conn, signal.id)
+        open_pos = storage.is_position_open(pos)
+        has_entry = any(
+            o.get("signal_id") == signal.id
+            and str(o.get("leg") or "").lower().startswith("entry")
+            for o in storage.list_open_orders(self.conn)
+        )
+        filled_entry = 0.0
+        for o in storage.list_open_orders(self.conn):
+            if o.get("signal_id") != signal.id:
+                continue
+            if not str(o.get("leg") or "").lower().startswith("entry"):
+                continue
+            filled_entry = max(filled_entry, float(o.get("filled") or 0.0))
+        if open_pos or (pos is not None and float(pos.get("qty") or 0.0) > 0):
+            # Open exposure: alert, keep protection.
+            self._alert_site_cancel_or_expire(signal, symbol, kind="open_kept")
+            storage.append_risk_audit(
+                self.conn,
+                action=f"site_{status}_open_kept",
+                detail=f"signal={signal.id}",
+            )
+            return {"ok": True, "action": "alert_keep_protection", "status": status}
+
+        if has_entry and filled_entry > 1e-12:
+            # Partial fill: cancel resting remainder, verify protection for filled qty.
+            self._cancel_signal_orders(signal.id, legs="entry")
+            if symbol and signal.side in ("long", "short"):
+                self.protect_entry_fill(
+                    signal.id, symbol, filled_entry, float(signal.entry or 0.0) or 0.0
+                )
+            self._alert_site_cancel_or_expire(signal, symbol, kind="partial_remainder_cancelled")
+            storage.append_risk_audit(
+                self.conn,
+                action=f"site_{status}_partial_remainder_cancelled",
+                detail=f"signal={signal.id} filled={filled_entry}",
+            )
+            return {"ok": True, "action": "cancel_remainder_keep_filled", "status": status}
+
+        # Pending / unfilled (or nothing local): cancel any resting legs and record.
+        self._cancel_signal_orders(signal.id, legs="all")
+        storage.mark_signal_locally_closed(self.conn, signal.id)
+        self._symbol_by_signal.pop(signal.id, None)
+        self._alert_site_cancel_or_expire(signal, symbol, kind="pending_cancelled")
+        storage.append_risk_audit(
+            self.conn,
+            action=f"site_{status}_pending_cancelled",
+            detail=f"signal={signal.id}",
+        )
+        return {"ok": True, "action": "cancel_pending", "status": status}
+
+    def _alert_site_cancel_or_expire(
+        self, signal: NormalizedSignal, symbol: str | None, *, kind: str
+    ) -> None:
+        alerts = self.trade_alerts
+        if alerts is None or not self.config.notifications.trade_alerts:
+            return
+        from signalpilot.notify import templates as tpl
+        from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+        lang = alert_lang_for_config(self.config)
+        status = str(signal.status or "cancelled")
+        text = tpl.render_site_cancel_or_expire(
+            signal_id=signal.id,
+            symbol=symbol or signal.symbol or "?",
+            side=signal.side,
+            status=status,
+            kind=kind,
+            lang=lang,
+        )
+        try:
+            alerts.alert(f"site_{status}", signal.id, text, extra=kind)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("site cancel/expire alert failed signal=%s: %s", signal.id, exc)
+
     def handle_site_close(
         self, signal: NormalizedSignal, *, inferred: bool = False, force: bool = False
     ) -> dict[str, Any]:
         signal = self._venue_signal(signal)
+        if str(signal.status or "").lower() in ("cancelled", "expired") and not force:
+            return self.handle_site_cancel_or_expire(signal)
         if not force and not self.config.exits.honor_site_close and not self._follow_api():
             return {"ok": False, "reason": "honor_site_close_false"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
@@ -1769,7 +1860,13 @@ class ExecutionManager:
 
         live_like = self.config.mode.value not in {"paper", "shadow", "backtest"}
         info = self._market_info(symbol, required=live_like)
-        tp_prices = [float(tp.price) for tp in signal.tps]
+        from signalpilot.execution.tp_plan import resolve_tp_prices_and_split
+
+        tp_prices, tp_split, tp_custom, tp_plan = resolve_tp_prices_and_split(
+            signal,
+            tp_split=self.config.tp.split,
+            tp_custom=self.config.tp.custom_portions,
+        )
         plan = plan_protective_orders(
             side=signal.side,
             position_qty=qty,
@@ -1777,10 +1874,12 @@ class ExecutionManager:
             stop_raw=float(stop) if stop is not None else None,
             tp_prices=tp_prices,
             info=info,
-            tp_split=self.config.tp.split,
-            tp_custom=self.config.tp.custom_portions,
+            tp_split=tp_split,
+            tp_custom=tp_custom,
             stop_cover_full=reduce_only,
         )
+        out["tp_plan_mode"] = tp_plan.mode
+        out["tp_plan_single_full"] = tp_plan.single_full_tp
         if not place_stop:
             plan = dataclasses.replace(plan, stop=None, stop_reject=None)
         if not place_tps:

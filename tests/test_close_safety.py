@@ -81,11 +81,44 @@ def test_api_error_between_two_fetches_does_not_confirm(env) -> None:  # type: i
     assert "create_order" not in ad.names()
 
 
-def test_two_explicit_terminal_fetches_close(env) -> None:  # type: ignore[no-untyped-def]
+def test_stream_once_then_get_confirms_close(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, _mtb = env
     _open(mgr)
     mirror.observe(_closed())
     clock.advance(20)
-    assert mirror.observe(_closed())["action"] == "confirmed"
+
+    class _Ok:
+        def get_signal(self, sid: str):  # type: ignore[no-untyped-def]
+            return _closed(sid)
+
+    mirror.client = _Ok()  # type: ignore[assignment]
     assert mirror.tick()["closes"][0]["action"] == "closed"
     assert ad.creates()
+
+
+def test_get_says_open_does_not_close(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad, mirror, clock, _mtb = env
+    _open(mgr)
+    mirror.observe(_closed())
+    clock.advance(20)
+
+    class _Open:
+        def get_signal(self, sid: str):  # type: ignore[no-untyped-def]
+            return _sig(sid, status="open")
+
+    mirror.client = _Open()  # type: ignore[assignment]
+    mirror.tick()
+    assert not ad.creates()
+    assert get_row(mgr.conn, "s1")["state"] == "reopened"
+
+
+def test_get_errors_retries_no_close(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad, mirror, clock, mtb = env
+    _open(mgr)
+    mirror.observe(_closed())
+    clock.advance(20)
+    mirror.tick()  # FailMtb raises
+    assert not ad.creates()
+    row = get_row(mgr.conn, "s1")
+    assert row["state"] == "watching"
+    assert int(row["lookup_failures"] or 0) >= 1

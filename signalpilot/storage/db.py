@@ -279,6 +279,19 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN symbol TEXT")
     if "side" not in pcols:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN side TEXT")
+    if "site_status" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN site_status TEXT")
+        # Backfill from last_status so existing rows keep a coherent site view.
+        conn.execute(
+            "UPDATE processed_signals SET site_status = last_status "
+            "WHERE site_status IS NULL AND last_status IS NOT NULL"
+        )
+    if "locally_closed" not in pcols:
+        conn.execute(
+            "ALTER TABLE processed_signals ADD COLUMN locally_closed INTEGER NOT NULL DEFAULT 0"
+        )
+    if "site_updated_at" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN site_updated_at TEXT")
     cur = conn.execute("PRAGMA table_info(market_regime)")
     rcols = {row[1] for row in cur.fetchall()}
     for col in (
@@ -354,17 +367,40 @@ class ProcessedSignalRow:
     raw_hash: str | None
     skip_reason: str | None
     skipped_raw_hash: str | None
+    site_status: str | None = None
+    locally_closed: bool = False
+    site_updated_at: str | None = None
+
+
+def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
+    init_schema(conn)
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    if row is None:
+        return None
+    return str(row["value"]) if row["value"] is not None else None
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    init_schema(conn)
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES(?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+    conn.commit()
 
 
 def get_processed(conn: sqlite3.Connection, signal_id: str) -> ProcessedSignalRow | None:
     cur = conn.execute(
         "SELECT id, first_seen_at, last_seen_at, last_status, raw_hash, "
-        "skip_reason, skipped_raw_hash FROM processed_signals WHERE id = ?",
+        "skip_reason, skipped_raw_hash, site_status, locally_closed, site_updated_at "
+        "FROM processed_signals WHERE id = ?",
         (signal_id,),
     )
     row = cur.fetchone()
     if row is None:
         return None
+    keys = set(row.keys()) if hasattr(row, "keys") else set()
     return ProcessedSignalRow(
         id=row["id"],
         first_seen_at=row["first_seen_at"],
@@ -373,6 +409,9 @@ def get_processed(conn: sqlite3.Connection, signal_id: str) -> ProcessedSignalRo
         raw_hash=row["raw_hash"],
         skip_reason=row["skip_reason"],
         skipped_raw_hash=row["skipped_raw_hash"],
+        site_status=row["site_status"] if "site_status" in keys else row["last_status"],
+        locally_closed=bool(int(row["locally_closed"] or 0)) if "locally_closed" in keys else False,
+        site_updated_at=row["site_updated_at"] if "site_updated_at" in keys else None,
     )
 
 
@@ -387,47 +426,60 @@ def upsert_processed(
     side: str | None = None,
     now_iso: str | None = None,
     clear_skip: bool = False,
+    site_updated_at: str | None = None,
+    display_status: str | None = None,
 ) -> tuple[bool, bool]:
     """Insert or update a processed signal.
 
     Returns ``(is_new, content_changed)``.
-    Skipped signals are not retried unless ``raw_hash`` changes.
-    Pass ``clear_skip=True`` to drop a previous skip after a successful entry.
+
+    ``status`` is always the site status from MTB and is stored in ``site_status``.
+    Local closes never write ``site_status``. Change detection uses ``site_status``
+    plus the meaningful payload hash so a real site transition still emits once
+    even when we already closed locally.
     """
     now = now_iso or _utc_now_iso()
     existing = get_processed(conn, signal_id)
     if clear_skip:
         skip_reason = None
-    # A locally closed position wins over a site row that is still "open".
-    pos = get_position(conn, signal_id)
-    if pos is not None and not is_position_open(pos):
-        incoming = str(status or "").lower()
-        if incoming in ("", "open", "partial", "new", "created"):
-            status = "closed"
+    site_status = status
+    # Display column: locally closed trades must not look live, but site_status
+    # keeps the true MTB value.
+    if display_status is not None:
+        last_status = display_status
+    elif existing is not None and existing.locally_closed:
+        last_status = existing.last_status or "closed"
+    else:
+        last_status = status
     if existing is None:
         conn.execute(
             """
             INSERT INTO processed_signals
                 (id, first_seen_at, last_seen_at, last_status, raw_hash,
-                 skip_reason, skipped_raw_hash, symbol, side)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 skip_reason, skipped_raw_hash, symbol, side, site_status,
+                 locally_closed, site_updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
                 signal_id,
                 now,
                 now,
-                status,
+                last_status,
                 raw_hash,
                 skip_reason,
                 raw_hash if skip_reason else None,
                 symbol,
                 side,
+                site_status,
+                site_updated_at,
             ),
         )
         conn.commit()
         return True, True
 
-    content_changed = existing.raw_hash != raw_hash or existing.last_status != status
+    prev_site = existing.site_status if existing.site_status is not None else existing.last_status
+    site_changed = str(prev_site or "") != str(site_status or "")
+    content_changed = existing.raw_hash != raw_hash or site_changed
     new_skip = skip_reason
     new_skipped_hash = existing.skipped_raw_hash
     if clear_skip:
@@ -436,25 +488,31 @@ def upsert_processed(
     elif skip_reason:
         new_skipped_hash = raw_hash
     elif content_changed:
-        # Payload changed: clear previous skip so filters re-run.
+        # Payload / site status changed: clear previous skip so filters re-run.
         new_skip = None
         new_skipped_hash = None
     else:
         new_skip = existing.skip_reason
 
     skip_changed = new_skip != existing.skip_reason
-    local_closed = pos is not None and not is_position_open(pos)
-    quiet = (not content_changed and not skip_changed) or (
-        local_closed
-        and str(existing.last_status or "").lower() in {"closed", "cancelled", "expired"}
-        and str(status or "").lower() in {"closed", "cancelled", "expired"}
-        and not skip_changed
-    )
+    live = ("", "open", "partial", "new", "created", "unknown")
+    site_live = str(site_status or "").lower() in live
+    # Locally closed + site still live: refresh site_status/hash without feed bump
+    # or SignalUpdated (panel must not look live / jump to top).
+    soft_local = bool(existing.locally_closed and site_live and not skip_changed)
+    quiet = (not content_changed and not skip_changed) or soft_local
     if quiet:
-        # Same displayed state: do not bump last_seen_at (that made closed
-        # trades look like fresh signals on every poll). Still store a new hash.
-        sets = ["raw_hash = ?", "skip_reason = ?", "skipped_raw_hash = ?"]
-        params: list[Any] = [raw_hash, new_skip, new_skipped_hash]
+        # Same site state + hash (or soft local refresh): do not bump last_seen_at.
+        sets = [
+            "raw_hash = ?",
+            "skip_reason = ?",
+            "skipped_raw_hash = ?",
+            "site_status = ?",
+        ]
+        params: list[Any] = [raw_hash, new_skip, new_skipped_hash, site_status]
+        if site_updated_at is not None:
+            sets.append("site_updated_at = ?")
+            params.append(site_updated_at)
         if symbol is not None:
             sets.append("symbol = ?")
             params.append(symbol)
@@ -472,11 +530,15 @@ def upsert_processed(
     sets = [
         "last_seen_at = ?",
         "last_status = ?",
+        "site_status = ?",
         "raw_hash = ?",
         "skip_reason = ?",
         "skipped_raw_hash = ?",
     ]
-    params = [now, status, raw_hash, new_skip, new_skipped_hash]
+    params = [now, last_status, site_status, raw_hash, new_skip, new_skipped_hash]
+    if site_updated_at is not None:
+        sets.append("site_updated_at = ?")
+        params.append(site_updated_at)
     if symbol is not None:
         sets.append("symbol = ?")
         params.append(symbol)
@@ -518,11 +580,26 @@ def should_skip_unchanged(
 
 
 def list_open_ids(conn: sqlite3.Connection) -> set[str]:
-    """IDs last marked open (best-effort for disappearance detection)."""
+    """IDs last marked open on the site (best-effort for disappearance detection)."""
     cur = conn.execute(
-        "SELECT id FROM processed_signals WHERE last_status IN ('open', 'partial')"
+        """
+        SELECT id FROM processed_signals
+        WHERE COALESCE(site_status, last_status) IN ('open', 'partial')
+        """
     )
     return {row["id"] for row in cur.fetchall()}
+
+
+def max_site_updated_at(conn: sqlite3.Connection) -> str | None:
+    """Newest site ``updated_at`` stored on processed rows (ISO), if any."""
+    cur = conn.execute(
+        "SELECT MAX(site_updated_at) AS m FROM processed_signals "
+        "WHERE site_updated_at IS NOT NULL AND TRIM(site_updated_at) != ''"
+    )
+    row = cur.fetchone()
+    if row is None or row["m"] is None:
+        return None
+    return str(row["m"])
 
 
 def mark_signal_locally_closed(
@@ -530,16 +607,18 @@ def mark_signal_locally_closed(
 ) -> None:
     """Record that we closed this trade locally. Does not invent a site close.
 
-    last_status becomes 'closed' so the panel does not keep showing the API's
-    still-open status as a live signal. last_seen_at is set once (the close),
-    and later polls must not bump it just because the site still lists the row.
+    Sets ``locally_closed`` and display ``last_status='closed'`` so the panel
+    does not keep showing a still-open site row as live. Never writes
+    ``site_status`` — a later MTB close must still be detectable.
     """
     now = now_iso or _utc_now_iso()
     conn.execute(
         """
         UPDATE processed_signals
-        SET last_status = 'closed', last_seen_at = ?
-        WHERE id = ? AND LOWER(COALESCE(last_status, '')) NOT IN ('closed', 'cancelled', 'expired')
+        SET locally_closed = 1,
+            last_status = 'closed',
+            last_seen_at = ?
+        WHERE id = ?
         """,
         (now, signal_id),
     )
@@ -553,7 +632,7 @@ def mark_inferred_closed(
     conn.execute(
         """
         UPDATE processed_signals
-        SET last_seen_at = ?, last_status = 'closed'
+        SET last_seen_at = ?, last_status = 'closed', site_status = 'closed'
         WHERE id = ?
         """,
         (now, signal_id),
@@ -564,7 +643,8 @@ def mark_inferred_closed(
 def fetch_all_processed(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     cur = conn.execute(
         "SELECT id, first_seen_at, last_seen_at, last_status, raw_hash, "
-        "skip_reason, skipped_raw_hash FROM processed_signals ORDER BY last_seen_at DESC"
+        "skip_reason, skipped_raw_hash, site_status, locally_closed, site_updated_at "
+        "FROM processed_signals ORDER BY last_seen_at DESC"
     )
     return [dict(row) for row in cur.fetchall()]
 
@@ -613,6 +693,8 @@ def fetch_signal_feed_rows(
         SELECT
             ps.id AS signal_id,
             ps.last_status,
+            ps.site_status,
+            ps.locally_closed,
             ps.skip_reason,
             ps.symbol,
             ps.side,
@@ -716,7 +798,16 @@ def fetch_signal_feed_rows(
 _SIGNAL_OUTCOME_CASE = """
     CASE
         WHEN LOWER(COALESCE(pos.status, '')) IN ('closed') THEN 'closed'
+        WHEN COALESCE(ps.locally_closed, 0) != 0 THEN 'closed'
         WHEN ps.skip_reason IS NOT NULL AND TRIM(ps.skip_reason) != '' THEN 'skipped'
+        WHEN LOWER(COALESCE(ps.site_status, ps.last_status, ''))
+            IN ('closed', 'cancelled', 'expired') THEN
+            CASE
+                WHEN LOWER(COALESCE(pos.status, '')) = 'open'
+                     OR latest_order.status IN ('filled', 'partially_filled', 'open')
+                THEN 'entered'
+                ELSE 'closed'
+            END
         WHEN LOWER(COALESCE(ps.last_status, '')) IN ('closed', 'cancelled', 'expired') THEN
             CASE
                 WHEN LOWER(COALESCE(pos.status, '')) = 'open'

@@ -267,12 +267,10 @@ def test_burst_closes_idempotent_and_two_confirmations(
         assert dup.get("confirmations", 1) == 1  # same poll gap → no double count
 
     assert ad.creates() == []
-    # Second poll after min gap confirms all; closes pace at 2/tick.
+    # GET confirmation after min gap; closes pace at 2/tick.
     clock.advance(15)
-    for sid in ids:
-        assert mirror.observe(_closed(sid))["action"] == "confirmed"
     closed = 0
-    for _ in range(8):
+    for _ in range(12):
         out = mirror.tick()
         closed += len(out.get("closes") or [])
         if closed >= 10:

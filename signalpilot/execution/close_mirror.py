@@ -267,18 +267,26 @@ class SiteCloseMirror:
 
     # -- observations ------------------------------------------------------------------
 
-    def observe(self, signal: NormalizedSignal) -> dict[str, Any]:
-        """Feed every explicit signal state from a successful poll."""
-        if signal.status in TERMINAL_STATUSES:
-            return self.observe_close(signal)
+    def observe(self, signal: NormalizedSignal, *, confirm: bool = False) -> dict[str, Any]:
+        """Feed every explicit signal state from a successful poll or GET.
+
+        ``confirm=True`` is reserved for ``GET /ext/signals/{id}`` results used as
+        the second confirmation (a close may appear in only one list poll).
+        """
+        if signal.status == "closed":
+            return self.observe_close(signal, confirm=confirm)
+        if signal.status in ("cancelled", "expired"):
+            # honour_site_close applies to explicit ``closed`` only; cancel/expire
+            # are handled by the manager (pending cancel / alert, never blind flatten).
+            return {"ok": True, "action": "deferred_cancel_or_expire", "status": signal.status}
         if signal.status in LIVE_STATUSES:
             return self.observe_open(signal)
         return {"ok": True, "action": "ignored"}
 
-    def observe_close(self, signal: NormalizedSignal) -> dict[str, Any]:
-        """The API explicitly reported this signal closed / cancelled / expired."""
-        if signal.status not in TERMINAL_STATUSES:
-            return {"ok": False, "reason": "not_terminal"}
+    def observe_close(self, signal: NormalizedSignal, *, confirm: bool = False) -> dict[str, Any]:
+        """The API explicitly reported this signal ``closed``."""
+        if signal.status != "closed":
+            return {"ok": False, "reason": "not_closed"}
         now = self._clock()
         row = get_row(self.conn, signal.id)
         state = (row or {}).get("state")
@@ -290,17 +298,21 @@ class SiteCloseMirror:
             "close_reason": signal.close_reason,
             "closed_at": signal.closed_at.isoformat() if signal.closed_at else None,
             "last_seen_at": _iso(now),
-            "source": "explicit",
+            "source": "get" if confirm else "explicit",
         }
         if row is None or state == "reopened" or int(row.get("confirmations") or 0) <= 0:
             confirmations = 1
-        else:
+        elif confirm:
             confirmations = int(row.get("confirmations") or 0)
             last_seen = _parse(row.get("last_seen_at"))
             if last_seen is None or now - last_seen >= self._min_gap:
                 confirmations += 1
             else:
                 details["last_seen_at"] = row.get("last_seen_at")
+        else:
+            # List-poll re-delivery must not count as the second confirmation.
+            confirmations = int(row.get("confirmations") or 0)
+            details["last_seen_at"] = row.get("last_seen_at") or details["last_seen_at"]
         if not exposure:
             # Nothing on the venue: remember the close so it is never entered later.
             self._write(
@@ -313,13 +325,21 @@ class SiteCloseMirror:
             )
             return {"ok": True, "action": "recorded_no_exposure"}
         new_state = "confirmed" if confirmations >= self.confirm_polls else "watching"
-        self._write(
-            signal.id,
-            state=new_state,
-            confirmations=confirmations,
-            next_check_at=_iso(now + self._min_gap),
+        write_fields = {
+            "state": new_state,
+            "confirmations": confirmations,
             **details,
+        }
+        # Do not push the GET confirmation window out on list re-deliveries.
+        first_sight = (
+            confirm
+            or row is None
+            or state == "reopened"
+            or int((row or {}).get("confirmations") or 0) <= 0
         )
+        if first_sight:
+            write_fields["next_check_at"] = _iso(now + self._min_gap)
+        self._write(signal.id, **write_fields)
         if new_state == "confirmed" and state != "confirmed":
             logger.info(
                 "site close confirmed signal=%s status=%s reason=%s (%d polls)",
@@ -419,7 +439,7 @@ class SiteCloseMirror:
             if fresh is None or fresh.id != sid:
                 continue
             self._write(sid, lookup_failures=0)
-            self.observe(fresh)
+            self.observe(fresh, confirm=True)
         return lookups
 
     def _stub(self, row: dict[str, Any]) -> NormalizedSignal:

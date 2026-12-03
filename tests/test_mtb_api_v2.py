@@ -368,7 +368,8 @@ def test_inclusive_updated_since_dedupe(tmp_path: Path) -> None:
     )
     first = poller.poll_once()
     assert [e.kind for e in first] == ["SignalOpened"]
-    assert poller.updated_since_watermark == "2026-11-21T10:00:00+00:00"
+    # Watermark is max(updated_at) minus 2 minutes overlap.
+    assert poller.updated_since_watermark == "2026-11-21T09:58:00+00:00"
     second = poller.poll_once()
     assert second == []
     # Second request must pass updated_since (inclusive watermark).

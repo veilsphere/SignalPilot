@@ -120,6 +120,7 @@ reconciler:
   enabled: true
   interval_seconds: 300   # minimum 60; walk open signals on MTB on this cadence
   reentry: true           # self-heal missed entries when price is near and gates pass
+  stale_signal_seconds: 600  # GET /ext/signals/{id} for held rows not seen this long
 
 exits:
   # Mirror MyTraderBot closes on the exchange: cancel entries, reduce-only

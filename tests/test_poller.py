@@ -97,14 +97,42 @@ def test_skip_reason_and_no_retry_until_payload_changes(tmp_path: Path) -> None:
 
 
 @respx.mock
-def test_inferred_close_when_missing(tmp_path: Path) -> None:
-    route = respx.get("https://mytraderbot.online/api/v1/ext/signals")
-    route.side_effect = [
+def test_missing_held_signal_verified_via_get(tmp_path: Path) -> None:
+    """Absence from the open list never infers a close; held rows use GET-by-id."""
+    list_route = respx.get("https://mytraderbot.online/api/v1/ext/signals")
+    list_route.side_effect = [
         httpx.Response(200, json=_open_payload("keep", "gone")),
         httpx.Response(200, json=_open_payload("keep")),
     ]
+    get_route = respx.get("https://mytraderbot.online/api/v1/ext/signals/gone").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "gone",
+                "symbol": "BTCUSDT",
+                "side": "long",
+                "entry": 100,
+                "sl": 90,
+                "tp": 110,
+                "status": "closed",
+                "close_reason": "tp1",
+            },
+        )
+    )
     events: list[SignalEvent] = []
     conn = storage.connect(tmp_path / "t.db")
+    storage.init_schema(conn)
+    # Held: open position for the id that will disappear from the open list.
+    storage.upsert_position(
+        conn,
+        signal_id="gone",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
     cfg = SignalsFilterConfig(
         require_sl=True,
         require_at_least_one_tp=True,
@@ -116,11 +144,9 @@ def test_inferred_close_when_missing(tmp_path: Path) -> None:
     poller.poll_once()
     events.clear()
     batch = poller.poll_once()
-    kinds = [e.kind for e in batch]
-    assert "SignalDisappearedFromOpenList" in kinds
-    inferred = [e for e in batch if e.kind == "SignalDisappearedFromOpenList"][0]
-    assert inferred.inferred is True
-    assert inferred.signal.id == "gone"
+    assert not any(e.kind == "SignalDisappearedFromOpenList" for e in batch)
+    assert get_route.called
+    assert any(e.kind == "SignalClosed" and e.signal.id == "gone" for e in batch)
 
     client.close()
     conn.close()

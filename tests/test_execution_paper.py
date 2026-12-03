@@ -14,7 +14,35 @@ from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.storage import db as storage
 
 
-def _signal() -> NormalizedSignal:
+def _signal(*, multi_tp: bool = False) -> NormalizedSignal:
+    tps = [
+        TakeProfitLevel(price=105.0, id="tp1", portion=1.0 / 3, active=True),
+        TakeProfitLevel(price=110.0, id="tp2", portion=1.0 / 3, active=True),
+        TakeProfitLevel(price=120.0, id="tp3", portion=1.0 / 3, active=True),
+    ]
+    raw: dict = {
+        "id": "sig1",
+        "tps": [
+            {
+                "id": t.id,
+                "price": t.price,
+                "portion": t.portion,
+                "active": t.active,
+            }
+            for t in tps
+        ],
+    }
+    mode = None
+    if multi_tp:
+        mode = "ladder"
+        raw["tp_management_mode"] = mode
+    else:
+        # Production / mode-absent: TP1 @ 100%.
+        tps = [
+            TakeProfitLevel(price=105.0, id="tp1"),
+            TakeProfitLevel(price=110.0, id="tp2"),
+        ]
+        raw = {"id": "sig1"}
     return NormalizedSignal(
         id="sig1",
         strategy_id="1",
@@ -24,14 +52,11 @@ def _signal() -> NormalizedSignal:
         sl=95.0,
         initial_sl=95.0,
         account_risk_pct=1.0,
-        tps=[
-            TakeProfitLevel(price=105.0, id="tp1"),
-            TakeProfitLevel(price=110.0, id="tp2"),
-            TakeProfitLevel(price=120.0, id="tp3"),
-        ],
+        tps=tps,
+        tp_management_mode=mode,
         status="open",
         created_at=datetime.now(UTC),
-        raw={"id": "sig1"},
+        raw=raw,
     )
 
 
@@ -54,13 +79,14 @@ def test_long_three_tps_and_breakeven(tmp_path: Path) -> None:
     mgr = ExecutionManager(cfg, broker, conn)
     mgr.mark_reconciled()
     mgr.start()
-    result = mgr.handle_signal_opened(_signal())
+    sig = _signal(multi_tp=True)
+    result = mgr.handle_signal_opened(sig)
     assert result["ok"] is True
     protective = result["protective"]
     assert protective["stop_ok"] is True
     assert len(protective["tps"]) == 3
 
-    be = mgr.handle_tp_fill(_signal(), 0)
+    be = mgr.handle_tp_fill(sig, 0)
     assert be["breakeven"] is True
     pos = mgr.sizer.book.get("sig1")
     assert pos is not None

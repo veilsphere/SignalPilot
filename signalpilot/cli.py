@@ -463,13 +463,19 @@ def start(
                 # Missing from the open list is NOT a close: verify via the API first.
                 result = close_mirror.observe_missing(event.signal.id)
                 typer.echo(f"  close-mirror: {result}")
-            elif event.kind in ("SignalClosed", "SignalCancelled") or (
+            elif event.kind == "SignalClosed" or (
                 event.kind in ("SignalUpdated", "SignalTargetHit")
-                and event.signal.status in ("closed", "cancelled", "expired")
+                and event.signal.status == "closed"
             ):
                 # Debounced + persisted; the actual close runs from close_mirror.tick().
                 result = close_mirror.observe(event.signal)
                 typer.echo(f"  close-mirror: {result}")
+            elif event.kind == "SignalCancelled" or (
+                event.kind in ("SignalUpdated", "SignalTargetHit")
+                and event.signal.status in ("cancelled", "expired")
+            ):
+                result = manager.handle_site_cancel_or_expire(event.signal)
+                typer.echo(f"  cancel/expire: {result}")
             elif event.kind in ("SignalUpdated", "SignalTargetHit") and event.signal.status in (
                 "open",
                 "partial",

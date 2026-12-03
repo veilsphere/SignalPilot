@@ -6,19 +6,22 @@ import logging
 import sqlite3
 import time
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 from typing import Any
-from datetime import UTC, datetime
 
 from signalpilot.config import AppConfig, SignalsFilterConfig
+from signalpilot.signals import gateway as signal_gateway
 from signalpilot.signals.client import MtbAuthError, MtbClient, MtbClientError, MtbRateLimitError
 from signalpilot.signals.events import SignalEvent, SignalEventHandler, SignalEventKind
 from signalpilot.signals.filters import FilterResult, apply_filters
 from signalpilot.signals.models import NormalizedSignal, SignalListPage, sort_signals_for_processing
 from signalpilot.signals.symbol_denylist import denied_symbol_reason
-from signalpilot.signals import gateway as signal_gateway
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
+
+UPDATED_SINCE_META_KEY = "signals_updated_since"
+UPDATED_SINCE_OVERLAP = timedelta(minutes=2)
 
 _FILTER_ALERT_REASONS = frozenset(
     {
@@ -73,12 +76,48 @@ class SignalPoller:
         self.refresh_truncated = refresh_truncated
         self.incremental = incremental
         self.poll_regime = poll_regime
-        self._updated_since: str | None = None
         storage.init_schema(self.conn)
+        self._updated_since: str | None = storage.get_meta(self.conn, UPDATED_SINCE_META_KEY)
+        self._seeded_open_snapshot = False
 
     @property
     def updated_since_watermark(self) -> str | None:
         return self._updated_since
+
+    def _site_updated_iso(self, signal: NormalizedSignal) -> str | None:
+        if signal.updated_at is None:
+            return None
+        dt = signal.updated_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC).isoformat()
+
+    def _persist_watermark_from_seen(self, signals: list[NormalizedSignal]) -> None:
+        """Watermark = max(updated_at seen) − 2 minutes, persisted across restarts."""
+        latest: datetime | None = None
+        for signal in signals:
+            if signal.updated_at is None:
+                continue
+            dt = signal.updated_at
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            if latest is None or dt > latest:
+                latest = dt
+        db_max = storage.max_site_updated_at(self.conn)
+        if db_max:
+            try:
+                db_dt = datetime.fromisoformat(db_max)
+                if db_dt.tzinfo is None:
+                    db_dt = db_dt.replace(tzinfo=UTC)
+                if latest is None or db_dt > latest:
+                    latest = db_dt
+            except ValueError:
+                pass
+        if latest is None:
+            return
+        watermark = (latest - UPDATED_SINCE_OVERLAP).astimezone(UTC).isoformat()
+        self._updated_since = watermark
+        storage.set_meta(self.conn, UPDATED_SINCE_META_KEY, watermark)
 
     def _emit(self, event: SignalEvent) -> None:
         if self.on_event is not None:
@@ -148,6 +187,7 @@ class SignalPoller:
             skip_reason=existing.skip_reason,
             symbol=signal.symbol,
             side=signal.side,
+            site_updated_at=self._site_updated_iso(signal),
         )
         return True
 
@@ -161,6 +201,7 @@ class SignalPoller:
         events: list[SignalEvent] = []
         signal = self._maybe_refresh(signal)
         raw_hash = signal.raw_hash()
+        site_updated = self._site_updated_iso(signal)
 
         if signal.status not in ("closed", "cancelled", "expired") and self._recheck_not_due(
             signal, raw_hash
@@ -184,6 +225,7 @@ class SignalPoller:
                     skip_reason=prior_skip,
                     symbol=signal.symbol,
                     side=signal.side,
+                    site_updated_at=site_updated,
                 )
                 return events
 
@@ -198,6 +240,7 @@ class SignalPoller:
                 skip_reason=None,
                 symbol=signal.symbol,
                 side=signal.side,
+                site_updated_at=site_updated,
             )
             kind: SignalEventKind
             if signal.status == "closed":
@@ -228,6 +271,7 @@ class SignalPoller:
                 skip_reason=result.reason,
                 symbol=signal.symbol,
                 side=signal.side,
+                site_updated_at=site_updated,
             )
             if is_new or changed:
                 event = SignalEvent(
@@ -252,20 +296,26 @@ class SignalPoller:
             return events
 
         local_pos = storage.get_position(self.conn, signal.id)
-        if local_pos is not None and not storage.is_position_open(local_pos):
-            # Already closed locally; the site may still list this id as open.
-            # Do not re-enter it or bump it to the top of the feed.
+        existing = storage.get_processed(self.conn, signal.id)
+        locally_done = (existing is not None and existing.locally_closed) or (
+            local_pos is not None and not storage.is_position_open(local_pos)
+        )
+        if locally_done:
+            # Already closed locally; site may still list this id as open.
+            # Keep site_status truthful; do not re-enter or bump the feed.
+            if existing is None or not existing.locally_closed:
+                storage.mark_signal_locally_closed(self.conn, signal.id)
             storage.upsert_processed(
                 self.conn,
                 signal_id=signal.id,
-                status="closed",
+                status=signal.status,
                 raw_hash=raw_hash,
                 symbol=signal.symbol,
                 side=signal.side,
+                site_updated_at=site_updated,
             )
             return events
 
-        existing = storage.get_processed(self.conn, signal.id)
         is_new, content_changed = storage.upsert_processed(
             self.conn,
             signal_id=signal.id,
@@ -274,6 +324,7 @@ class SignalPoller:
             skip_reason=None,
             symbol=signal.symbol,
             side=signal.side,
+            site_updated_at=site_updated,
             # Same-payload follow-API recheck must drop the sticky skip,
             # otherwise the next cycle would treat the accepted row as skipped.
             clear_skip=True,
@@ -331,6 +382,66 @@ class SignalPoller:
             completed = False
         return signals, completed, server_time
 
+    def _held_signal_ids(self) -> set[str]:
+        held: set[str] = set()
+        for pos in storage.list_open_positions(self.conn):
+            sid = str(pos.get("signal_id") or "")
+            if sid:
+                held.add(sid)
+        for order in storage.list_open_orders(self.conn):
+            sid = str(order.get("signal_id") or "")
+            if not sid:
+                continue
+            leg = str(order.get("leg") or "").lower()
+            if leg == "entry" or leg.startswith("entry"):
+                held.add(sid)
+        return held
+
+    def _stale_seconds(self) -> float:
+        rc = getattr(self.app_config, "reconciler", None) if self.app_config else None
+        return float(getattr(rc, "stale_signal_seconds", 600) or 600)
+
+    def _refresh_stale_held(
+        self,
+        *,
+        seen_ids: set[str],
+        now: datetime | None,
+        seed_open_only: bool,
+    ) -> list[SignalEvent]:
+        """GET /ext/signals/{id} for held rows missing from open list / update stream."""
+        if not self.filters.infer_close_when_missing:
+            return []
+        events: list[SignalEvent] = []
+        held = self._held_signal_ids()
+        if not held:
+            return events
+        now_dt = now or datetime.now(UTC)
+        stale_s = self._stale_seconds()
+        for signal_id in sorted(held):
+            if signal_id in seen_ids:
+                continue
+            row = storage.get_processed(self.conn, signal_id)
+            if row is not None and row.site_updated_at:
+                try:
+                    last = datetime.fromisoformat(row.site_updated_at)
+                    if last.tzinfo is None:
+                        last = last.replace(tzinfo=UTC)
+                    age = (now_dt - last.astimezone(UTC)).total_seconds()
+                    if not seed_open_only and age < stale_s:
+                        continue
+                except ValueError:
+                    pass
+            elif not seed_open_only:
+                # Never seen in the update stream: still verify when held.
+                pass
+            try:
+                detailed = self.client.get_signal(signal_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("stale held GET failed signal=%s: %s", signal_id, exc)
+                continue
+            events.extend(self.process_signal(detailed, now=now))
+        return events
+
     def poll_once(
         self,
         *,
@@ -339,68 +450,55 @@ class SignalPoller:
         limit: int = 50,
         now: datetime | None = None,
     ) -> list[SignalEvent]:
-        """One poll cycle: paginate, process, optionally infer disappearances.
+        """One poll cycle: paginate, process, verify stale held via GET-by-id.
 
-        First cycle (no watermark): full ``only_open`` snapshot when ``only_open``.
-        Later cycles with ``incremental``: ``updated_since=server_time`` watermark and
-        ``only_open=False`` so closes/cancels arrive explicitly. Inclusive watermark
-        duplicates are deduped by id/hash.
+        First cycle after restart (no watermark): optional ``only_open`` snapshot to
+        seed the open set — never infer closes from absence. Later cycles use
+        ``updated_since = max(site updated_at) − 2m`` with ``only_open=False``.
+        Inclusive overlap re-deliveries are deduped by id / meaningful hash.
         """
         events: list[SignalEvent] = []
         watermark = self._updated_since if self.incremental else None
-        # After a watermark exists, pull the update stream (includes closed/cancelled).
-        fetch_only_open = only_open if watermark is None else False
+        seed_open_only = watermark is None and only_open
+        fetch_only_open = seed_open_only
 
-        signals, completed, server_time = self._fetch_pages(
+        signals, completed, _server_time = self._fetch_pages(
             only_open=fetch_only_open,
             symbol=symbol,
             limit=limit,
-            updated_since=watermark,
+            updated_since=None if seed_open_only else watermark,
         )
         seen_ids = {s.id for s in signals}
 
         for signal in sort_signals_for_processing(signals):
-            # Open-list poll: treat unknown as open for disappearance tracking.
-            # Keep documented ``partial`` as-is (still counts as open in list_open_ids).
+            # Open-list poll: treat unknown as open for tracking.
             if fetch_only_open and signal.status == "unknown":
                 signal = signal.model_copy(update={"status": "open"})
             events.extend(self.process_signal(signal, now=now))
 
-        # Never infer a close on an incomplete cursor walk.
-        if (
-            fetch_only_open
-            and completed
-            and self.filters.infer_close_when_missing
-        ):
-            previously_open = storage.list_open_ids(self.conn)
-            disappeared = previously_open - seen_ids
-            for signal_id in sorted(disappeared):
-                stub = NormalizedSignal(
-                    id=signal_id,
-                    status="closed",
-                    raw={"id": signal_id, "status": "closed", "inferred_close": True},
+        if seed_open_only:
+            self._seeded_open_snapshot = True
+            if not completed:
+                logger.warning(
+                    "Open-list seed pagination incomplete (has_more still true); "
+                    "not treating missing ids as stale yet"
                 )
-                storage.mark_inferred_closed(self.conn, signal_id)
-                event = SignalEvent(
-                    kind="SignalDisappearedFromOpenList",
-                    signal=stub,
-                    inferred=True,
-                    reason="inferred_missing_from_open_list",
+            else:
+                # Held signals missing from the seed open list → GET-by-id (never infer).
+                events.extend(
+                    self._refresh_stale_held(
+                        seen_ids=seen_ids, now=now, seed_open_only=True
+                    )
                 )
-                events.append(event)
-                self._emit(event)
-                logger.info(
-                    "Inferred close for signal %s "
-                    "(missing from open list; not an explicit site close)",
-                    signal_id,
+        elif self.incremental:
+            events.extend(
+                self._refresh_stale_held(
+                    seen_ids=seen_ids, now=now, seed_open_only=False
                 )
-        elif fetch_only_open and not completed:
-            logger.warning(
-                "Skipping inferred closes: open-list pagination incomplete (has_more still true)"
             )
 
-        if server_time and self.incremental:
-            self._updated_since = server_time
+        if self.incremental:
+            self._persist_watermark_from_seen(signals)
 
         if self.poll_regime:
             try:

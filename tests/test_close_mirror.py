@@ -178,7 +178,13 @@ def test_same_response_twice_does_not_double_count(env) -> None:  # type: ignore
     mirror.observe(_closed())  # inclusive watermark re-delivery in the same cycle
     assert get_row(mgr.conn, "s1")["confirmations"] == 1
     clock.advance(15)
-    assert mirror.observe(_closed())["action"] == "confirmed"
+    # Second confirmation must come from GET /ext/signals/{id}, not another list poll.
+    assert mirror.observe(_closed())["action"] == "watching"
+    assert get_row(mgr.conn, "s1")["confirmations"] == 1
+    mtb.status["s1"] = "closed"
+    out = mirror.tick()
+    assert out["lookups"] == 1
+    assert out["closes"][0]["action"] == "closed"
 
 
 def test_reopen_on_site_resets_the_count(env) -> None:  # type: ignore[no-untyped-def]
@@ -204,12 +210,14 @@ def test_confirm_polls_one_does_not_close_without_second_poll(tmp_path, monkeypa
     mgr = ExecutionManager(_cfg(tmp_path, close_confirm_polls=1), ad, conn)
     mgr.start()
     _open(mgr)
-    mirror = SiteCloseMirror(mgr, client=None, clock=clock)
+    mtb = FakeMtb()
+    mtb.status["s1"] = "closed"
+    mirror = SiteCloseMirror(mgr, client=mtb, clock=clock)
     assert mirror.observe(_closed())["action"] == "watching"
     out = mirror.tick()
     assert not out["closes"]
     clock.advance(15)
-    assert mirror.observe(_closed())["action"] == "confirmed"
+    # confirm_polls floor is 2 unless dry-run; GET provides the second confirmation.
     assert mirror.tick()["closes"][0]["action"] == "closed"
 
 
@@ -261,13 +269,15 @@ def test_poller_disappearance_routes_to_watch_not_close(env) -> None:  # type: i
     storage.upsert_processed(mgr.conn, signal_id="s1", status="open", raw_hash="h",
                              skip_reason=None, symbol="BTCUSDT", side="long")
     mtb.pages = [SignalListPage(items=[], raw_items=[], has_more=False)]
+    mtb.status["s1"] = "open"
     events: list[Any] = []
     poller = SignalPoller(mtb, mgr.conn, mgr.config, on_event=events.append)  # type: ignore[arg-type]
     poller.poll_once(only_open=True)
-    assert [e.kind for e in events] == ["SignalDisappearedFromOpenList"]
-    mirror.observe_missing(events[0].signal.id)
+    # Absence never infers a close; held row is verified via GET and stays open.
+    assert not any(e.kind == "SignalDisappearedFromOpenList" for e in events)
     assert "create_order" not in ad.names()
     assert _legs(mgr, "s1") == {"sl", "tp1"}
+    assert storage.is_position_open(storage.get_position(mgr.conn, "s1"))
 
 
 # -- per signal / idempotent --------------------------------------------------------------
@@ -279,7 +289,7 @@ def test_netted_symbol_only_reduces_that_signal(env) -> None:  # type: ignore[no
     ad.position = {"contracts": 3.0, "side": "long"}
     mirror.observe(_closed("s1"))
     clock.advance(15)
-    mirror.observe(_closed("s1"))
+    mtb.status["s1"] = "closed"
     mirror.tick()
     assert [c["amount"] for c in ad.creates()] == [1.0]
     assert _legs(mgr, "s2") == {"sl", "tp1"}
@@ -294,8 +304,8 @@ def test_idempotent_across_restart(env) -> None:  # type: ignore[no-untyped-def]
     # restart between the two polls: state is persisted
     mirror2 = SiteCloseMirror(mgr, client=mtb, clock=clock)
     clock.advance(15)
-    assert mirror2.observe(_closed())["action"] == "confirmed"
-    mirror2.tick()
+    mtb.status["s1"] = "closed"
+    assert mirror2.tick()["closes"][0]["action"] == "closed"
     n = len(ad.creates())
     mirror3 = SiteCloseMirror(mgr, client=mtb, clock=clock)
     clock.advance(15)
@@ -311,14 +321,15 @@ def test_resting_entry_is_cancelled(env) -> None:  # type: ignore[no-untyped-def
     storage.upsert_order(mgr.conn, client_order_id="s1-entry", exchange_order_id="e1",
                          signal_id="s1", leg="entry", symbol="BTC/USDT", side="buy",
                          status="open", qty=1.0, filled=0.0, price=99.0)
-    mirror.observe(_closed("s1", status="cancelled", reason="manual"))
-    clock.advance(15)
-    mirror.observe(_closed("s1", status="cancelled", reason="manual"))
-    mirror.tick()
+    # cancelled/expired are not mirrored closes; manager cancels resting entries.
+    assert mirror.observe(_closed("s1", status="cancelled", reason="manual"))["action"] == (
+        "deferred_cancel_or_expire"
+    )
+    out = mgr.handle_site_cancel_or_expire(_closed("s1", status="cancelled", reason="manual"))
+    assert out.get("action") == "cancel_pending"
     assert "cancel_order" in ad.names()
     assert "create_order" not in ad.names()
     assert not storage.list_open_orders(mgr.conn)
-    assert get_row(mgr.conn, "s1")["state"] == "done"
 
 
 def test_closed_before_entry_is_never_entered(env) -> None:  # type: ignore[no-untyped-def]
@@ -339,7 +350,7 @@ def test_flatten_failure_keeps_protection_and_backs_off(env) -> None:  # type: i
     _open(mgr)
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    mtb.status["s1"] = "closed"
     ad.fail_create = True
     out = mirror.tick()
     assert out["closes"][0]["action"] == "retry"
@@ -362,7 +373,7 @@ def test_position_lookup_failure_retries_without_touching_orders(env) -> None:  
     _open(mgr)
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    mtb.status["s1"] = "closed"
     ad.fail_position = True
     assert mirror.tick()["closes"][0]["action"] == "retry"
     assert "create_order" not in ad.names() and "cancel_order" not in ad.names()
@@ -374,7 +385,7 @@ def test_close_capped_to_venue_position(env) -> None:  # type: ignore[no-untyped
     ad.position = {"contracts": 0.4, "side": "long"}  # TP filled, not seen locally yet
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    mtb.status["s1"] = "closed"
     mirror.tick()
     assert ad.creates()[0]["amount"] == pytest.approx(0.4)
 
@@ -385,7 +396,7 @@ def test_venue_already_flat_only_cancels_orders(env) -> None:  # type: ignore[no
     ad.position = None
     mirror.observe(_closed(reason="sl"))
     clock.advance(15)
-    mirror.observe(_closed(reason="sl"))
+    mtb.status["s1"] = "closed"
     mirror.tick()
     assert "create_order" not in ad.names()
     assert _legs(mgr, "s1") == set()
@@ -399,7 +410,7 @@ def test_halt_does_not_block_mirror_close(env) -> None:  # type: ignore[no-untyp
     mgr._reload_entry_gates()
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    mtb.status["s1"] = "closed"
     assert mirror.tick()["closes"][0]["action"] == "closed"
 
 
@@ -417,7 +428,7 @@ def test_disabled_does_nothing(tmp_path, monkeypatch) -> None:  # type: ignore[n
     mirror = SiteCloseMirror(mgr, client=None, clock=clock)
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    mirror.observe(_closed(), confirm=True)
     mirror.tick()
     assert ad.calls == []
 
@@ -435,7 +446,7 @@ def test_dry_run_records_and_notifies_only(tmp_path, monkeypatch) -> None:  # ty
     mirror = SiteCloseMirror(mgr, client=None, notify=sent.append, clock=clock)
     mirror.observe(_closed())
     clock.advance(15)
-    mirror.observe(_closed())
+    assert mirror.observe(_closed(), confirm=True)["action"] == "confirmed"
     assert mirror.tick()["closes"][0]["action"] == "dry_run"
     assert ad.calls == []
     assert _legs(mgr, "s1") == {"sl", "tp1"}

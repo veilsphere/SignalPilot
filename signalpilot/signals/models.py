@@ -27,6 +27,7 @@ class TakeProfitLevel(BaseModel):
     portion: float | None = None
     id: str | None = None
     hit_at: datetime | None = None
+    active: bool | None = None
 
 
 class EntryZone(BaseModel):
@@ -82,6 +83,10 @@ class NormalizedSignal(BaseModel):
     closed_at: datetime | None = None
     close_reason: str | None = None
     close_price: float | None = None
+    tp_hits: int | None = None
+    remaining_size: float | None = None
+    realized_r: float | None = None
+    tp_management_mode: str | None = None
     site_stats: dict[str, Any] | None = None
     raw: dict[str, Any] = Field(default_factory=dict)
 
@@ -127,13 +132,66 @@ VOLATILE_RAW_KEYS = frozenset(
         "position_notional_pct",
         "initial_margin_pct",
         "stats",
+        "site_stats",
+        "siteStats",
+        "performance",
+        "strategy_stats",
     }
 )
 
+# Meaningful fields for change detection (MTB: entry/sl/tps prices never revise;
+# only status / close / tp hit metadata / size remainder change after creation).
+_MATERIAL_SCALAR_KEYS = (
+    ("id", "signal_id", "signalId"),
+    ("status", "state", "signal_status"),
+    ("side", "direction"),
+    ("symbol", "pair", "ticker"),
+    ("entry", "entry_price", "entryPrice"),
+    ("sl", "stop", "stop_loss", "stopLoss"),
+    ("initial_sl", "initialSl"),
+    ("close_reason", "closeReason", "exit_reason"),
+    ("close_price", "closePrice", "exit_price"),
+    ("tp_hits", "tpHits"),
+    ("remaining_size", "remainingSize"),
+    ("realized_r", "realizedR"),
+    ("tp_management_mode", "tpManagementMode"),
+    ("tp", "take_profit", "takeProfit"),
+    ("tp1",),
+    ("tp2",),
+    ("tp3",),
+)
+
+
+def _material_tp_item(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    out: dict[str, Any] = {}
+    for key in ("id", "price", "portion", "hit_at", "hitAt", "active"):
+        if key in item and item[key] is not None:
+            out[key] = item[key]
+    return out
+
+
+def material_payload(raw: dict[str, Any]) -> dict[str, Any]:
+    """Build the meaningful subset used for change detection."""
+    raw = raw or {}
+    out: dict[str, Any] = {}
+    for aliases in _MATERIAL_SCALAR_KEYS:
+        for key in aliases:
+            if key in raw and raw[key] is not None and raw[key] != "":
+                out[aliases[0]] = raw[key]
+                break
+    for key in ("tps", "take_profits", "takeProfits", "targets", "tp_list"):
+        value = raw.get(key)
+        if isinstance(value, list):
+            out["tps"] = [_material_tp_item(item) for item in value]
+            break
+    return out
+
 
 def material_hash(raw: dict[str, Any]) -> str:
-    """Content hash that ignores :data:`VOLATILE_RAW_KEYS`."""
-    return hash_raw({k: v for k, v in (raw or {}).items() if k not in VOLATILE_RAW_KEYS})
+    """Content hash over meaningful fields only (excludes ``updated_at`` etc.)."""
+    return hash_raw(material_payload(raw))
 
 
 def hash_raw(raw: dict[str, Any]) -> str:
@@ -410,6 +468,21 @@ def _parse_entries(raw: dict[str, Any]) -> list[float] | None:
     return None
 
 
+def _parse_optional_bool(value: Any) -> bool | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("true", "1", "yes", "y", "on"):
+        return True
+    if text in ("false", "0", "no", "n", "off"):
+        return False
+    return None
+
+
 def _tp_from_item(item: Any, default_id: str | None = None) -> TakeProfitLevel | None:
     if isinstance(item, dict):
         price = _as_float(_pick(item, "price", "tp", "target", "value", "take_profit"))
@@ -418,11 +491,22 @@ def _tp_from_item(item: Any, default_id: str | None = None) -> TakeProfitLevel |
         portion = _as_float(_pick(item, "portion", "pct", "percent", "weight", "size"))
         tp_id = _as_str(_pick(item, "id", "tp_id", "name")) or default_id
         hit_at = _parse_dt(_pick(item, "hit_at", "hitAt"))
-        return TakeProfitLevel(price=price, portion=portion, id=tp_id, hit_at=hit_at)
+        active = _parse_optional_bool(_pick(item, "active", "is_active", "isActive"))
+        return TakeProfitLevel(
+            price=price, portion=portion, id=tp_id, hit_at=hit_at, active=active
+        )
     price = _as_float(item)
     if price is None:
         return None
     return TakeProfitLevel(price=price, id=default_id)
+
+
+def _parse_tp_management_mode(raw: dict[str, Any]) -> str | None:
+    value = _pick(raw, "tp_management_mode", "tpManagementMode", "tp_mode", "tpMode")
+    if value is None or value == "":
+        return None
+    text = str(value).strip().lower()
+    return text or None
 
 
 def _parse_tps(raw: dict[str, Any]) -> list[TakeProfitLevel]:
@@ -662,13 +746,27 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         _pick(raw, "close_reason", "closeReason", "exit_reason", "lifecycle_status", "reason")
     )
     close_price = _as_float(_pick(raw, "close_price", "closePrice", "exit_price", "exitPrice"))
+    tp_hits_raw = _pick(raw, "tp_hits", "tpHits")
+    tp_hits: int | None = None
+    if tp_hits_raw is not None and tp_hits_raw != "":
+        try:
+            tp_hits = int(float(tp_hits_raw))
+        except (TypeError, ValueError):
+            tp_hits = None
+    remaining_size = _as_float(_pick(raw, "remaining_size", "remainingSize"))
+    realized_r = _as_float(_pick(raw, "realized_r", "realizedR"))
+    tp_management_mode = _parse_tp_management_mode(raw)
     # Documented contract also exposes tp_hits / remaining_size / realized_r.
     # Store via raw + optional site_stats flatten; do not invent missing values.
     site_stats = _parse_site_stats(raw)
-    for contract_key in ("tp_hits", "remaining_size", "realized_r"):
-        if contract_key in raw and raw[contract_key] is not None:
+    for contract_key, value in (
+        ("tp_hits", tp_hits),
+        ("remaining_size", remaining_size),
+        ("realized_r", realized_r),
+    ):
+        if value is not None:
             site_stats = dict(site_stats or {})
-            site_stats.setdefault(contract_key, raw[contract_key])
+            site_stats.setdefault(contract_key, value)
 
     if side is None:
         inferred = _infer_side_from_levels(entry, sl)
@@ -731,6 +829,10 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         closed_at=closed_at,
         close_reason=close_reason,
         close_price=close_price,
+        tp_hits=tp_hits,
+        remaining_size=remaining_size,
+        realized_r=realized_r,
+        tp_management_mode=tp_management_mode,
         site_stats=site_stats,
         raw=dict(raw),
     )

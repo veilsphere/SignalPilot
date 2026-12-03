@@ -149,10 +149,15 @@ def _collapse_consecutive_lines(lines: list[str]) -> list[str]:
 
 
 def _classify_signal_row(row: dict[str, Any]) -> str:
-    status = str(row.get("last_status") or "").lower()
+    if int(row.get("locally_closed") or 0):
+        return "closed"
+    status = str(row.get("site_status") or row.get("last_status") or "").lower()
+    display = str(row.get("last_status") or "").lower()
     skip = (row.get("skip_reason") or "").strip()
     if skip:
         return "skipped"
+    if display in ("closed", "cancelled", "expired") and status in ("open", "partial"):
+        return "closed"
     if status in ("open", "partial", "queued"):
         return "entered"
     if status in ("skipped",):
@@ -415,7 +420,8 @@ def build_report_bundle(
     if not day_rows and for_digest:
         cur = conn.execute(
             """
-            SELECT id, last_status, skip_reason, symbol, side, last_seen_at
+            SELECT id, last_status, site_status, locally_closed, skip_reason,
+                   symbol, side, last_seen_at
             FROM processed_signals
             WHERE last_seen_at >= ? AND last_seen_at < ?
             ORDER BY last_seen_at DESC

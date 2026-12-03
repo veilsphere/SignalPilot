@@ -133,6 +133,30 @@ def _payload_info(payload_json: str | None) -> dict[str, Any]:
     return info
 
 
+def _resolved_tp_display(payload: dict[str, Any] | None) -> str | None:
+    """Show actionable TP plan (legacy_single_tp → TP1 @ 100%), not raw buggy portions."""
+    if not payload:
+        return None
+    try:
+        from signalpilot.execution.tp_plan import resolve_tp_plan
+        from signalpilot.signals.models import normalize_signal
+
+        sig = normalize_signal(payload if "id" in payload else {**payload, "id": "_"})
+        if sig is None or not sig.tps:
+            return None
+        plan = resolve_tp_plan(sig, tp_split="even")
+        if not plan.legs:
+            return None
+        parts: list[str] = []
+        for leg in plan.legs:
+            px = format_compact_number(leg.price) or str(leg.price)
+            pct = f"{leg.portion * 100:.0f}%"
+            parts.append(f"{px} ({pct})")
+        return " · ".join(parts)
+    except Exception:  # noqa: BLE001 - display best-effort
+        return None
+
+
 def _normalize_reason_code(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -172,8 +196,15 @@ def classify_outcome(row: dict[str, Any]) -> tuple[OutcomeKind, str | None]:
     if skip:
         return "skipped", _normalize_reason_code(str(skip))
 
+    if int(row.get("locally_closed") or 0):
+        return "closed", None
+    site_status = str(row.get("site_status") or row.get("last_status") or "").lower()
     last_status = str(row.get("last_status") or "").lower()
-    if last_status in ("closed", "cancelled", "expired"):
+    if site_status in ("closed", "cancelled", "expired") or last_status in (
+        "closed",
+        "cancelled",
+        "expired",
+    ):
         pos_status = str(row.get("pos_status") or "").lower()
         if pos_status == "open":
             return "entered", None
@@ -255,10 +286,27 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
         )
         pos_status = str(row.get("pos_status") or "").lower()
         last_status = str(row.get("last_status") or "").lower()
-        if pos_status == "closed" or last_status in ("closed", "cancelled", "expired"):
-            status = "closed" if pos_status == "closed" else (row.get("last_status") or "closed")
+        site_status = str(row.get("site_status") or "").lower()
+        locally_closed = bool(int(row.get("locally_closed") or 0))
+        if pos_status == "closed" or locally_closed or last_status in (
+            "closed",
+            "cancelled",
+            "expired",
+        ):
+            # Prefer site terminal label when known; otherwise show local closed.
+            if site_status in ("closed", "cancelled", "expired"):
+                status = row.get("site_status") or "closed"
+            else:
+                status = "closed" if pos_status == "closed" or locally_closed else (
+                    row.get("last_status") or "closed"
+                )
         else:
-            status = _pick(row.get("last_status"), payload.get("status"), dlq.get("status")) or "unknown"
+            status = _pick(
+                row.get("site_status"),
+                row.get("last_status"),
+                payload.get("status"),
+                dlq.get("status"),
+            ) or "unknown"
         outcome, reason_code = classify_outcome(row)
         entry = _pick(row.get("pos_entry_price"), payload.get("entry"), dlq.get("entry"))
         sl = _pick(payload.get("initial_sl"), payload.get("sl"), dlq.get("initial_sl"), dlq.get("sl"))
@@ -277,11 +325,12 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
             payload.get("position_notional_pct"), dlq.get("position_notional_pct")
         )
         channel = _pick(payload.get("channel"), dlq.get("channel"))
+        tp_plan_display = _resolved_tp_display(payload) or _resolved_tp_display(dlq)
         close_reason = _pick(payload.get("close_reason"), dlq.get("close_reason"))
         close_price = _pick(payload.get("close_price"), dlq.get("close_price"))
         entry_zone = payload.get("entry_zone") or dlq.get("entry_zone")
-        tps_display = None
-        if tps:
+        tps_display = tp_plan_display
+        if tps_display is None and tps:
             tps_display = " · ".join(format_compact_number(p) or str(p) for p in tps)
         leverage_display = None
         if leverage is not None and _as_number(leverage) != 0:

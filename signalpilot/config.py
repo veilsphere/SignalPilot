@@ -208,6 +208,9 @@ class ReconcilerConfig(BaseModel):
     enabled: bool = True
     interval_seconds: int = Field(default=300, ge=60)
     reentry: bool = True
+    # Held open/pending signals not seen in the update stream for this long are
+    # re-checked via GET /ext/signals/{id} (never inferred closed).
+    stale_signal_seconds: int = Field(default=600, ge=60, le=86400)
 
 
 class SafetyConfig(BaseModel):

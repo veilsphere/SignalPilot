@@ -13,7 +13,7 @@ from signalpilot.execution.fill_monitor import FillMonitor
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.execution.operator_close import stop_all_open_trades
 from signalpilot.gui.account_feed import classify_outcome
-from signalpilot.risk.limits import KillReason, OpenPosition, RiskGuard
+from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.signals.poller import SignalPoller
 from signalpilot.storage import db as storage
@@ -199,20 +199,23 @@ def test_poll_does_not_reopen_or_bump_locally_closed_signal(env, tmp_path: Path)
         mgr.conn, signal_id="old", symbol="BTC/USDT", side="long", qty=0.0,
         entry_price=100.0, status="closed", has_stop=False,
     )
+    # Site still open; we closed locally (TP). site_status stays open.
     storage.upsert_processed(
-        mgr.conn, signal_id="old", status="closed", raw_hash="abc", symbol="BTC/USDT", side="long",
+        mgr.conn, signal_id="old", status="open", raw_hash="abc", symbol="BTC/USDT", side="long",
         now_iso="2026-12-01T12:00:00+00:00",
     )
+    storage.mark_signal_locally_closed(mgr.conn, "old", now_iso="2026-12-01T12:00:00+00:00")
     before = storage.get_processed(mgr.conn, "old")
     assert before is not None and before.last_seen_at.startswith("2026-12-01")
+    assert before.site_status == "open" and before.locally_closed is True
     poller = SignalPoller(client=None, conn=mgr.conn, config=cfg)  # type: ignore[arg-type]
     sig = _sig("old")
-    # same hash as stored? upsert uses signal.raw_hash(); force a stable hash by going through process
     events = poller.process_signal(sig)
     assert events == []
     after = storage.get_processed(mgr.conn, "old")
     assert after is not None
     assert after.last_status == "closed"
+    assert after.site_status == "open"
     assert after.last_seen_at == before.last_seen_at
 
 

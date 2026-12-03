@@ -511,6 +511,31 @@ def render_site_close_dry_run(
     return "\n".join(x for x in lines if x)
 
 
+def render_site_cancel_or_expire(
+    *,
+    signal_id: str,
+    symbol: str,
+    side: str | None,
+    status: str,
+    kind: str,
+    lang: str = "en",
+) -> str:
+    status_l = (status or "cancelled").lower()
+    title_key = "tg_site_expired" if status_l == "expired" else "tg_site_cancelled"
+    kind_key = {
+        "open_kept": "tg_site_cancel_open_kept",
+        "partial_remainder_cancelled": "tg_site_cancel_partial",
+        "pending_cancelled": "tg_site_cancel_pending",
+    }.get(kind, "tg_site_cancel_pending")
+    lines = [
+        _header("ℹ️", _tg(title_key, lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_status", esc(status_l), lang),
+        _line_i18n("tg_lbl_action", esc(_tg(kind_key, lang)), lang),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
 def render_digest_header(*, count: int, lang: str = "en", date_label: str | None = None) -> str:
     title = esc(_tg("tg_digest_title", lang))
     if date_label:

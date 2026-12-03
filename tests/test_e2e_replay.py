@@ -406,6 +406,13 @@ def _lifecycle_one(
     if assert_after_each:
         _assert_invariants(mgr, broker, signal_id=sig.id)
 
+    # Mode-absent / legacy_single_tp: TP1 is 100% — position should be flat after fill.
+    tp_legs_before = [
+        o
+        for o in storage.list_open_orders(mgr.conn)
+        if o.get("signal_id") == sig.id and str(o.get("leg") or "").lower().startswith("tp")
+    ]
+    assert len(tp_legs_before) == 1, (sig.id, [o.get("leg") for o in tp_legs_before])
     _simulate_tp1(mgr, broker, sig)
     if assert_after_each:
         _assert_invariants(mgr, broker, signal_id=sig.id)
@@ -414,6 +421,7 @@ def _lifecycle_one(
     still_open = (
         pos_after_tp is not None and float(pos_after_tp.get("qty") or 0.0) > 0
     )
+    # Production MTB closes 100% at tp1; remainder path is only for multi-TP modes.
     if still_open:
         move_sig = sig.model_copy(update={"sl": _moved_sl(sig)})
         moved = mgr.handle_move_stop(move_sig)
@@ -428,6 +436,13 @@ def _lifecycle_one(
         assert closed.get("ok") is True, (sig.id, closed)
         if assert_after_each:
             _assert_invariants(mgr, broker, signal_id=sig.id)
+    else:
+        # Site close after our TP1: recorded as no_exposure / already flat.
+        closed = mgr.handle_site_close(
+            sig.model_copy(update={"status": "closed", "close_reason": "tp1"}),
+            force=True,
+        )
+        assert closed.get("ok") is True, (sig.id, closed)
     return sig
 
 
@@ -497,3 +512,69 @@ def test_fixture_has_twenty_three_unique_ids() -> None:
         for p in payloads
     )
     assert tiny
+
+
+def test_updated_at_only_bump_stream_zero_actions_zero_alerts(tmp_path: Path) -> None:
+    """MTB bumps updated_at every tracker pass — must not edit orders or alert."""
+    mgr, broker, conn = _make_env(tmp_path)
+    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    sig = _fresh_signal(payload)
+    _force_near_entry(broker, sig)
+    assert mgr.handle_signal_opened(sig).get("ok") is True
+    # Warm one update so working SL matches payload SL (MTB never revises after that).
+    warm = mgr.handle_signal_update(sig)
+    assert warm.get("ok") is True
+    orders_before = sorted(
+        (o.get("client_order_id"), o.get("status"), o.get("price"), o.get("qty"))
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id
+    )
+    sent: list[str] = []
+
+    class _Alerts:
+        def alert(self, *a, **k):  # type: ignore[no-untyped-def]
+            sent.append(str(a))
+
+        def tp_hit(self, **k):  # type: ignore[no-untyped-def]
+            sent.append("tp")
+
+    mgr.trade_alerts = _Alerts()  # type: ignore[assignment]
+    from signalpilot.signals.poller import SignalPoller
+
+    events: list[Any] = []
+    poller = SignalPoller(None, conn, mgr.config, on_event=events.append)  # type: ignore[arg-type]
+    poller.refresh_truncated = False
+    storage.upsert_processed(
+        conn,
+        signal_id=sig.id,
+        status="open",
+        raw_hash=sig.raw_hash(),
+        symbol=sig.symbol,
+        side=sig.side,
+        clear_skip=True,
+    )
+    for i in range(5):
+        bumped = dict(sig.raw)
+        bumped["updated_at"] = f"2026-12-03T12:0{i}:00+00:00"
+        bumped["rank"] = 10 + i
+        stream = sig.model_copy(
+            update={
+                "updated_at": datetime.fromisoformat(bumped["updated_at"]),
+                "rank": 10 + i,
+                "raw": bumped,
+            }
+        )
+        batch = poller.process_signal(stream)
+        assert batch == [], batch
+        upd = mgr.handle_signal_update(stream)
+        assert upd.get("ok") is True
+        assert (upd.get("move_stop") or {}).get("reason") == "sl_unchanged"
+    orders_after = sorted(
+        (o.get("client_order_id"), o.get("status"), o.get("price"), o.get("qty"))
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id
+    )
+    assert orders_after == orders_before
+    assert sent == []
+    assert not any(e.kind == "SignalUpdated" for e in events)
+    conn.close()

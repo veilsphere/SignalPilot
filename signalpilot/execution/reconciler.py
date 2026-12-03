@@ -59,7 +59,23 @@ def _locally_closed(conn, signal_id: str) -> bool:
     proc = storage.get_processed(conn, signal_id)
     if proc is None:
         return False
+    if proc.locally_closed:
+        return True
+    # Display/local flag — not site_status (site may still be open after our TP).
     return str(proc.last_status or "").lower() in ("closed", "cancelled", "expired")
+
+
+def _site_closed(conn, signal_id: str) -> bool:
+    """True when MTB itself reported a terminal status (not a local TP fill)."""
+    from signalpilot.execution.close_mirror import is_site_closed
+
+    if is_site_closed(conn, signal_id):
+        return True
+    proc = storage.get_processed(conn, signal_id)
+    if proc is None:
+        return False
+    site = proc.site_status if proc.site_status is not None else proc.last_status
+    return str(site or "").lower() in ("closed", "cancelled", "expired")
 
 
 def _venue_qty(pos: dict[str, Any] | None) -> float:
@@ -267,6 +283,8 @@ class LifecycleReconciler:
                 continue
             if not _locally_closed(self.conn, signal.id):
                 continue
+            if _site_closed(self.conn, signal.id):
+                continue
             if _operator_closed(self.conn, signal.id):
                 continue
             pos = storage.get_position(self.conn, signal.id)
@@ -281,6 +299,7 @@ class LifecycleReconciler:
             )
             out["alerts"] += 1
 
+        out["stale_lookups"] = self._refresh_stale_held(seen_ids={s.id for s in signals})
         self._sweep_protective_orphans(lang, out)
         from signalpilot.execution.safety.circuit_breaker import maybe_auto_reset_circuit_breaker
         from signalpilot.execution.safety.venue_truth import run_venue_stop_audit_cycle
@@ -479,6 +498,75 @@ class LifecycleReconciler:
                 leg=leg,
                 raw_reduce=ro if ro is not None else True,
             )
+
+    def _stale_seconds(self) -> float:
+        rc = getattr(self.manager.config, "reconciler", None)
+        return float(getattr(rc, "stale_signal_seconds", 600) or 600)
+
+    def _held_signal_ids(self) -> set[str]:
+        held: set[str] = set()
+        for pos in storage.list_open_positions(self.conn):
+            sid = str(pos.get("signal_id") or "")
+            if sid:
+                held.add(sid)
+        for order in storage.list_open_orders(self.conn):
+            sid = str(order.get("signal_id") or "")
+            if not sid:
+                continue
+            leg = str(order.get("leg") or "").lower()
+            if leg == "entry" or leg.startswith("entry"):
+                held.add(sid)
+        return held
+
+    def _refresh_stale_held(self, *, seen_ids: set[str]) -> int:
+        """One GET per stale held signal per reconciler cycle (never infer closes)."""
+        if self.client is None or not hasattr(self.client, "get_signal"):
+            return 0
+        from signalpilot.signals.poller import SignalPoller
+
+        held = self._held_signal_ids() - set(seen_ids)
+        if not held:
+            return 0
+        stale_s = self._stale_seconds()
+        now = datetime.now(UTC)
+        lookups = 0
+        # Reuse poller processing so site_status / events stay consistent.
+        poller = SignalPoller(
+            self.client,
+            self.conn,
+            self.manager.config,
+            refresh_truncated=False,
+            incremental=False,
+            poll_regime=False,
+        )
+        for signal_id in sorted(held):
+            row = storage.get_processed(self.conn, signal_id)
+            if row is not None and row.site_updated_at:
+                try:
+                    last = datetime.fromisoformat(row.site_updated_at)
+                    if last.tzinfo is None:
+                        last = last.replace(tzinfo=UTC)
+                    if (now - last.astimezone(UTC)).total_seconds() < stale_s:
+                        continue
+                except ValueError:
+                    pass
+            try:
+                fresh = self.client.get_signal(signal_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("reconciler stale GET failed signal=%s: %s", signal_id, exc)
+                continue
+            lookups += 1
+            for event in poller.process_signal(fresh):
+                if event.kind == "SignalClosed":
+                    from signalpilot.execution.close_mirror import SiteCloseMirror
+
+                    SiteCloseMirror(self.manager, client=self.client).observe(event.signal)
+                elif event.kind == "SignalCancelled" or (
+                    event.kind == "SignalUpdated"
+                    and event.signal.status in ("cancelled", "expired")
+                ):
+                    self.manager.handle_site_cancel_or_expire(event.signal)
+        return lookups
 
     def _fetch_open_signals(self) -> tuple[list[NormalizedSignal], bool]:
         try:
