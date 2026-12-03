@@ -518,6 +518,26 @@ class KuCoinAdapter:
         )
         return {"clientOid": cid, "data": data}
 
+    def scaled_contract_skip_reason(self, symbol: str) -> str | None:
+        """Permanent skip when only a 1000× contract exists (e.g. BONK → 1000BONKUSDTM)."""
+        if self.market_type != "usdt_swap":
+            return None
+        text = symbol.strip().upper()
+        if "/" not in text:
+            return None
+        markets = self.load_markets()
+        if text in markets:
+            return None
+        base, quote = text.split("/", 1)
+        if base.startswith("1000"):
+            return None
+        scaled = f"1000{base}/{quote}"
+        if scaled not in markets:
+            return None
+        meta = self._contract_meta.get(scaled) or {}
+        venue_sym = str(meta.get("venue_symbol") or kucoin_symbol(scaled, futures=True))
+        return f"unsupported_scaled_contract:{venue_sym}"
+
     def load_markets(self) -> dict[str, MarketInfo]:
         if self._markets:
             return dict(self._markets)

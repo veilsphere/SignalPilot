@@ -195,15 +195,20 @@ def test_reopen_on_site_resets_the_count(env) -> None:  # type: ignore[no-untype
     assert mirror.observe(_closed())["confirmations"] == 1
 
 
-def test_confirm_polls_one_acts_on_first_close(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_confirm_polls_one_does_not_close_without_second_poll(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.chdir(tmp_path)
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
+    clock = Clock()
     ad = FakeAdapter()
     mgr = ExecutionManager(_cfg(tmp_path, close_confirm_polls=1), ad, conn)
     mgr.start()
     _open(mgr)
-    mirror = SiteCloseMirror(mgr, client=None)
+    mirror = SiteCloseMirror(mgr, client=None, clock=clock)
+    assert mirror.observe(_closed())["action"] == "watching"
+    out = mirror.tick()
+    assert not out["closes"]
+    clock.advance(15)
     assert mirror.observe(_closed())["action"] == "confirmed"
     assert mirror.tick()["closes"][0]["action"] == "closed"
 

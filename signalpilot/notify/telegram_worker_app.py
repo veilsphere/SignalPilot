@@ -50,6 +50,7 @@ def run_telegram_worker(
 
     poll_thread: threading.Thread | None = None
     digest_thread: threading.Thread | None = None
+    stale_thread: threading.Thread | None = None
     handles = None
 
     try:
@@ -62,6 +63,7 @@ def run_telegram_worker(
                 handles = None
                 poll_thread = None
                 digest_thread = None
+                stale_thread = None
 
             if env_path and env_path.is_file():
                 load_env_file(env_path)
@@ -102,6 +104,24 @@ def run_telegram_worker(
                 )
                 digest_thread.start()
 
+            from signalpilot.notify.trader_stale_watch import TraderStaleWatcher
+
+            def _stale_notify(text: str) -> None:
+                for cid in ids:
+                    handles.notifier.send(text, chat_id=cid, level="CRITICAL")
+
+            stale_watcher = TraderStaleWatcher(data_dir=data_dir, notify=_stale_notify)
+
+            def _stale_loop() -> None:
+                while not stop.wait(1.0):
+                    try:
+                        stale_watcher.tick()
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("trader stale watcher failed: %s", exc)
+
+            stale_thread = threading.Thread(target=_stale_loop, name="trader-stale", daemon=True)
+            stale_thread.start()
+
             logger.info("telegram-worker: polling getUpdates")
 
             while not stop.is_set():
@@ -114,6 +134,8 @@ def run_telegram_worker(
             poll_thread.join(timeout=5.0)
         if digest_thread and digest_thread.is_alive():
             digest_thread.join(timeout=5.0)
+        if stale_thread and stale_thread.is_alive():
+            stale_thread.join(timeout=5.0)
         if handles is not None:
             try:
                 handles.poll.close()

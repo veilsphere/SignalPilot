@@ -94,6 +94,12 @@ execution:
   unprotected_timeout_seconds: 10
   allow_unprotected_spot_exits: false
 
+# Periodic lifecycle reconciliation (missed entries, venue drift, protection gaps).
+reconciler:
+  enabled: true
+  interval_seconds: 300   # minimum 60; walk open signals on MTB on this cadence
+  reentry: true           # self-heal missed entries when price is near and gates pass
+
 exits:
   # Mirror MyTraderBot closes on the exchange: cancel entries, reduce-only
   # market close of this signal's remaining size, then cancel its SL/TP.

@@ -20,6 +20,24 @@ from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
 
+_FILTER_ALERT_REASONS = frozenset(
+    {
+        "symbol_denied",
+        "strategy_denied",
+        "strategy_not_allowed",
+        "strategy_id_not_allowed",
+        "symbol_not_allowed",
+        "side_not_allowed",
+        "side_unknown",
+        "score_below_min",
+        "site_win_rate_below_min",
+        "site_trades_below_min",
+        "site_profit_factor_below_min",
+        "missing_sl",
+        "missing_tp",
+    }
+)
+
 
 class SignalPoller:
     """Poll GET /ext/signals, dedupe via sqlite, emit internal events.
@@ -36,6 +54,7 @@ class SignalPoller:
         config: AppConfig | SignalsFilterConfig,
         *,
         on_event: SignalEventHandler | None = None,
+        trade_alerts: Any | None = None,
         refresh_truncated: bool = True,
         incremental: bool = True,
         poll_regime: bool = True,
@@ -50,6 +69,7 @@ class SignalPoller:
             self.filters = config
         self.conn = conn
         self.on_event = on_event
+        self.trade_alerts = trade_alerts
         self.refresh_truncated = refresh_truncated
         self.incremental = incremental
         self.poll_regime = poll_regime
@@ -63,6 +83,25 @@ class SignalPoller:
     def _emit(self, event: SignalEvent) -> None:
         if self.on_event is not None:
             self.on_event(event)
+
+    def _maybe_filter_skip_alert(self, signal: NormalizedSignal, reason: str | None) -> None:
+        if not reason or reason not in _FILTER_ALERT_REASONS:
+            return
+        if signal.channel != "live":
+            return
+        cfg = self.app_config
+        if cfg is not None and not cfg.notifications.trade_alerts:
+            return
+        alerts = self.trade_alerts
+        if alerts is None:
+            return
+        sym = signal.symbol or "?"
+        side = signal.side or "?"
+        text = f"Signal filtered {sym} {side}: {reason}\nsignal {signal.id}"
+        try:
+            alerts.alert("entry_skipped", signal.id, text, extra=reason)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("poller filter alert failed signal=%s: %s", signal.id, exc)
 
     def _maybe_refresh(self, signal: NormalizedSignal) -> NormalizedSignal:
         if not self.refresh_truncated or not signal.looks_truncated():
@@ -197,6 +236,7 @@ class SignalPoller:
                     detail=f"{signal.id} {signal.symbol or ''}".strip(),
                     reason=result.reason,
                 )
+                self._maybe_filter_skip_alert(signal, result.reason)
             return events
 
         local_pos = storage.get_position(self.conn, signal.id)

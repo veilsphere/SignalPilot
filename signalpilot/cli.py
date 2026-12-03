@@ -458,7 +458,13 @@ def start(
                 while True:
                     time.sleep(max(5, cfg.signals.poll_interval_seconds))
             else:
-                poller = SignalPoller(client, conn, cfg, on_event=_on_event)
+                poller = SignalPoller(
+                    client,
+                    conn,
+                    cfg,
+                    on_event=_on_event,
+                    trade_alerts=manager.trade_alerts if cfg.notifications.trade_alerts else None,
+                )
                 if once:
                     _run_poller_once(poller, timeout=ONCE_POLL_TIMEOUT_SECONDS)
                 else:
@@ -469,12 +475,44 @@ def start(
                         interval_s=cfg.execution.fill_check_interval_seconds,
                         max_lookups=cfg.execution.fill_check_max_lookups,
                     )
+                    from signalpilot.execution.reconciler import LifecycleReconciler
+                    from signalpilot.execution.trader_heartbeat import (
+                        build_payload,
+                        heartbeat_path,
+                        write_heartbeat,
+                    )
+
+                    reconciler = LifecycleReconciler(
+                        manager,
+                        client=client,
+                        interval_s=cfg.reconciler.interval_seconds,
+                    )
+                    hb_path = heartbeat_path(cfg.data_dir)
 
                     def _tick() -> None:
                         try:
                             close_mirror.tick()
-                        finally:
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("close_mirror.tick failed: %s", exc)
+                        try:
                             fill_monitor.tick()
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("fill_monitor.tick failed: %s", exc)
+                        try:
+                            reconciler.tick()
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("reconciler.tick failed: %s", exc)
+                        try:
+                            write_heartbeat(
+                                hb_path,
+                                build_payload(
+                                    mode=cfg.mode.value,
+                                    manager=manager,
+                                    reconciler=reconciler,
+                                ),
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning("trader heartbeat write failed: %s", exc)
 
                     poller.watch(once=False, on_tick=_tick)
         except MtbAuthError as exc:

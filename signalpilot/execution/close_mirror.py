@@ -181,7 +181,10 @@ class SiteCloseMirror:
 
     @property
     def confirm_polls(self) -> int:
-        return max(1, int(getattr(self.config.exits, "close_confirm_polls", 2)))
+        configured = max(1, int(getattr(self.config.exits, "close_confirm_polls", 2)))
+        if self.dry_run:
+            return configured
+        return max(2, configured)
 
     @property
     def dry_run(self) -> bool:

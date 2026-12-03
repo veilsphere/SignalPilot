@@ -199,6 +199,14 @@ class RecoveryConfig(BaseModel):
     block_entries_until_reconciled: bool = True
 
 
+class ReconcilerConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    interval_seconds: int = Field(default=300, ge=60)
+    reentry: bool = True
+
+
 class EmergencyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -258,6 +266,7 @@ class AppConfig(BaseModel):
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     exits: ExitsConfig = Field(default_factory=ExitsConfig)
     recovery: RecoveryConfig = Field(default_factory=RecoveryConfig)
+    reconciler: ReconcilerConfig = Field(default_factory=ReconcilerConfig)
     emergency: EmergencyConfig = Field(default_factory=EmergencyConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)

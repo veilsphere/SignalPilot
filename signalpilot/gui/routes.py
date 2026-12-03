@@ -530,9 +530,22 @@ def _system_template(request: Request, name: str, **extra: Any) -> Any:
 
 
 @router.get("/healthz")
-def healthz() -> dict[str, str]:
+def healthz(request: Request) -> dict[str, str | float | bool]:
     """Liveness probe — no auth, no secrets."""
-    return {"status": "ok"}
+    out: dict[str, str | float | bool] = {"status": "ok"}
+    data_dir = getattr(request.app.state, "data_dir", None)
+    if data_dir is not None:
+        from signalpilot.execution.trader_heartbeat import heartbeat_age_seconds, heartbeat_path
+        from signalpilot.gui.botctl import BotController
+
+        age = heartbeat_age_seconds(heartbeat_path(Path(data_dir)))
+        trader_expected = BotController(Path(data_dir)).status().running
+        if age is not None:
+            out["trader_heartbeat_age_seconds"] = round(age, 1)
+        out["trader_stale"] = bool(
+            trader_expected and (age is None or age > 180.0)
+        )
+    return out
 
 
 def _safe_return_path(request: Request) -> str:

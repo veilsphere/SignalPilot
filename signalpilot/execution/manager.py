@@ -272,6 +272,8 @@ class ExecutionManager:
             return
         reason = result.get("reason")
         reason_text = str(reason) if reason else ""
+        if not ok and reason_text:
+            self._alert_entry_skipped(signal, reason_text)
         prev = storage.get_processed(self.conn, signal.id)
         repeated = bool(prev and prev.skip_reason == reason_text and reason_text)
         # Price / funds blocks: pace the next re-check (no per-poll venue calls).
@@ -314,6 +316,27 @@ class ExecutionManager:
             raw_hash=existing.raw_hash,
             skip_reason=reason_text,
         )
+
+    def _alert_entry_skipped(self, signal: NormalizedSignal, reason_text: str) -> None:
+        if not self.config.notifications.trade_alerts:
+            return
+        alerts = self.trade_alerts
+        if alerts is None:
+            return
+        sym = signal.symbol or "?"
+        side = signal.side or "?"
+        text = f"Entry skipped {sym} {side}: {reason_text}\nsignal {signal.id}"
+        extra = reason_text
+        if reason_text.startswith("create_order:"):
+            from signalpilot.exchange.venue_error import parse_from_exception
+
+            info = parse_from_exception(reason_text.split(":", 1)[-1])
+            code = info.official_code or reason_text[:80]
+            extra = f"create_order:{code}"
+        try:
+            alerts.alert("entry_skipped", signal.id, text, extra=extra)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("entry_skipped alert failed signal=%s: %s", signal.id, exc)
 
     def _follow_api(self) -> bool:
         return follow_api_enabled(self.config)
@@ -370,6 +393,11 @@ class ExecutionManager:
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
+        scaled_skip = getattr(self.adapter, "scaled_contract_skip_reason", None)
+        if callable(scaled_skip):
+            scaled_reason = scaled_skip(symbol)
+            if scaled_reason:
+                return {"ok": False, "reason": scaled_reason}
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 

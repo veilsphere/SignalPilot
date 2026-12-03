@@ -510,6 +510,18 @@ class FillMonitor:
             storage.append_risk_audit(
                 self.conn, action="entry_expired", detail=f"signal={sid} age_s={int(age)}"
             )
+            cfg = self.manager.config
+            if cfg.notifications.trade_alerts:
+                alerts = getattr(self.manager, "trade_alerts", None)
+                if alerts is not None:
+                    text = (
+                        f"Entry order expired (unfilled) {sym or '?'} after {int(age)}s\n"
+                        f"signal {sid}"
+                    )
+                    try:
+                        alerts.alert("entry_skipped", sid, text, extra="entry_expired")
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("entry_expired alert failed signal=%s: %s", sid, exc)
             events.append(("entry_expired", sid))
         return events
 
