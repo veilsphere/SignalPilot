@@ -15,6 +15,7 @@ from signalpilot.execution.trader_heartbeat import (
 )
 from signalpilot.gui.botctl import ENV_TRADER_UNIT, BotController
 from signalpilot.gui.trader_systemd import unit_is_running
+from signalpilot.notify import templates as tpl
 
 logger = logging.getLogger(__name__)
 
@@ -48,16 +49,16 @@ class TraderStaleWatcher:
         age = heartbeat_age_seconds(heartbeat_path(self.data_dir))
         if age is None:
             if not self._stale_alerted:
-                self._send("Trader heartbeat missing (no trader_heartbeat.json)")
+                self._send(tpl.render_trader_heartbeat_missing())
                 self._stale_alerted = True
             return
         if age > self.stale_after_s:
             if not self._stale_alerted:
-                self._send(f"Trader heartbeat stale ({int(age)}s since last poll tick)")
+                self._send(tpl.render_trader_heartbeat_stale(age_s=int(age)))
                 self._stale_alerted = True
             return
         if self._stale_alerted:
-            self._send("Trader heartbeat recovered")
+            self._send(tpl.render_trader_heartbeat_recovered())
             self._stale_alerted = False
 
     def _trader_expected_running(self) -> bool:

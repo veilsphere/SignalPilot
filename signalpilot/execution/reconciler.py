@@ -7,6 +7,7 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+from signalpilot.notify import templates as tpl
 from signalpilot.signals.filters import apply_filters
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
@@ -109,8 +110,9 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "mtb_unreachable",
                     "reconciler",
-                    "MyTraderBot open-signal walk failed "
-                    f"({self.consecutive_mtb_failures}x): {err}",
+                    tpl.render_mtb_unreachable(
+                        failures=self.consecutive_mtb_failures, error=err
+                    ),
                     extra="down",
                 )
                 self._mtb_alerted_down = True
@@ -123,7 +125,7 @@ class LifecycleReconciler:
             self._trade_alert(
                 "mtb_unreachable",
                 "reconciler",
-                "MyTraderBot open-signal walk recovered",
+                tpl.render_mtb_recovered(),
                 extra="recovered",
             )
             self._mtb_alerted_down = False
@@ -146,7 +148,11 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "missed_signal",
                     signal.id,
-                    f"Live signal on site, no local trade ({reason}): {signal.symbol or '?'}",
+                    tpl.render_missed_signal(
+                        signal_id=signal.id,
+                        symbol=signal.symbol or "?",
+                        reason=reason,
+                    ),
                     extra=reason,
                 )
                 out["alerts"] += 1
@@ -161,7 +167,11 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "missed_signal",
                     signal.id,
-                    f"Live signal on site, no local trade ({near}): {signal.symbol or '?'}",
+                    tpl.render_missed_signal(
+                        signal_id=signal.id,
+                        symbol=signal.symbol or "?",
+                        reason=near,
+                    ),
                     extra=near,
                 )
                 out["alerts"] += 1
@@ -195,7 +205,12 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "position_mismatch",
                     sid,
-                    f"Venue flat but local open {sym} local_qty={local:g}",
+                    tpl.render_position_mismatch(
+                        signal_id=sid,
+                        symbol=sym,
+                        kind="venue_flat",
+                        local_qty=local,
+                    ),
                     extra="venue_flat",
                 )
                 storage.append_risk_audit(
@@ -208,7 +223,13 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "position_mismatch",
                     sid,
-                    f"Position size mismatch {sym} local={local:g} venue={venue:g}",
+                    tpl.render_position_mismatch(
+                        signal_id=sid,
+                        symbol=sym,
+                        kind="qty_drift",
+                        local_qty=local,
+                        venue_qty=venue,
+                    ),
                     extra="qty_drift",
                 )
                 storage.append_risk_audit(
@@ -221,7 +242,7 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "unprotected_position",
                     sid,
-                    f"Open position without resting SL order: {sym}",
+                    tpl.render_unprotected_position(signal_id=sid, symbol=sym),
                     extra="no_sl",
                 )
                 out["alerts"] += 1
@@ -238,7 +259,7 @@ class LifecycleReconciler:
             self._trade_alert(
                 "venue_closed_site_open",
                 signal.id,
-                f"Closed on venue but MyTraderBot still lists open: {sym}",
+                tpl.render_venue_closed_site_open(signal_id=signal.id, symbol=sym),
                 extra="site_still_open",
             )
             out["alerts"] += 1

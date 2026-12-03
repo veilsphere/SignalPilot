@@ -84,6 +84,7 @@ def run_telegram_worker(
                 stop.wait(15.0)
                 continue
 
+            handles.notifier.start_outbox_sender()
             poll_thread = handles.poll.start_background(stop, interval_seconds=0.5)
             from signalpilot.gui.configio import load_app_config
 

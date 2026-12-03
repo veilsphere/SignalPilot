@@ -384,7 +384,10 @@ def start(
                     allowed_chat_ids=cfg.notifications.telegram_chat_ids,
                     context_provider=_tg_context,
                     execution_control=ctl,
+                    data_dir=cfg.data_dir,
+                    use_outbox=True,
                 )
+                notifier.start_outbox_sender()
                 tg_service = TelegramPollService(token=tg_token, notifier=notifier)
                 tg_service.start_background(
                     tg_stop, interval_seconds=cfg.notifications.telegram_poll_seconds

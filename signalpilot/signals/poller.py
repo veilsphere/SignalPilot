@@ -95,9 +95,17 @@ class SignalPoller:
         alerts = self.trade_alerts
         if alerts is None:
             return
+        from signalpilot.notify import templates as tpl
+
         sym = signal.symbol or "?"
         side = signal.side or "?"
-        text = f"Signal filtered {sym} {side}: {reason}\nsignal {signal.id}"
+        text = tpl.render_entry_skipped(
+            signal_id=signal.id,
+            symbol=sym,
+            side=side,
+            reason=reason,
+            reason_code=reason,
+        )
         try:
             alerts.alert("entry_skipped", signal.id, text, extra=reason)
         except Exception as exc:  # noqa: BLE001

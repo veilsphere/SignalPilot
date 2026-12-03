@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 import httpx
@@ -129,6 +131,8 @@ class TelegramNotifier:
         report_provider: Callable[[str], str] | None = None,
         digest_provider: Callable[[str], str] | None = None,
         status_extra: Callable[[], dict[str, Any]] | None = None,
+        data_dir: Path | str | None = None,
+        use_outbox: bool = True,
     ) -> None:
         self.token = token
         self.allowed_chat_ids = set(allowed_chat_ids or [])
@@ -147,11 +151,20 @@ class TelegramNotifier:
             if token
             else None
         )
-        self._dedup: dict[str, float] = {}
         self._pending_confirm: dict[int, dict[str, Any]] = {}
         self._close_asks: dict[str, dict[str, Any]] = {}
         self._chat_lang: dict[int, str] = dict(chat_languages or {})
         self._rate: dict[int, list[float]] = {}
+        self._outbox = None
+        if use_outbox and token and data_dir is not None:
+            from signalpilot.notify.telegram_outbox import TelegramOutbox, outbox_db_path
+
+            self._outbox = TelegramOutbox(outbox_db_path(Path(data_dir)))
+            self._outbox.set_notifier(self)
+
+    def start_outbox_sender(self) -> None:
+        if self._outbox is not None:
+            self._outbox.start_sender(self)
 
     def _audit_operator(self, *, verb: str, chat_id: int, kind: str = "command") -> None:
         """Record a Telegram operator action. Never logs tokens or raw update URLs."""
@@ -255,32 +268,81 @@ class TelegramNotifier:
         chat_id: int,
         level: str = "INFO",
         reply_markup: dict[str, Any] | None = None,
+        coalesce_key: str | None = None,
+        dedupe_key: str | None = None,
     ) -> bool:
         if not self._client or not self.token:
             return False
         if not self.is_allowed(chat_id):
             return False
-        if level != "CRITICAL":
-            key = hashlib.sha256(message.encode()).hexdigest()[:16]
-            now = time.monotonic()
-            last = self._dedup.get(key, 0.0)
-            if now - last < 60.0 and not reply_markup:
-                return False
-            self._dedup[key] = now
         lang = self._lang(chat_id)
-        body: dict[str, Any] = {
-            "chat_id": chat_id,
-            "text": cap_telegram_message(message, lang),
-            "parse_mode": "HTML",
-        }
+        text = cap_telegram_message(message, lang)
+        if self._outbox is not None:
+            return self._outbox.enqueue(
+                chat_id,
+                text,
+                reply_markup=reply_markup,
+                dedupe_key=dedupe_key,
+                coalesce_key=coalesce_key,
+                allow_dedupe=level != "CRITICAL",
+            )
+        return bool(
+            self._deliver_send_message(
+                chat_id=chat_id,
+                text=text,
+                parse_mode="HTML",
+                reply_markup=reply_markup,
+            ).get("ok")
+        )
+
+    def _deliver_send_message(
+        self,
+        *,
+        chat_id: int,
+        text: str,
+        parse_mode: str | None = "HTML",
+        reply_markup: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """HTTP POST /sendMessage (outbox sender and direct-send fallback)."""
+        if not self._client:
+            return {"ok": False, "error": "no_client"}
+        body: dict[str, Any] = {"chat_id": chat_id, "text": text}
+        if parse_mode:
+            body["parse_mode"] = parse_mode
         if reply_markup:
             body["reply_markup"] = reply_markup
         try:
             resp = self._client.post("/sendMessage", json=body)
-            return resp.status_code < 300
         except httpx.HTTPError as exc:
             logger.warning("telegram send failed: %s", exc)
-            return False
+            return {"ok": False, "error": str(exc)}
+        if resp.status_code < 300:
+            return {"ok": True, "status_code": resp.status_code}
+        retry_after = 0.0
+        err_text = resp.text[:400]
+        if resp.status_code == 429:
+            try:
+                data = resp.json()
+                retry_after = float(data.get("parameters", {}).get("retry_after") or 0)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                retry_after = 0.0
+            if retry_after <= 0:
+                raw = resp.headers.get("Retry-After")
+                try:
+                    retry_after = float(raw) if raw else 1.0
+                except ValueError:
+                    retry_after = 1.0
+        try:
+            data = resp.json()
+            desc = str(data.get("description") or err_text)
+        except json.JSONDecodeError:
+            desc = err_text
+        return {
+            "ok": False,
+            "status_code": resp.status_code,
+            "error": desc,
+            "retry_after": retry_after,
+        }
 
     def send_response(self, response: CommandResponse, *, chat_id: int) -> bool:
         return self.send(response.text, chat_id=chat_id, reply_markup=response.reply_markup)

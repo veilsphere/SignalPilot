@@ -515,9 +515,14 @@ class FillMonitor:
             if cfg.notifications.trade_alerts:
                 alerts = getattr(self.manager, "trade_alerts", None)
                 if alerts is not None:
-                    text = (
-                        f"Entry order expired (unfilled) {sym or '?'} after {int(age)}s\n"
-                        f"signal {sid}"
+                    from signalpilot.notify import templates as tpl
+
+                    text = tpl.render_entry_skipped(
+                        signal_id=sid,
+                        symbol=sym or "?",
+                        side=None,
+                        reason=f"Entry order expired after {int(age)}s",
+                        reason_code="entry_expired",
                     )
                     try:
                         alerts.alert("entry_skipped", sid, text, extra="entry_expired")

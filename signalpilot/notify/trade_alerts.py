@@ -5,15 +5,27 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from signalpilot.notify import templates as tpl
+
 logger = logging.getLogger(__name__)
+
+_SKIP_COALESCE = "skips"
 
 
 class TradeAlerts:
-    def __init__(self, notify: Callable[[str], None] | None) -> None:
+    def __init__(self, notify: Callable[..., None] | None) -> None:
         self._notify = notify
         self._sent: set[tuple[str, str, str]] = set()
 
-    def _send(self, kind: str, signal_id: str, text: str, *, extra: str = "") -> None:
+    def _send(
+        self,
+        kind: str,
+        signal_id: str,
+        text: str,
+        *,
+        extra: str = "",
+        coalesce_key: str | None = None,
+    ) -> None:
         key = (signal_id, kind, extra)
         if key in self._sent:
             return
@@ -21,12 +33,19 @@ class TradeAlerts:
         if self._notify is None:
             return
         try:
-            self._notify(text)
+            if coalesce_key is not None:
+                try:
+                    self._notify(text, coalesce_key=coalesce_key)
+                except TypeError:
+                    self._notify(text)
+            else:
+                self._notify(text)
         except Exception as exc:  # noqa: BLE001
             logger.warning("trade alert send failed kind=%s signal=%s: %s", kind, signal_id, exc)
 
     def alert(self, kind: str, signal_id: str, text: str, *, extra: str = "") -> None:
-        self._send(kind, signal_id, text, extra=extra)
+        coalesce = _SKIP_COALESCE if kind in ("entry_skipped", "missed_signal") else None
+        self._send(kind, signal_id, text, extra=extra, coalesce_key=coalesce)
 
     def entry_filled(
         self,
@@ -37,10 +56,13 @@ class TradeAlerts:
         qty: float,
         price: float,
     ) -> None:
-        arrow = "🟢" if side == "long" else "🔴"
-        text = (
-            f"{arrow} Entry filled {symbol} {side} qty={qty:g} @ {price:g}\n"
-            f"signal {signal_id}"
+        text = tpl.render_entry_filled(
+            signal_id=signal_id,
+            symbol=symbol,
+            side=side,
+            entry=price,
+            size=qty,
+            notional_usd=qty * price if qty and price else None,
         )
         self._send("entry_filled", signal_id, text)
 
@@ -53,12 +75,16 @@ class TradeAlerts:
         closed_qty: float,
         remaining_qty: float,
         price: float | None = None,
+        side: str | None = None,
     ) -> None:
-        px = f" @ {price:g}" if price is not None and price > 0 else ""
-        text = (
-            f"🎯 TP{tp_index} hit {symbol} closed={closed_qty:g} "
-            f"remaining={remaining_qty:g}{px}\n"
-            f"signal {signal_id}"
+        text = tpl.render_tp_hit(
+            signal_id=signal_id,
+            symbol=symbol,
+            side=side,
+            tp_index=tp_index,
+            closed_qty=closed_qty,
+            remaining_qty=remaining_qty,
+            price=price,
         )
         self._send("tp_hit", signal_id, text, extra=str(tp_index))
 
@@ -71,8 +97,13 @@ class TradeAlerts:
         qty: float,
         price: float | None = None,
     ) -> None:
-        px = f" @ {price:g}" if price is not None and price > 0 else ""
-        text = f"🛑 SL hit {symbol} {side} qty={qty:g}{px}\nsignal {signal_id}"
+        text = tpl.render_sl_hit(
+            signal_id=signal_id,
+            symbol=symbol,
+            side=side,
+            qty=qty,
+            price=price,
+        )
         self._send("sl_hit", signal_id, text)
 
     def position_closed(
@@ -83,6 +114,10 @@ class TradeAlerts:
         side: str | None,
         reason: str,
     ) -> None:
-        side_s = side or "?"
-        text = f"✅ Closed {symbol} {side_s} ({reason})\nsignal {signal_id}"
+        text = tpl.render_position_closed(
+            signal_id=signal_id,
+            symbol=symbol,
+            side=side,
+            reason=reason,
+        )
         self._send("position_closed", signal_id, text, extra=reason)

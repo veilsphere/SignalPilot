@@ -139,7 +139,7 @@ def test_mtb_walk_failure_takes_no_action(stack) -> None:  # type: ignore[no-unt
         _advance(rec, clock)
         rec.tick()
     assert len(ad.entries) == 0
-    assert any("MyTraderBot" in t for t in sent)
+    assert any("MyTraderBot" in t or "unreachable" in t for t in sent)
 
 
 def test_venue_mismatch_alerts_without_close(stack) -> None:  # type: ignore[no-untyped-def]

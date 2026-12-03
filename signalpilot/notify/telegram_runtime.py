@@ -112,7 +112,10 @@ def build_telegram_runtime(
         report_provider=_report_provider,
         digest_provider=_digest_provider,
         status_extra=lambda: {"reporting_enabled": cfg.notifications.telegram_reporting},
+        data_dir=data_dir,
+        use_outbox=True,
     )
+    notifier.start_outbox_sender()
     poll = TelegramPollService(
         token=token,
         notifier=notifier,

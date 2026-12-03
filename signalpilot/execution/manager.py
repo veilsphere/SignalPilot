@@ -328,16 +328,25 @@ class ExecutionManager:
         alerts = self.trade_alerts
         if alerts is None:
             return
+        from signalpilot.notify import templates as tpl
+
         sym = signal.symbol or "?"
         side = signal.side or "?"
-        text = f"Entry skipped {sym} {side}: {reason_text}\nsignal {signal.id}"
         extra = reason_text
+        code = None
         if reason_text.startswith("create_order:"):
             from signalpilot.exchange.venue_error import parse_from_exception
 
             info = parse_from_exception(reason_text.split(":", 1)[-1])
             code = info.official_code or reason_text[:80]
             extra = f"create_order:{code}"
+        text = tpl.render_entry_skipped(
+            signal_id=signal.id,
+            symbol=sym,
+            side=side,
+            reason=reason_text,
+            reason_code=code,
+        )
         try:
             alerts.alert("entry_skipped", signal.id, text, extra=extra)
         except Exception as exc:  # noqa: BLE001

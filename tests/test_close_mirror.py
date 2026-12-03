@@ -440,7 +440,7 @@ def test_dry_run_records_and_notifies_only(tmp_path, monkeypatch) -> None:  # ty
     assert ad.calls == []
     assert _legs(mgr, "s1") == {"sl", "tp1"}
     assert "mirrored_source_close_dry_run" in _audits(mgr)
-    assert sent and "dry-run" in sent[0]
+    assert sent and ("dry-run" in sent[0].lower() or "Dry-run" in sent[0])
     mirror.tick()
     assert len(sent) == 1
 

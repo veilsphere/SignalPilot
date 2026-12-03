@@ -24,11 +24,11 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from signalpilot.notify import templates as tpl
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 
@@ -123,8 +123,8 @@ def venue_abs_qty(pos: dict[str, Any] | None) -> float | None:
     return None
 
 
-def telegram_notifier_from_env(cfg: Any) -> Callable[[str], None] | None:
-    """Best-effort, send-only Telegram alert to the first admin chat (background)."""
+def telegram_notifier_from_env(cfg: Any) -> Callable[..., None] | None:
+    """Best-effort, send-only Telegram alert to the first admin chat (outbox queue)."""
     try:
         notifications = cfg.notifications
         if not (notifications.enabled and notifications.telegram):
@@ -136,20 +136,24 @@ def telegram_notifier_from_env(cfg: Any) -> Callable[[str], None] | None:
         token = telegram_token_from_env()
         if not token or not chat_ids:
             return None
-        notifier = TelegramNotifier(token=token, allowed_chat_ids=chat_ids)
+        data_dir = getattr(cfg, "data_dir", None) or "data"
+        notifier = TelegramNotifier(
+            token=token,
+            allowed_chat_ids=chat_ids,
+            data_dir=data_dir,
+            use_outbox=True,
+        )
+        notifier.start_outbox_sender()
     except Exception as exc:  # noqa: BLE001 - notifications are optional
         logger.debug("close mirror telegram disabled: %s", exc)
         return None
     admin = int(chat_ids[0])
 
-    def _send(text: str) -> None:
-        def _run() -> None:
-            try:
-                notifier.send(text, chat_id=admin, level="CRITICAL")
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("close mirror telegram send failed: %s", exc)
-
-        threading.Thread(target=_run, name="close-mirror-tg", daemon=True).start()
+    def _send(text: str, **kwargs: Any) -> None:
+        try:
+            notifier.send(text, chat_id=admin, level="CRITICAL", **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("close mirror telegram send failed: %s", exc)
 
     return _send
 
@@ -490,13 +494,18 @@ class SiteCloseMirror:
             self._write(sid, state="done", result="nothing_to_close", done_at=_iso(now))
             return {"signal_id": sid, "ok": True, "action": "nothing_to_close"}
         pos = storage.get_position(self.conn, sid) or {}
-        label = f"{pos.get('symbol') or ''} {pos.get('side') or ''}".strip() or sid
+        sym = str(pos.get("symbol") or sid)
+        side = str(pos.get("side") or "") or None
         if self.dry_run:
             self._write(sid, state="dry_run", result="dry_run", done_at=_iso(now))
             self._audit(AUDIT_REASON + "_dry_run", sid, why)
             self._notify(
-                f"🧪 [dry-run] MyTraderBot closed {label} ({sid}); {why}. "
-                "Would cancel entries, flatten and cancel SL/TP."
+                tpl.render_site_close_dry_run(
+                    signal_id=sid,
+                    symbol=sym,
+                    side=side,
+                    detail=why,
+                )
             )
             return {"signal_id": sid, "ok": True, "action": "dry_run"}
         try:
@@ -518,8 +527,12 @@ class SiteCloseMirror:
             )
             self._audit(AUDIT_REASON, sid, why)
             self._notify(
-                f"✅ MyTraderBot closed {label} ({sid}) — mirrored on the exchange "
-                f"(open entries cancelled, remaining size closed, SL/TP cancelled). {why}"
+                tpl.render_site_close_mirrored(
+                    signal_id=sid,
+                    symbol=sym,
+                    side=side,
+                    detail=why,
+                )
             )
             return {"signal_id": sid, "ok": True, "action": "closed"}
         attempts = int(row.get("attempts") or 0) + 1
@@ -534,7 +547,13 @@ class SiteCloseMirror:
         self._audit(AUDIT_REASON + "_retry", sid, f"{why} attempt={attempts} error={reason}")
         if attempts == 1 or attempts % 5 == 0:
             self._notify(
-                f"⚠️ MyTraderBot closed {label} ({sid}) but the exchange close failed "
-                f"(attempt {attempts}); SL/TP kept, retrying in {int(wait)}s. {reason}"
+                tpl.render_site_close_failed(
+                    signal_id=sid,
+                    symbol=sym,
+                    side=side,
+                    attempt=attempts,
+                    wait_s=int(wait),
+                    error=reason,
+                )
             )
         return {"signal_id": sid, "ok": False, "action": "retry", "wait": wait}
