@@ -70,12 +70,12 @@ def snap_base_amount(
     amount_step: Any,
     min_amount: Any = None,
 ) -> PrecisionResult:
-    """Round size to the base increment, as close as possible to the intended quantity.
+    """Round size DOWN to the base increment (never round up except explicit min-lot bump).
 
     Never applies a price tick. If the snapped size is below ``min_amount``, the
     result is a rejected PrecisionResult and the caller must fail that order only.
     """
-    snapped = snap_to_increment(amount, amount_step, mode="nearest")
+    snapped = snap_to_increment(amount, amount_step, mode="floor")
     if snapped is None:
         try:
             qty = float(amount)

@@ -123,7 +123,7 @@ def test_bonk_entry_uses_scaled_symbol_and_prices(tmp_path: Path) -> None:
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/ticker").mock(
         return_value=httpx.Response(
-            200, json={"code": "200000", "data": {"price": "0.002183", "symbol": "1000BONKUSDTM"}}
+            200, json={"code": "200000", "data": {"price": "0.002154", "symbol": "1000BONKUSDTM"}}
         )
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/account-overview").mock(

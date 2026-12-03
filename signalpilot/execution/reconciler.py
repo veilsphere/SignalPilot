@@ -294,6 +294,26 @@ class LifecycleReconciler:
             out["alerts"] += 1
 
         self._sweep_protective_orphans(lang, out)
+        from signalpilot.execution.safety.circuit_breaker import maybe_auto_reset_circuit_breaker
+        from signalpilot.execution.safety.venue_truth import run_venue_stop_audit_cycle
+
+        maybe_auto_reset_circuit_breaker(
+            self.conn,
+            self.manager.config,
+            alert=getattr(self.manager, "trade_alerts", None) and self.manager.trade_alerts.alert,
+        )
+
+        def _alert(kind: str, sid: str, text: str, extra: str | None) -> None:
+            alerts = getattr(self.manager, "trade_alerts", None)
+            if alerts is not None:
+                try:
+                    alerts.alert(kind, sid, text, extra=extra)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("venue_truth alert failed: %s", exc)
+
+        audit = run_venue_stop_audit_cycle(self.conn, self.manager, alert=_alert)
+        out["venue_stop_audit"] = audit.checked
+        out["actions"] += len(audit.repaired or [])
         return out
 
     def _entry_skip_already_alerted(self, signal_id: str) -> bool:

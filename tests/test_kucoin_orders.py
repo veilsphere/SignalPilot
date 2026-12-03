@@ -713,7 +713,11 @@ def test_fetch_balance_futures_uses_account_equity() -> None:
             200,
             json={
                 "code": "200000",
-                "data": {"availableBalance": "42.5", "accountEquity": "999", "availableMargin": "888"},
+                "data": {
+                    "availableBalance": "42.5",
+                    "accountEquity": "999",
+                    "availableMargin": "888",
+                },
             },
         )
     )
@@ -898,10 +902,16 @@ def test_cancel_stop_order_futures_uses_orders_delete_endpoint() -> None:
 
     def del_route(request: httpx.Request) -> httpx.Response:
         paths.append(request.url.path)
-        return httpx.Response(200, json={"code": "200000", "data": {"cancelledOrderIds": ["oid-1"]}})
+        return httpx.Response(
+            200,
+            json={"code": "200000", "data": {"cancelledOrderIds": ["oid-1"]}},
+        )
 
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
-        return_value=httpx.Response(200, json={"code": "200000", "data": {"items": [], "totalPage": 1}})
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"items": [], "totalPage": 1}},
+        )
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/oid-1").mock(
         return_value=httpx.Response(404, json={"code": "404", "msg": "Not Found"})
@@ -937,7 +947,10 @@ def test_futures_stop_cancel_endpoint_404_is_not_benign() -> None:
 @respx.mock
 def test_futures_stop_cancel_verifies_stop_still_active() -> None:
     respx.delete(f"{KUCOIN_FUTURES_URL}/api/v1/orders/still-there").mock(
-        return_value=httpx.Response(200, json={"code": "200000", "data": {"cancelledOrderIds": ["still-there"]}})
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"cancelledOrderIds": ["still-there"]}},
+        )
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
         return_value=httpx.Response(
@@ -945,7 +958,13 @@ def test_futures_stop_cancel_verifies_stop_still_active() -> None:
             json={
                 "code": "200000",
                 "data": {
-                    "items": [{"id": "still-there", "clientOid": "mtbtests1sl0", "status": "Untriggered"}],
+                    "items": [
+                        {
+                            "id": "still-there",
+                            "clientOid": "mtbtests1sl0",
+                            "status": "Untriggered",
+                        }
+                    ],
                     "totalPage": 1,
                 },
             },
@@ -954,11 +973,15 @@ def test_futures_stop_cancel_verifies_stop_still_active() -> None:
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/still-there").mock(
         return_value=httpx.Response(
             200,
-            json={"code": "200000", "data": {"orderId": "still-there", "isActive": True, "status": "open"}},
+            json={
+                "code": "200000",
+                "data": {"orderId": "still-there", "isActive": True, "status": "open"},
+            },
         )
     )
     ad = _futures_adapter()
     ad.order_fetch_delays_s = ()
+    ad.stop_cancel_verify_sleeps_s = ()
     from signalpilot.exchange.adapter import ExchangeError
 
     with pytest.raises(ExchangeError, match="still active"):
@@ -970,7 +993,12 @@ def test_fetch_open_orders_includes_futures_stop_orders() -> None:
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders").mock(
         return_value=httpx.Response(
             200,
-            json={"code": "200000", "data": {"items": [{"orderId": "r1", "clientOid": "reg-1", "isActive": True}]}},
+            json={
+                "code": "200000",
+                "data": {
+                    "items": [{"orderId": "r1", "clientOid": "reg-1", "isActive": True}],
+                },
+            },
         )
     )
     respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
@@ -978,7 +1006,10 @@ def test_fetch_open_orders_includes_futures_stop_orders() -> None:
             200,
             json={
                 "code": "200000",
-                "data": {"items": [{"id": "s1", "clientOid": "stp-1", "status": "Untriggered"}], "totalPage": 1},
+                "data": {
+                    "items": [{"id": "s1", "clientOid": "stp-1", "status": "Untriggered"}],
+                    "totalPage": 1,
+                },
             },
         )
     )

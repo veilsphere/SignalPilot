@@ -111,6 +111,8 @@ class ExecutionManager:
         self._symbol_by_signal: dict[str, str] = {}
         self.trade_alerts: Any | None = None
         self._entry_fill_alerted: set[str] = set()
+        # Persists across reconciler cycles for venue stop repair escalation.
+        self._venue_stop_repair_streak: dict[str, int] = {}
         data_dir = getattr(config, "data_dir", None)
         self.markets_cache = MarketsCache.for_data_dir(data_dir) if data_dir is not None else MarketsCache(
             Path("data") / "markets-cache.json"
@@ -143,6 +145,30 @@ class ExecutionManager:
             )
         except Exception:
             logger.exception("order audit write failed")
+
+    def _maybe_trip_circuit_from_order_failure(
+        self, outcome: str, *, definite: bool = False
+    ) -> None:
+        if outcome not in ("failure", "rejected"):
+            return
+        if definite and outcome == "rejected":
+            pass  # still count balance / hard rejects
+        from signalpilot.execution.safety.circuit_breaker import (
+            maybe_trip_circuit_breaker,
+            record_circuit_failure,
+        )
+
+        n = record_circuit_failure(
+            self.conn,
+            safety=self.config.safety,
+            kind="order_failure",
+        )
+        maybe_trip_circuit_breaker(
+            self.conn,
+            self.config,
+            failure_count=n,
+            alert=getattr(self, "trade_alerts", None) and self.trade_alerts.alert,
+        )
 
     def mark_reconciled(self) -> None:
         self.reconciled = True
@@ -343,6 +369,8 @@ class ExecutionManager:
         from signalpilot.notify.telegram_lang import alert_lang_for_config
 
         lang = alert_lang_for_config(self.config)
+        if code is None and reason_text.replace("_", "").isalnum():
+            code = reason_text
         text = tpl.render_entry_skipped(
             signal_id=signal.id,
             symbol=sym,
@@ -383,6 +411,18 @@ class ExecutionManager:
         if self.state != ProcessState.running:
             return {"ok": False, "reason": f"process_{self.state.value}"}
         self._reload_entry_gates()
+        from signalpilot.execution.safety.circuit_breaker import (
+            circuit_breaker_blocks_entries,
+            maybe_auto_reset_circuit_breaker,
+        )
+
+        maybe_auto_reset_circuit_breaker(
+            self.conn,
+            self.config,
+            alert=getattr(self, "trade_alerts", None) and self.trade_alerts.alert,
+        )
+        if circuit_breaker_blocks_entries(self.conn, self.config):
+            return {"ok": False, "reason": "circuit_breaker_tripped"}
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
             return {"ok": False, "reason": "not_running"}
         follow = self._follow_api()
@@ -540,6 +580,23 @@ class ExecutionManager:
             record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": margin_block})
             return {"ok": False, "reason": margin_block, "sizing": sizing}
 
+        from signalpilot.execution.safety.pre_trade import check_pre_trade
+
+        pre_skip = check_pre_trade(
+            signal,
+            sizing=sizing,
+            config=self.config,
+            adapter=self.adapter,
+            conn=self.conn,
+            symbol=symbol,
+            equity=equity,
+        )
+        if pre_skip:
+            self.sizer.close(signal.id)
+            self._alert_entry_skipped(signal, pre_skip)
+            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": pre_skip})
+            return {"ok": False, "reason": pre_skip, "sizing": sizing}
+
         side: OrderSide = "buy" if signal.side == "long" else "sell"
         client_id = make_client_order_id(signal.id, "entry", 0)
         existing = find_existing(self.conn, client_id)
@@ -631,9 +688,10 @@ class ExecutionManager:
                 from signalpilot.exchange.venue_error import parse_from_exception
 
                 info = parse_from_exception(exc)
+                outcome = "rejected" if definite else "failure"
                 self._record_order_event(
                     intent="place",
-                    outcome="rejected" if definite else "failure",
+                    outcome=outcome,
                     signal_id=signal.id,
                     symbol=symbol,
                     side=side,
@@ -647,6 +705,7 @@ class ExecutionManager:
                     http_status=info.http_status,
                     detail=info.safe_text,
                 )
+                self._maybe_trip_circuit_from_order_failure(outcome, definite=definite)
                 reason = "definite_venue_reject" if definite else f"create_order:{exc}"
                 return {"ok": False, "reason": reason}
             order = found
@@ -709,6 +768,19 @@ class ExecutionManager:
             )
             if protect.get("stop_ok"):
                 record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal.id})
+                sl_raw = signal.initial_sl if signal.initial_sl is not None else signal.sl
+                stop_px = float(sl_raw) if sl_raw is not None else 0.0
+                from signalpilot.execution.safety.venue_truth import post_fill_stop_verification
+
+                post_fill_stop_verification(
+                    self.conn,
+                    self,
+                    signal_id=signal.id,
+                    symbol=symbol,
+                    side=str(signal.side),
+                    qty=fill_qty,
+                    stop_price=stop_px,
+                )
             else:
                 fired = self.emergency.trigger(
                     EmergencyLevel.level_1,

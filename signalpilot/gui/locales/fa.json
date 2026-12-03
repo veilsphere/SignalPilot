@@ -1091,5 +1091,17 @@
   "tg_reason_site_trades_below_min": "تعداد معاملات سایت زیر حداقل",
   "tg_reason_site_profit_factor_below_min": "فاکتور سود سایت زیر حداقل",
   "tg_reason_side_not_allowed": "جهت معامله مجاز نیست",
-  "tg_reason_side_unknown": "جهت معامله نامشخص"
+  "tg_reason_side_unknown": "جهت معامله نامشخص",
+  "tg_reason_invalid_stop": "فاصله یا جهت حد ضرر نامعتبر است",
+  "tg_reason_max_entry_deviation": "قیمت بازار از نقطه ورود سیگنال خیلی دور است",
+  "tg_reason_max_total_notional": "سقف ارزش کل پوزیشن‌های باز رد شد",
+  "tg_reason_circuit_breaker_tripped": "مدارشکن: ورودهای جدید متوقف شد",
+  "tg_circuit_breaker_tripped": "مدارشکن فعال شد",
+  "tg_circuit_breaker_tripped_detail": "{failures} خطا در {window_s} ثانیه — ورود جدید مسدود",
+  "tg_circuit_breaker_reset": "مدارشکن ریست شد — ورود جدید مجاز",
+  "tg_stop_repaired": "حد ضرر روی صرافی تعمیر شد",
+  "tg_stop_repair_failed": "تعمیر حد ضرر ناموفق بود",
+  "tg_stop_repair_critical": "دو بار تعمیر ناموفق — مدارشکن فعال شد",
+  "skip_reason_ticker_unavailable": "Could not read the live ticker; skip entry until price feed recovers.",
+  "tg_reason_ticker_unavailable": "Ticker unavailable"
 }

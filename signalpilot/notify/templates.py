@@ -351,6 +351,58 @@ def render_position_mismatch(
     return "\n".join(x for x in lines if x)
 
 
+def render_circuit_breaker_tripped(
+    *,
+    failures: int,
+    window_s: int,
+    lang: str = "en",
+) -> str:
+    lines = [
+        _header("🛑", _tg("tg_circuit_breaker_tripped", lang), lang=lang),
+        _line_i18n(
+            "tg_lbl_reason",
+            esc(
+                _tg(
+                    "tg_circuit_breaker_tripped_detail",
+                    lang,
+                    failures=failures,
+                    window_s=window_s,
+                )
+            ),
+            lang,
+        ),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def render_circuit_breaker_reset(*, lang: str = "en") -> str:
+    return _header("✅", _tg("tg_circuit_breaker_reset", lang), lang=lang)
+
+
+def render_stop_repaired(*, signal_id: str, symbol: str, lang: str = "en") -> str:
+    lines = [
+        _header("🛡️", _tg("tg_stop_repaired", lang), symbol, lang=lang),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def render_stop_repair_failed(*, signal_id: str, symbol: str, lang: str = "en") -> str:
+    lines = [
+        _header("⚠️", _tg("tg_stop_repair_failed", lang), symbol, lang=lang),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def render_stop_repair_critical(*, signal_id: str, symbol: str, lang: str = "en") -> str:
+    lines = [
+        _header("🚨", _tg("tg_stop_repair_critical", lang), symbol, lang=lang),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
 def render_unprotected_position(*, signal_id: str, symbol: str, lang: str = "en") -> str:
     lines = [
         _header("🔍", _tg("tg_unprotected_title", lang), symbol, lang=lang),

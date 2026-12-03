@@ -207,6 +207,27 @@ class ReconcilerConfig(BaseModel):
     reentry: bool = True
 
 
+class SafetyConfig(BaseModel):
+    """Runtime protections (safe defaults ON). Never open/close positions by themselves."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    venue_stop_audit: bool = True
+    # Skip venue-stop repair only while an open entry is younger than this.
+    # After the grace, a resting/partial entry must not block SL repair on a live position.
+    entry_grace_seconds: float = Field(default=90.0, ge=0.0, le=3600.0)
+    circuit_breaker: bool = True
+    circuit_breaker_max_failures: int = Field(default=5, ge=1, le=100)
+    circuit_breaker_window_seconds: int = Field(default=600, ge=60)
+    circuit_breaker_cooldown_seconds: int = Field(default=1800, ge=60)
+    pre_trade_guard: bool = True
+    max_entry_deviation_pct: float = Field(default=1.0, gt=0.0, le=100.0)
+    max_total_notional_x_equity: float = Field(default=3.0, gt=0.0)
+    stop_distance_min_pct: float = Field(default=0.05, gt=0.0, le=100.0)
+    stop_distance_max_pct: float = Field(default=50.0, gt=0.0, le=100.0)
+    validate_at_startup: bool = True
+
+
 class EmergencyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -267,6 +288,7 @@ class AppConfig(BaseModel):
     exits: ExitsConfig = Field(default_factory=ExitsConfig)
     recovery: RecoveryConfig = Field(default_factory=RecoveryConfig)
     reconciler: ReconcilerConfig = Field(default_factory=ReconcilerConfig)
+    safety: SafetyConfig = Field(default_factory=SafetyConfig)
     emergency: EmergencyConfig = Field(default_factory=EmergencyConfig)
     notifications: NotificationsConfig = Field(default_factory=NotificationsConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)
@@ -342,9 +364,13 @@ def load_config(path: Path | None = None, *, overrides: dict[str, Any] | None = 
     if overrides:
         raw = {**raw, **overrides}
     try:
-        return AppConfig.model_validate(raw)
+        cfg = AppConfig.model_validate(raw)
     except Exception as exc:  # pydantic ValidationError
         raise ConfigError(str(exc)) from exc
+    from signalpilot.config_consistency import validate_config_or_raise
+
+    validate_config_or_raise(cfg)
+    return cfg
 
 
 def default_config() -> AppConfig:

@@ -94,6 +94,21 @@ execution:
   unprotected_timeout_seconds: 10
   allow_unprotected_spot_exits: false
 
+# Runtime safety (defaults ON). Blocks or skips only — does not open/close positions alone.
+safety:
+  venue_stop_audit: true      # reconciler + post-fill: verify venue reduce-only stops
+  entry_grace_seconds: 90     # skip stop repair only while entry is this young
+  circuit_breaker: true
+  circuit_breaker_max_failures: 5
+  circuit_breaker_window_seconds: 600    # 10 minutes
+  circuit_breaker_cooldown_seconds: 1800 # 30 minutes auto-reset
+  pre_trade_guard: true
+  max_entry_deviation_pct: 1.0           # vs signal entry (in addition to near-entry)
+  max_total_notional_x_equity: 3.0
+  stop_distance_min_pct: 0.05
+  stop_distance_max_pct: 50.0
+  validate_at_startup: true
+
 # Periodic lifecycle reconciliation (missed entries, venue drift, protection gaps).
 reconciler:
   enabled: true

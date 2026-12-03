@@ -113,6 +113,42 @@ def test_paper_once_skips_telegram_poll(tmp_path: Path, monkeypatch: pytest.Monk
     assert "mode=paper" in result.output
 
 
+def test_paper_once_offline_smoke_with_mtb_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Paper --once with an MTB key must poll on a worker thread without sqlite thread errors."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SIGNALPILOT_ENV_FILE", "")
+    monkeypatch.setenv("SIGNALPILOT_MTB_API_KEY", "mtb_offline_test")
+    for var in ("SIGNALPILOT_TELEGRAM_BOT_TOKEN", "MTB_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr("signalpilot.secrets._from_keyring", lambda name: None)
+
+    from signalpilot.signals.models import SignalListPage
+
+    class OfflineClient:
+        def __init__(self, *a: object, **k: object) -> None:
+            self.closed = False
+
+        def list_signals_page(self, **k: object) -> SignalListPage:
+            return SignalListPage(items=[], next_cursor=None, has_more=False, server_time=None)
+
+        def iter_signal_pages(self, **k: object) -> list[SignalListPage]:
+            return [self.list_signals_page()]
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr("signalpilot.cli.MtbClient", OfflineClient)
+    cfg = tmp_path / "paper.yaml"
+    cfg.write_text(f"mode: paper\ndata_dir: {tmp_path.as_posix()}\n", encoding="utf-8")
+    result = runner.invoke(app, ["start", "--config", str(cfg), "--once"])
+    assert result.exit_code == 0, result.output
+    assert "mode=paper" in result.output
+    assert "SQLite objects created in a thread" not in (result.output or "")
+    assert "SQLite objects created in a thread" not in (result.stdout or "")
+
+
 def test_paper_once_times_out_instead_of_hanging(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

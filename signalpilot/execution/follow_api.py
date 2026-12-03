@@ -14,6 +14,7 @@ _OPERATOR_EMERGENCY_REASONS = frozenset(
         "dashboard_l3",
         "telegram_pause",
         "telegram_emergency",
+        "circuit_breaker_tripped",
     }
 )
 # API-directed emergency is obedience to the API, not a local extra gate.

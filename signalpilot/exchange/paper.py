@@ -319,7 +319,10 @@ class PaperBroker:
         client_order_id: str | None = None,
         reduce_only: bool = True,
     ) -> dict[str, Any]:
-        return self.create_order(
+        # KuCoin-like shape: top-level stop/stopPrice so venue_truth coverage checks
+        # see the order (params alone are not enough for the fetch_open_orders path).
+        stop_dir: Literal["up", "down"] = "down" if side == "sell" else "up"
+        order = self.create_order(
             symbol,
             side,
             "limit",
@@ -327,8 +330,40 @@ class PaperBroker:
             stop_price,
             client_order_id=client_order_id,
             reduce_only=reduce_only,
-            params={"stopPrice": stop_price, "stop": True},
+            params={"stopPrice": stop_price, "stop": stop_dir},
         )
+        stored = self.account.orders.get(str(order.get("id") or ""))
+        if stored is not None:
+            stored["stopPrice"] = float(stop_price)
+            stored["stop"] = stop_dir
+            return dict(stored)
+        order["stopPrice"] = float(stop_price)
+        order["stop"] = stop_dir
+        return order
+
+    def _fetch_open_stop_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
+        """Paper mirror of KuCoin stop-list fetch (lots == amount when multiplier is 1)."""
+        out: list[dict[str, Any]] = []
+        for order in self.account.orders.values():
+            if str(order.get("status") or "") != "open":
+                continue
+            if symbol and order.get("symbol") != symbol:
+                continue
+            params = order.get("params") or {}
+            stop_px = order.get("stopPrice", params.get("stopPrice"))
+            stop_dir = order.get("stop", params.get("stop"))
+            if stop_px is None and not stop_dir:
+                continue
+            row = dict(order)
+            row["size"] = float(order.get("amount") or 0.0)
+            row["stopPrice"] = float(stop_px) if stop_px is not None else None
+            if stop_dir is True:
+                row["stop"] = "down" if order.get("side") == "sell" else "up"
+            elif stop_dir:
+                row["stop"] = str(stop_dir)
+            row.setdefault("status", "untriggered")
+            out.append(row)
+        return out
 
     def place_take_profit(
         self,

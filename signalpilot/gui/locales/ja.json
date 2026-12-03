@@ -1091,5 +1091,17 @@
   "tg_reason_site_trades_below_min": "Site trade count below minimum",
   "tg_reason_site_profit_factor_below_min": "Site profit factor below minimum",
   "tg_reason_side_not_allowed": "Side not allowed",
-  "tg_reason_side_unknown": "Trade direction unknown"
+  "tg_reason_side_unknown": "Trade direction unknown",
+  "tg_reason_invalid_stop": "Stop distance or side invalid",
+  "tg_reason_max_entry_deviation": "Mark price too far from signal entry",
+  "tg_reason_max_total_notional": "Total open notional cap exceeded",
+  "tg_reason_circuit_breaker_tripped": "Circuit breaker: new entries halted",
+  "tg_circuit_breaker_tripped": "Circuit breaker tripped",
+  "tg_circuit_breaker_tripped_detail": "{failures} failures in {window_s}s — new entries blocked",
+  "tg_circuit_breaker_reset": "Circuit breaker reset — new entries allowed",
+  "tg_stop_repaired": "Stop-loss repaired on venue",
+  "tg_stop_repair_failed": "Stop-loss repair failed",
+  "tg_stop_repair_critical": "Stop repair failed twice — circuit breaker engaged",
+  "skip_reason_ticker_unavailable": "Could not read the live ticker; skip entry until price feed recovers.",
+  "tg_reason_ticker_unavailable": "Ticker unavailable"
 }

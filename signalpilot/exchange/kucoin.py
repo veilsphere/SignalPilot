@@ -232,6 +232,7 @@ class KuCoinAdapter:
         # Per-symbol leverage/margin after a lazy set_leverage_and_margin call.
         self._symbol_leverage: dict[str, tuple[int, Literal["isolated", "cross"]]] = {}
         self.order_fetch_delays_s = _ORDER_FETCH_DELAYS_S
+        self.stop_cancel_verify_sleeps_s: tuple[float, ...] = (0.15, 0.15, 0.15)
         self._event_hook: Any | None = None
         self._account_cache: dict[str, tuple[float, Any]] = {}
 
@@ -753,7 +754,7 @@ class KuCoinAdapter:
         inc = increment_from_raw(getattr(info, "amount_increment", None) or getattr(info, "amount_step", None)) if info else None
         if inc is None:
             return format(snapped.amount, "f")
-        exact = snap_to_increment(snapped.amount, inc, mode="nearest")
+        exact = snap_to_increment(snapped.amount, inc, mode="floor")
         return format_increment(exact, inc) if exact is not None else format(snapped.amount, "f")
 
     def _price_payload(
@@ -1017,10 +1018,23 @@ class KuCoinAdapter:
     def _verify_futures_stop_cancelled(
         self, order_id: str, client_order_id: str | None, symbol: str | None
     ) -> None:
-        if self._futures_stop_still_active(order_id, client_order_id, symbol):
-            raise ExchangeError(
-                f"stop still active after cancel oid={order_id} cid={client_order_id}"
-            )
+        import time
+
+        attempts = max(1, len(self.stop_cancel_verify_sleeps_s) + 1)
+        for i in range(attempts):
+            if not self._futures_stop_still_active(order_id, client_order_id, symbol):
+                return
+            if i < attempts - 1:
+                delay = (
+                    self.stop_cancel_verify_sleeps_s[i]
+                    if i < len(self.stop_cancel_verify_sleeps_s)
+                    else 0.0
+                )
+                if delay > 0:
+                    time.sleep(delay)
+        raise ExchangeError(
+            f"stop still active after cancel oid={order_id} cid={client_order_id}"
+        )
 
     def _cancel_stop_order(
         self,

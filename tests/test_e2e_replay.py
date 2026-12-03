@@ -1,0 +1,499 @@
+"""End-to-end replay of recorded MyTraderBot payloads through ExecutionManager."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from signalpilot.config import load_config
+from signalpilot.exchange.adapter import MarketInfo
+from signalpilot.exchange.paper import PaperBroker
+from signalpilot.execution.idempotency import make_client_order_id
+from signalpilot.execution.manager import ExecutionManager, signal_to_ccxt_symbol
+from signalpilot.signals.models import NormalizedSignal, normalize_signal
+from signalpilot.storage import db as storage
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mtb_recorded_signals.jsonl"
+
+# KuCoin usdt_swap-ish defaults. Tiny coins use a 1000× venue contract.
+_SCALED = {
+    "BONK/USDT": ("1000BONK/USDT", 1000.0),
+    "PEPE/USDT": ("1000PEPE/USDT", 1000.0),
+}
+
+_MARKET_HINTS: dict[str, dict[str, float]] = {
+    "ETHFI/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "ZEC/USDT": {"amount_step": 1.0, "price_step": 0.01, "multiplier": 0.1},
+    "NEAR/USDT": {"amount_step": 1.0, "price_step": 0.001, "multiplier": 1.0},
+    "RUNE/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "WIF/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "DOGE/USDT": {"amount_step": 1.0, "price_step": 0.00001, "multiplier": 10.0},
+    "DOT/USDT": {"amount_step": 1.0, "price_step": 0.001, "multiplier": 1.0},
+    "FET/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "IMX/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "LINK/USDT": {"amount_step": 1.0, "price_step": 0.001, "multiplier": 0.1},
+    "LTC/USDT": {"amount_step": 1.0, "price_step": 0.01, "multiplier": 0.1},
+    "RAY/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "RENDER/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "SUI/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "VET/USDT": {"amount_step": 1.0, "price_step": 0.000001, "multiplier": 100.0},
+    "WLD/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 1.0},
+    "XRP/USDT": {"amount_step": 1.0, "price_step": 0.0001, "multiplier": 10.0},
+    "1000BONK/USDT": {"amount_step": 1.0, "price_step": 0.000001, "multiplier": 1000.0},
+    "1000PEPE/USDT": {"amount_step": 1.0, "price_step": 0.000001, "multiplier": 1000.0},
+}
+
+
+class ReplayPaperBroker(PaperBroker):
+    """Paper broker with KuCoin-like scaled-contract mapping for tiny coins."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._scaled_map = dict(_SCALED)
+
+    def scaled_contract_for(self, symbol: str) -> tuple[str, float] | None:
+        if symbol in self._markets:
+            return None
+        return self._scaled_map.get(symbol)
+
+
+def _load_payloads() -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    with FIXTURE.open(encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            rows.append(json.loads(line))
+    assert len(rows) == 23, f"expected 23 recorded signals, got {len(rows)}"
+    return rows
+
+
+def _fresh_signal(payload: dict[str, Any]) -> NormalizedSignal:
+    raw = dict(payload)
+    # Keep recorded prices/ids; only refresh timestamps so age gates do not bite.
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    raw["created_at"] = now
+    raw["updated_at"] = now
+    if isinstance(raw.get("raw"), dict):
+        nested = dict(raw["raw"])
+        nested["created_at"] = now
+        nested["updated_at"] = now
+        raw["raw"] = nested
+    sig = normalize_signal(raw)
+    assert sig is not None
+    return sig
+
+
+def _seed_markets(broker: ReplayPaperBroker, symbols: set[str]) -> None:
+    for sym in symbols:
+        venue = sym
+        if sym in _SCALED:
+            venue, _factor = _SCALED[sym]
+        hint = _MARKET_HINTS.get(venue) or {
+            "amount_step": 1.0,
+            "price_step": 0.0001,
+            "multiplier": 1.0,
+        }
+        info = broker.seed_market(
+            venue,
+            amount_step=float(hint["amount_step"]),
+            price_step=float(hint["price_step"]),
+            min_amount=float(hint["amount_step"]),
+            min_cost=0.0,
+        )
+        broker._markets[venue] = replace(
+            info,
+            contract_multiplier=float(hint["multiplier"]),
+            amount_increment=str(hint["amount_step"]),
+            price_increment=str(hint["price_step"]),
+        )
+
+
+def _venue_symbol(sig: NormalizedSignal) -> str:
+    local = signal_to_ccxt_symbol(sig.symbol) or str(sig.symbol)
+    if local in _SCALED:
+        return _SCALED[local][0]
+    return local
+
+
+def _force_near_entry(broker: ReplayPaperBroker, sig: NormalizedSignal) -> str:
+    venue = _venue_symbol(sig)
+    px = float(sig.entry or 0.0)
+    assert px > 0
+    local = signal_to_ccxt_symbol(sig.symbol) or str(sig.symbol or "")
+    if local in _SCALED:
+        _venue, factor = _SCALED[local]
+        px = px * float(factor)
+    broker.set_ticker(venue, last=px, bid=px * 0.9999, ask=px * 1.0001)
+    return venue
+
+
+def _is_int_lot(amount: float, step: float) -> bool:
+    if amount <= 0:
+        return False
+    if step <= 0:
+        return True
+    units = amount / step
+    return abs(units - round(units)) <= 1e-9
+
+
+def _is_tick_multiple(price: float, step: float) -> bool:
+    if step <= 0 or price <= 0:
+        return price > 0
+    units = price / step
+    return abs(units - round(units)) <= 1e-6
+
+
+def _entry_orders(conn: Any, signal_id: str) -> list[dict[str, Any]]:
+    rows = []
+    cur = conn.execute("SELECT * FROM orders WHERE signal_id = ?", (signal_id,))
+    for row in cur.fetchall():
+        leg = str(row["leg"] or "").lower()
+        if leg == "entry" or leg.startswith("entry"):
+            rows.append(dict(row))
+    return rows
+
+
+def _live_reduce_only_sl(
+    broker: ReplayPaperBroker, *, symbol: str, side: str
+) -> list[dict[str, Any]]:
+    close_side = "sell" if side == "long" else "buy"
+    out: list[dict[str, Any]] = []
+    for order in broker.fetch_open_orders(symbol):
+        if not order.get("reduceOnly"):
+            continue
+        if str(order.get("side") or "").lower() != close_side:
+            continue
+        params = order.get("params") or {}
+        if not (params.get("stop") or params.get("stopPrice") is not None):
+            continue
+        if str(order.get("status") or "").lower() != "open":
+            continue
+        out.append(order)
+    return out
+
+
+def _assert_invariants(
+    mgr: ExecutionManager,
+    broker: ReplayPaperBroker,
+    *,
+    signal_id: str | None = None,
+) -> None:
+    equity = float(broker.fetch_balance_quote("USDT"))
+    cap = float(mgr.config.safety.max_total_notional_x_equity) * max(equity, 1.0)
+    open_notional = 0.0
+
+    for pos in storage.list_open_positions(mgr.conn):
+        sid = str(pos.get("signal_id") or "")
+        sym = str(pos.get("symbol") or "")
+        side = str(pos.get("side") or "")
+        qty = float(pos.get("qty") or 0.0)
+        if qty <= 0:
+            continue
+        entry_px = float(pos.get("entry_price") or 0.0)
+        info = broker._markets.get(sym) or MarketInfo(symbol=sym, base="X", quote="USDT")
+        # Paper sizes are already in base; notional is qty * mark (no extra multiplier).
+        open_notional += abs(qty) * max(entry_px, 0.0)
+
+        entries = _entry_orders(mgr.conn, sid)
+        # At most one live/historical entry row identity per client-order namespace;
+        # never two distinct open entry legs for one signal.
+        open_entries = [
+            e
+            for e in entries
+            if str(e.get("status") or "").lower() in ("open", "partial", "new", "created")
+        ]
+        assert len(open_entries) <= 1, (sid, open_entries)
+
+        stops = _live_reduce_only_sl(broker, symbol=sym, side=side)
+        assert len(stops) == 1, f"{sid} expected exactly one live SL, got {len(stops)}"
+        stop_qty = float(stops[0].get("amount") or 0.0)
+        step = float(info.amount_step or 1.0)
+        # Cover position (paper stores base size; stop amount is lot-stepped).
+        assert stop_qty + 1e-9 >= qty or abs(stop_qty - qty) <= step + 1e-9
+
+    assert open_notional <= cap + 1e-6, (open_notional, cap)
+
+    for order in broker.account.orders.values():
+        sym = str(order.get("symbol") or "")
+        info = broker._markets.get(sym)
+        if info is None:
+            continue
+        amt = float(order.get("amount") or 0.0)
+        if amt <= 0:
+            continue
+        step = float(info.amount_step or 1.0)
+        assert _is_int_lot(amt, step), (sym, amt, step, order.get("id"))
+        px = order.get("price")
+        if px is not None:
+            assert _is_tick_multiple(float(px), float(info.price_step or 0.0)), (
+                sym,
+                px,
+                info.price_step,
+            )
+
+    # Flat signals: no leftover protective venue orders for that symbol/signal.
+    if signal_id is not None:
+        pos = storage.get_position(mgr.conn, signal_id)
+        if pos is None or float(pos.get("qty") or 0.0) <= 0:
+            sym = str((pos or {}).get("symbol") or "")
+            if sym:
+                prot = [
+                    o
+                    for o in broker.fetch_open_orders(sym)
+                    if o.get("reduceOnly")
+                    and (
+                        (o.get("params") or {}).get("stop")
+                        or (o.get("params") or {}).get("tp")
+                        or (o.get("params") or {}).get("stopPrice") is not None
+                        or (o.get("params") or {}).get("takeProfitPrice") is not None
+                    )
+                ]
+                assert not prot, (signal_id, prot)
+
+
+def _make_env(tmp_path: Path) -> tuple[ExecutionManager, ReplayPaperBroker, Any]:
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            # 1x so wide recorded stops stay inside the liquidation gate.
+            "leverage": 1,
+            "entry": {"type": "market", "max_slippage_pct": 5.0, "unfilled_timeout_seconds": 1800},
+            "sl": {"move_to_breakeven_after_tp": 1},
+            "tp": {"split": "even"},
+            "signals": {
+                "max_age_seconds": 0,
+                "follow_api": True,
+                "drop_paper_or_inactive": True,
+                "require_sl": True,
+                "require_at_least_one_tp": True,
+            },
+            "risk": {
+                "max_concurrent_positions": 50,
+                "max_positions_per_symbol": 5,
+                "max_portfolio_risk_pct": 100.0,
+            },
+            "safety": {
+                "pre_trade_guard": True,
+                "max_entry_deviation_pct": 5.0,
+                "max_total_notional_x_equity": 10.0,
+                "entry_grace_seconds": 90.0,
+                "venue_stop_audit": True,
+            },
+            "exits": {"honor_site_close": True, "close_confirm_polls": 1},
+            "recovery": {"block_entries_until_reconciled": False},
+            "exchange": {"name": "kucoin", "market_type": "usdt_swap"},
+        }
+    )
+    conn = storage.connect(tmp_path / "replay.db")
+    storage.init_schema(conn)
+    broker = ReplayPaperBroker(starting_balance_usdt=50_000.0, max_slippage_pct=5.0)
+    broker.connect()
+    payloads = _load_payloads()
+    locals_ = {
+        signal_to_ccxt_symbol(str(p.get("symbol") or "")) or str(p.get("symbol") or "")
+        for p in payloads
+    }
+    _seed_markets(broker, locals_)
+    mgr = ExecutionManager(cfg, broker, conn)
+    mgr.mark_reconciled()
+    mgr.start()
+    return mgr, broker, conn
+
+
+def _simulate_tp1(
+    mgr: ExecutionManager, broker: ReplayPaperBroker, sig: NormalizedSignal
+) -> None:
+    sid = sig.id
+    pos = storage.get_position(mgr.conn, sid)
+    assert pos is not None and float(pos.get("qty") or 0.0) > 0
+    sym = str(pos["symbol"])
+    before = float(pos["qty"])
+    tp_row = next(
+        (
+            o
+            for o in storage.list_open_orders(mgr.conn)
+            if o.get("signal_id") == sid and str(o.get("leg") or "").lower() == "tp1"
+        ),
+        None,
+    )
+    assert tp_row is not None, "expected open tp1 leg"
+    fill_qty = min(before, float(tp_row.get("qty") or 0.0))
+    assert fill_qty > 0
+    after = max(0.0, before - fill_qty)
+
+    # Venue: shrink position and mark the TP order done.
+    venue_pos = broker.account.positions.get(sym)
+    if venue_pos is not None:
+        sign = 1.0 if float(venue_pos.get("size") or 0.0) >= 0 else -1.0
+        venue_pos["size"] = sign * after
+    for order in broker.account.orders.values():
+        if order.get("clientOrderId") == tp_row.get("client_order_id"):
+            order["status"] = "closed"
+            order["filled"] = fill_qty
+            order["remaining"] = 0.0
+            break
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id=str(tp_row["client_order_id"]),
+        exchange_order_id=tp_row.get("exchange_order_id"),
+        signal_id=sid,
+        leg="tp1",
+        symbol=sym,
+        side=tp_row.get("side"),
+        status="filled",
+        qty=float(tp_row.get("qty") or fill_qty),
+        filled=fill_qty,
+        price=tp_row.get("price"),
+    )
+    if after <= 1e-12:
+        # Full TP (e.g. single-lot collapse): mirror fill_monitor flat path.
+        mgr._close_signal_flat(sid, sym, reason="tp1")
+        return
+    storage.upsert_position(
+        mgr.conn,
+        signal_id=sid,
+        symbol=sym,
+        side=pos.get("side"),
+        qty=after,
+        entry_price=pos.get("entry_price"),
+        status="open",
+        has_stop=bool(pos.get("has_stop")),
+    )
+    mgr.on_tp_executed(sid, 1, filled_qty=fill_qty, position_qty_before=before)
+    rem_pos = storage.get_position(mgr.conn, sid)
+    if rem_pos and float(rem_pos.get("qty") or 0.0) > 0:
+        mgr._resize_protection(
+            sid,
+            sym,
+            str(rem_pos.get("side") or sig.side or ""),
+            float(rem_pos["qty"]),
+        )
+
+
+def _moved_sl(sig: NormalizedSignal) -> float:
+    assert sig.entry is not None and sig.sl is not None
+    # Nudge SL slightly toward entry (still on the correct side).
+    if sig.side == "short":
+        return float(sig.sl) * 0.995
+    return float(sig.sl) * 1.005
+
+
+def _lifecycle_one(
+    mgr: ExecutionManager,
+    broker: ReplayPaperBroker,
+    payload: dict[str, Any],
+    *,
+    assert_after_each: bool = True,
+) -> NormalizedSignal:
+    sig = _fresh_signal(payload)
+    _force_near_entry(broker, sig)
+    opened = mgr.handle_signal_opened(sig)
+    assert opened.get("ok") is True, (sig.id, opened)
+    if assert_after_each:
+        _assert_invariants(mgr, broker, signal_id=sig.id)
+
+    # Duplicate open while live must not create a second entry.
+    dup = mgr.handle_signal_opened(sig)
+    assert dup.get("reason") in ("already_placed", "already_open") or dup.get("ok") is False
+    assert len(_entry_orders(mgr.conn, sig.id)) <= 1
+    if assert_after_each:
+        _assert_invariants(mgr, broker, signal_id=sig.id)
+
+    _simulate_tp1(mgr, broker, sig)
+    if assert_after_each:
+        _assert_invariants(mgr, broker, signal_id=sig.id)
+
+    pos_after_tp = storage.get_position(mgr.conn, sig.id)
+    still_open = (
+        pos_after_tp is not None and float(pos_after_tp.get("qty") or 0.0) > 0
+    )
+    if still_open:
+        move_sig = sig.model_copy(update={"sl": _moved_sl(sig)})
+        moved = mgr.handle_move_stop(move_sig)
+        assert moved.get("ok") is True, (sig.id, moved)
+        if assert_after_each:
+            _assert_invariants(mgr, broker, signal_id=sig.id)
+
+        closed = mgr.handle_site_close(
+            sig.model_copy(update={"status": "closed", "close_reason": "replay_close"}),
+            force=True,
+        )
+        assert closed.get("ok") is True, (sig.id, closed)
+        if assert_after_each:
+            _assert_invariants(mgr, broker, signal_id=sig.id)
+    return sig
+
+
+def test_mtb_recorded_signals_replay_lifecycle(tmp_path: Path) -> None:
+    mgr, broker, conn = _make_env(tmp_path)
+    payloads = _load_payloads()
+    # Include a 1000× scaled symbol and a tiny-price coin explicitly.
+    symbols = {str(p["symbol"]) for p in payloads}
+    assert "BONK/USDT" in symbols
+    assert "PEPE/USDT" in symbols
+    assert "VET/USDT" in symbols
+
+    for payload in payloads:
+        _lifecycle_one(mgr, broker, payload)
+
+    # Final: no open positions / protective leftovers.
+    assert storage.list_open_positions(conn) == []
+    for order in broker.fetch_open_orders():
+        assert not order.get("reduceOnly"), order
+    conn.close()
+
+
+def test_mtb_replay_duplicate_and_restart_no_double_entry(tmp_path: Path) -> None:
+    mgr, broker, conn = _make_env(tmp_path)
+    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    sig = _fresh_signal(payload)
+    _force_near_entry(broker, sig)
+    assert mgr.handle_signal_opened(sig).get("ok") is True
+    cid = make_client_order_id(sig.id, "entry", 0)
+    assert storage.get_order_by_client_id(conn, cid) is not None
+
+    # Same payload again.
+    again = mgr.handle_signal_opened(sig)
+    assert again.get("reason") in ("already_placed", "already_open") or again.get("ok") is False
+    entries = _entry_orders(conn, sig.id)
+    assert len(entries) == 1
+
+    # Simulated restart: new manager, same sqlite + venue state.
+    db_path = tmp_path / "replay.db"
+    conn.close()
+    conn2 = storage.connect(db_path)
+    storage.init_schema(conn2)
+    broker2 = ReplayPaperBroker(starting_balance_usdt=50_000.0, max_slippage_pct=5.0)
+    broker2.connect()
+    broker2._markets = dict(broker._markets)
+    broker2.account = broker.account
+    broker2._scaled_map = dict(broker._scaled_map)
+    cfg = mgr.config
+    mgr2 = ExecutionManager(cfg, broker2, conn2)
+    mgr2.rehydrate_risk_book()
+    mgr2.mark_reconciled()
+    mgr2.start()
+    restarted = mgr2.handle_signal_opened(sig)
+    reason = restarted.get("reason")
+    assert reason in ("already_placed", "already_open") or restarted.get("ok") is False
+    assert len(_entry_orders(conn2, sig.id)) == 1
+    _assert_invariants(mgr2, broker2, signal_id=sig.id)
+    conn2.close()
+
+
+def test_fixture_has_twenty_three_unique_ids() -> None:
+    payloads = _load_payloads()
+    ids = [str(p["id"]) for p in payloads]
+    assert len(ids) == len(set(ids))
+    tiny = any(
+        math.isclose(float(p["entry"]), 2.154e-6, rel_tol=0, abs_tol=1e-12)
+        for p in payloads
+    )
+    assert tiny

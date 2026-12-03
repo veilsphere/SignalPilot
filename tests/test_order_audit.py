@@ -154,7 +154,7 @@ def test_definite_reject_skips_client_oid_fetch_reconcile(tmp_path: Path) -> Non
             return {}
 
         def fetch_ticker(self, symbol: str):  # type: ignore[no-untyped-def]
-            return {"last": 1.0}
+            return {"last": 100.0}
 
     ad = _RejectAdapter(
         api_key="k", api_secret="s", passphrase="p", mode="live", market_type="spot"
@@ -241,6 +241,7 @@ def test_paper_place_records_event(tmp_path: Path) -> None:
     cfg = AppConfig(mode=Mode.paper)
     broker = PaperBroker()
     broker.connect()
+    broker.set_ticker("BTC/USDT", last=100.0, bid=99.5, ask=100.5)
     mgr = ExecutionManager(cfg, broker, conn)
     mgr.state = ProcessState.running
     mgr.reconciled = True

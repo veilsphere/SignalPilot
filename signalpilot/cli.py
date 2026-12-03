@@ -185,6 +185,15 @@ def doctor(
         f"signals.poll_interval_seconds: {cfg.signals.poll_interval_seconds} "
         f"rate_limit_per_minute: {cfg.signals.rate_limit_per_minute}"
     )
+    from signalpilot.config_consistency import collect_config_issues
+
+    issues = collect_config_issues(cfg)
+    if issues:
+        typer.echo("config issues:")
+        for item in issues:
+            typer.echo(f"  - {item}")
+    else:
+        typer.echo("config consistency: OK")
 
     secrets = load_secrets(require_mtb=False)
     if not secrets.mtb_api_key:
@@ -280,7 +289,9 @@ def start(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from exc
 
-    conn = storage.connect(cfg.db_path)
+    # start --once runs the poller on a worker thread (timeout guard). Allow that
+    # thread to use the same connection; live/watch keeps default same-thread checks.
+    conn = storage.connect(cfg.db_path, check_same_thread=not once)
     storage.init_schema(conn)
     secrets = load_secrets(require_mtb=cfg.mode != Mode.paper, require_exchange=False)
     if cfg.mode != Mode.paper:
