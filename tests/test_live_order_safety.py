@@ -238,6 +238,17 @@ def test_sl_executed_closes_locally_and_cancels_tps(env) -> None:  # type: ignor
     assert not storage.list_open_orders(mgr.conn)
 
 
+def test_tp_full_close_does_not_place_breakeven_stop(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    _open_position(mgr, qty=1.0)
+    mgr.sizer.book.add(OpenPosition("s1", None, 1.0, 1.0, 5.0))
+    ad.orders["s1-tp1"] = {"status": "closed", "filled": 1.0}
+    ad.position = None
+    FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
+    assert "stop" not in ad.names()
+    assert storage.get_position(mgr.conn, "s1")["status"] == "closed"
+
+
 def test_tp1_fill_moves_stop_to_breakeven_on_venue_then_releases_risk(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     _open_position(mgr, qty=1.0)

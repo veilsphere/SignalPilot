@@ -164,6 +164,8 @@ class LifecycleReconciler:
             filt = apply_filters(signal, cfg.signals, operator_mode=mode)
             if not filt.accepted:
                 reason = filt.reason or "filtered"
+                if self._entry_skip_already_alerted(signal.id):
+                    continue
                 self._trade_alert(
                     "missed_signal",
                     signal.id,
@@ -184,6 +186,8 @@ class LifecycleReconciler:
                 follow=self.manager._follow_api(),
             )
             if near:
+                if self._entry_skip_already_alerted(signal.id):
+                    continue
                 self._trade_alert(
                     "missed_signal",
                     signal.id,
@@ -288,7 +292,185 @@ class LifecycleReconciler:
                 extra="site_still_open",
             )
             out["alerts"] += 1
+
+        self._sweep_protective_orphans(lang, out)
         return out
+
+    def _entry_skip_already_alerted(self, signal_id: str) -> bool:
+        alerts = getattr(self.manager, "trade_alerts", None)
+        outbox = getattr(alerts, "_outbox", None) if alerts is not None else None
+        if outbox is None:
+            return False
+        return outbox.entry_skipped_alert_sent(signal_id)
+
+    def _signal_for_client_order(self, client_order_id: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT signal_id FROM orders WHERE client_order_id = ? LIMIT 1",
+            (client_order_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        sid = str(row[0] or "").strip()
+        return sid or None
+
+    def _signal_has_live_exposure(self, signal_id: str) -> bool:
+        if _has_open_entry(self.conn, signal_id):
+            return True
+        pos = storage.get_position(self.conn, signal_id)
+        return storage.is_position_open(pos)
+
+    def _sweep_protective_orphans(self, lang: str, out: dict[str, Any]) -> None:
+        from signalpilot.execution.adapter_lock import adapter_order_lock
+        from signalpilot.execution.idempotency import infer_leg_from_client_order_id, remember_order
+        from signalpilot.execution.near_entry import is_stop_or_tp_leg
+
+        adapter = self.manager.adapter
+        fetch_stops = getattr(adapter, "_fetch_open_stop_orders", None)
+        if fetch_stops is None:
+            return
+        try:
+            stop_rows = fetch_stops(None)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("orphan sweep stopOrders list failed: %s", exc)
+            stop_rows = []
+        try:
+            active_rows = adapter.fetch_open_orders()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("orphan sweep open orders failed: %s", exc)
+            return
+
+        flat_cache: dict[str, bool] = {}
+        seen: set[str] = set()
+
+        def _symbol_is_flat(symbol: str) -> bool:
+            if symbol in flat_cache:
+                return flat_cache[symbol]
+            try:
+                remote = adapter.fetch_position(symbol)
+                tol = self._lot_tolerance(symbol)
+                flat_cache[symbol] = _venue_qty(remote) <= tol
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("orphan sweep position %s: %s", symbol, exc)
+                flat_cache[symbol] = False
+            return flat_cache[symbol]
+
+        def _consider(
+            *,
+            client_order_id: str,
+            order_id: str,
+            symbol: str | None,
+            leg: str,
+            raw_reduce: Any,
+        ) -> None:
+            cid = str(client_order_id or "").strip()
+            if not cid.startswith("mtb") or cid in seen:
+                return
+            if not is_stop_or_tp_leg(leg):
+                return
+            if raw_reduce is not None and raw_reduce not in (True, "true", "TRUE", 1, "1"):
+                return
+            sym = str(symbol or "").strip()
+            if not sym:
+                row_sym = self.conn.execute(
+                    "SELECT symbol FROM orders WHERE client_order_id = ? LIMIT 1",
+                    (cid,),
+                ).fetchone()
+                if row_sym is not None and row_sym[0]:
+                    sym = str(row_sym[0])
+            if not sym:
+                return
+            sid = self._signal_for_client_order(cid)
+            if not sid or self._signal_has_live_exposure(sid):
+                return
+            if not _symbol_is_flat(sym):
+                return
+            seen.add(cid)
+            try:
+                with adapter_order_lock():
+                    adapter.cancel_order(
+                        order_id,
+                        sym,
+                        client_order_id=cid,
+                        stop=is_stop_or_tp_leg(leg),
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("orphan sweep cancel %s failed: %s", cid, exc)
+                return
+            remember_order(
+                self.conn,
+                client_order_id=cid,
+                exchange_order_id=order_id or None,
+                signal_id=sid,
+                leg=leg,
+                symbol=sym,
+                side=None,
+                status="cancelled",
+                qty=None,
+                filled=None,
+                price=None,
+            )
+            storage.append_risk_audit(
+                self.conn,
+                action="protective_orphan_cancelled",
+                detail=f"signal={sid} cid={cid} symbol={sym}",
+            )
+            self._trade_alert(
+                "protective_orphan_cancelled",
+                sid,
+                tpl.render_protective_orphan_cancelled(
+                    signal_id=sid,
+                    symbol=sym,
+                    client_order_id=cid,
+                    lang=lang,
+                ),
+                extra=cid,
+            )
+            out["actions"] += 1
+            out["alerts"] += 1
+
+        unify_symbol = None
+        try:
+            from signalpilot.exchange.kucoin import _unify_kucoin_symbol as unify_symbol
+        except ImportError:
+            unify_symbol = None
+
+        for raw in stop_rows:
+            if not isinstance(raw, dict):
+                continue
+            cid = str(raw.get("clientOid") or raw.get("clientOrderId") or "")
+            oid = str(raw.get("id") or raw.get("orderId") or "")
+            sym = (
+                unify_symbol(raw.get("symbol"), futures=True)
+                if unify_symbol is not None
+                else str(raw.get("symbol") or "")
+            )
+            leg = infer_leg_from_client_order_id(cid)
+            _consider(
+                client_order_id=cid,
+                order_id=oid,
+                symbol=sym,
+                leg=leg,
+                raw_reduce=raw.get("reduceOnly"),
+            )
+
+        for row in active_rows:
+            if not isinstance(row, dict):
+                continue
+            st = str(row.get("status") or "").lower()
+            if st not in _OPEN_ORDER and st != "open":
+                continue
+            cid = str(row.get("clientOrderId") or row.get("client_order_id") or "")
+            oid = str(row.get("id") or row.get("orderId") or "")
+            sym = str(row.get("symbol") or "")
+            leg = infer_leg_from_client_order_id(cid)
+            ro = row.get("reduceOnly", row.get("reduce_only"))
+            _consider(
+                client_order_id=cid,
+                order_id=oid,
+                symbol=sym,
+                leg=leg,
+                raw_reduce=ro if ro is not None else True,
+            )
 
     def _fetch_open_signals(self) -> tuple[list[NormalizedSignal], bool]:
         try:

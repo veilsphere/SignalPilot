@@ -892,22 +892,77 @@ def test_cancel_regular_spot_order_does_not_use_stop_endpoint() -> None:
 
 
 @respx.mock
-def test_cancel_stop_order_futures_uses_dedicated_stop_orders_endpoint() -> None:
-    """Futures untriggered stops cancel via DELETE /api/v1/stopOrders/{orderId}."""
+def test_cancel_stop_order_futures_uses_orders_delete_endpoint() -> None:
+    """Futures untriggered stops cancel via DELETE /api/v1/orders/{orderId}."""
     paths: list[str] = []
 
     def del_route(request: httpx.Request) -> httpx.Response:
         paths.append(request.url.path)
         return httpx.Response(200, json={"code": "200000", "data": {"cancelledOrderIds": ["oid-1"]}})
 
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {"items": [], "totalPage": 1}})
+    )
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/oid-1").mock(
+        return_value=httpx.Response(404, json={"code": "404", "msg": "Not Found"})
+    )
     respx.delete(url__regex=rf"^{KUCOIN_FUTURES_URL}/api/v1/.*").mock(side_effect=del_route)
     ad = _futures_adapter()
+    ad.order_fetch_delays_s = ()
     ad.cancel_order("oid-1", symbol="BTC/USDT", client_order_id="cid-1", stop=True)
-    assert paths == ["/api/v1/stopOrders/oid-1"]
+    assert paths == ["/api/v1/orders/oid-1"]
 
     paths.clear()
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/byClientOid").mock(
+        return_value=httpx.Response(404, json={"code": "404", "msg": "Not Found"})
+    )
     ad.cancel_order("", symbol="BTC/USDT", client_order_id="cid-2", stop=True)
-    assert paths == ["/api/v1/stopOrders/cancelOrderByClientOid"]
+    assert paths == ["/api/v1/orders/client-order/cid-2"]
+
+
+@respx.mock
+def test_futures_stop_cancel_endpoint_404_is_not_benign() -> None:
+    """Wrong-path HTTP 404 must not be treated as a successful cancel."""
+    respx.delete(f"{KUCOIN_FUTURES_URL}/api/v1/orders/bad-id").mock(
+        return_value=httpx.Response(404, json={"code": "404", "msg": "Not Found"})
+    )
+    ad = _futures_adapter()
+    ad.order_fetch_delays_s = ()
+    from signalpilot.exchange.adapter import ExchangeError
+
+    with pytest.raises(ExchangeError):
+        ad.cancel_order("bad-id", symbol="BTC/USDT", stop=True)
+
+
+@respx.mock
+def test_futures_stop_cancel_verifies_stop_still_active() -> None:
+    respx.delete(f"{KUCOIN_FUTURES_URL}/api/v1/orders/still-there").mock(
+        return_value=httpx.Response(200, json={"code": "200000", "data": {"cancelledOrderIds": ["still-there"]}})
+    )
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/stopOrders").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "code": "200000",
+                "data": {
+                    "items": [{"id": "still-there", "clientOid": "mtbtests1sl0", "status": "Untriggered"}],
+                    "totalPage": 1,
+                },
+            },
+        )
+    )
+    respx.get(f"{KUCOIN_FUTURES_URL}/api/v1/orders/still-there").mock(
+        return_value=httpx.Response(
+            200,
+            json={"code": "200000", "data": {"orderId": "still-there", "isActive": True, "status": "open"}},
+        )
+    )
+    ad = _futures_adapter()
+    ad.order_fetch_delays_s = ()
+    from signalpilot.exchange.adapter import ExchangeError
+
+    with pytest.raises(ExchangeError, match="still active"):
+        ad.cancel_order("still-there", symbol="BTC/USDT", stop=True)
 
 
 @respx.mock

@@ -353,6 +353,20 @@ class TelegramOutbox:
             conn.rollback()
             raise
 
+    def entry_skipped_alert_sent(self, signal_id: str) -> bool:
+        """True when any entry_skipped alert was persisted for this signal."""
+        prefix = f"entry_skipped|{signal_id}|"
+        try:
+            conn = self._connect()
+            row = conn.execute(
+                "SELECT 1 FROM alert_keys WHERE key LIKE ? LIMIT 1",
+                (f"{prefix}%",),
+            ).fetchone()
+            return row is not None
+        except sqlite3.Error as exc:
+            logger.warning("entry_skipped alert lookup failed: %s", exc)
+            return False
+
     def alert_key_seen(self, key: str, kind: str) -> bool:
         now = _now(self._clock)
         try:

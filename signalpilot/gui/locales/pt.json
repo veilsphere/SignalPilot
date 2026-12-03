@@ -1003,6 +1003,7 @@
   "tg_position_closed": "Position closed",
   "tg_entry_skipped": "Entry skipped",
   "tg_missed_signal": "Missed signal",
+  "tg_protective_orphan_cancelled": "Protective orphan cancelled",
   "tg_position_mismatch": "Position mismatch",
   "tg_unprotected_title": "No stop loss",
   "tg_venue_closed_site_open": "Site still open",

@@ -1003,6 +1003,7 @@
   "tg_position_closed": "پوزیشن بسته شد",
   "tg_entry_skipped": "ورود رد شد",
   "tg_missed_signal": "سیگنال از دست رفت",
+  "tg_protective_orphan_cancelled": "لغو سفارش حفاظتی یتیم",
   "tg_position_mismatch": "اختلاف پوزیشن",
   "tg_unprotected_title": "بدون حد ضرر",
   "tg_venue_closed_site_open": "سایت هنوز باز است",

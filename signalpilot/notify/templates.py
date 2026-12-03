@@ -296,6 +296,21 @@ def render_entry_skipped(
     return "\n".join(x for x in lines if x)
 
 
+def render_protective_orphan_cancelled(
+    *,
+    signal_id: str,
+    symbol: str,
+    client_order_id: str,
+    lang: str = "en",
+) -> str:
+    lines = [
+        _header("🧹", _tg("tg_protective_orphan_cancelled", lang), symbol, lang=lang),
+        _ltr(client_order_id),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
 def render_missed_signal(
     *,
     signal_id: str,

@@ -751,6 +751,60 @@ class ExecutionManager:
             return
         self.sizer.book.reduce(signal_id, book_pos.remaining_qty * fraction)
 
+    def _min_lot_qty(self, symbol: str) -> float:
+        from signalpilot.execution.protective_plan import floor_to_lot
+
+        info = self._market_info(symbol)
+        if info is None:
+            return 1e-9
+        min_amt = float(getattr(info, "min_amount", 0.0) or 0.0)
+        step = float(
+            getattr(info, "amount_step", 0.0) or getattr(info, "lot_size", 0.0) or 0.0
+        )
+        base = min_amt if min_amt > 0 else step
+        if base <= 0:
+            return 1e-9
+        return max(base, floor_to_lot(base, info))
+
+    def _effective_remaining_qty(
+        self, signal_id: str, symbol: str, *, db_qty: float | None = None
+    ) -> float:
+        pos = storage.get_position(self.conn, signal_id)
+        local = db_qty if db_qty is not None else float((pos or {}).get("qty") or 0.0)
+        venue_qty = local
+        try:
+            remote = self.adapter.fetch_position(symbol)
+            if remote is not None:
+                venue_qty = abs(float(remote.get("contracts") or remote.get("size") or 0.0))
+        except Exception:
+            pass
+        if local <= 1e-12 or venue_qty <= 1e-12:
+            return 0.0
+        return min(local, venue_qty)
+
+    def _close_signal_flat(self, signal_id: str, symbol: str, *, reason: str) -> None:
+        pos = storage.get_position(self.conn, signal_id)
+        self._cancel_signal_orders(signal_id, legs="protective")
+        if pos:
+            storage.upsert_position(
+                self.conn,
+                signal_id=signal_id,
+                symbol=symbol,
+                side=pos.get("side"),
+                qty=0.0,
+                entry_price=pos.get("entry_price"),
+                status="closed",
+                has_stop=False,
+            )
+        self.on_closed(signal_id)
+        self._symbol_by_signal.pop(signal_id, None)
+        storage.mark_signal_locally_closed(self.conn, signal_id)
+        storage.append_risk_audit(
+            self.conn, action="venue_flat", detail=f"signal={signal_id} via={reason}"
+        )
+        if pos:
+            self._trade_alert_position_closed(signal_id, symbol, pos, reason=reason)
+
     def handle_tp_fill(
         self,
         signal: NormalizedSignal,
@@ -767,6 +821,12 @@ class ExecutionManager:
             )
         n = self.config.sl.move_to_breakeven_after_tp
         if n > 0 and tp_index + 1 >= n:
+            sym = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
+            if sym:
+                rem = self._effective_remaining_qty(signal.id, sym)
+                if rem < self._min_lot_qty(sym) - 1e-9:
+                    self._close_signal_flat(signal.id, sym, reason=f"tp{tp_index}")
+                    return {"ok": True, "breakeven": False, "closed": True}
             self.on_breakeven(signal.id)
             return {"ok": True, "breakeven": True}
         return {"ok": True, "breakeven": False}
@@ -1334,9 +1394,9 @@ class ExecutionManager:
         )
         pos = storage.get_position(self.conn, signal_id)
         sym = str((pos or {}).get("symbol") or self._symbol_by_signal.get(signal_id) or "")
-        remaining = float((pos or {}).get("qty") or 0.0)
-        if remaining <= 1e-12:
-            remaining = max(0.0, position_qty_before - filled_qty)
+        computed = max(0.0, position_qty_before - filled_qty)
+        db_remaining = float((pos or {}).get("qty") or 0.0)
+        remaining = min(db_remaining, computed) if db_remaining > 1e-12 else computed
         tp_price: float | None = None
         tp_cur = self.conn.execute(
             "SELECT price FROM orders WHERE signal_id = ? AND leg = ? "
@@ -1362,6 +1422,11 @@ class ExecutionManager:
         n = self.config.sl.move_to_breakeven_after_tp
         if n <= 0 or tp_index < n:
             return {"ok": True, "breakeven": False}
+        if sym:
+            remaining = self._effective_remaining_qty(signal_id, sym, db_qty=remaining)
+            if remaining < self._min_lot_qty(sym) - 1e-9:
+                self._close_signal_flat(signal_id, sym, reason=f"tp{tp_index}")
+                return {"ok": True, "breakeven": False, "closed": True}
         pos = storage.get_position(self.conn, signal_id)
         if not storage.is_position_open(pos):
             return {"ok": True, "breakeven": False}

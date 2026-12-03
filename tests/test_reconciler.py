@@ -160,3 +160,67 @@ def test_venue_mismatch_alerts_without_close(stack) -> None:  # type: ignore[no-
     rec.tick()
     assert len(ad.entries) == 0
     assert any("mismatch" in t.lower() or "flat" in t.lower() for t in sent)
+
+
+def test_missed_signal_skipped_when_entry_skip_already_alerted(stack) -> None:  # type: ignore[no-untyped-def]
+    from signalpilot.notify.telegram_outbox import TelegramOutbox, outbox_db_path
+    from signalpilot.notify.trade_alerts import TradeAlerts
+
+    mgr, ad, mtb, rec, sent, conn, clock = stack
+    outbox = TelegramOutbox(outbox_db_path(Path(mgr.config.data_dir)))
+    outbox.record_alert_key("entry_skipped|live1|too_old", "entry_skipped")
+    mgr.trade_alerts = TradeAlerts(sent.append, lang=lambda: "en", outbox=outbox)
+    mtb.pages = [SignalListPage(items=[_sig()], raw_items=[], has_more=False)]
+    _advance(rec, clock)
+    rec.tick()
+    assert sent == []
+
+
+def test_orphan_sweep_cancels_prefixed_reduce_only_on_flat_symbol(stack) -> None:  # type: ignore[no-untyped-def]
+    from signalpilot.execution.idempotency import make_client_order_id
+    from signalpilot.storage import db as storage
+
+    mgr, ad, mtb, rec, sent, conn, clock = stack
+    sid = "orph1"
+    cid = make_client_order_id(sid, "sl", 0)
+    storage.upsert_order(
+        conn,
+        client_order_id=cid,
+        exchange_order_id="ex-sl",
+        signal_id=sid,
+        leg="sl",
+        symbol="BTC/USDT",
+        side="sell",
+        status="cancelled",
+        qty=1.0,
+        filled=0.0,
+        price=95.0,
+    )
+    storage.upsert_processed(
+        conn, signal_id=sid, status="closed", raw_hash="h", symbol="BTCUSDT", side="long"
+    )
+
+    cancel_calls: list[str] = []
+
+    def cancel_order(oid, symbol=None, **kw):  # type: ignore[no-untyped-def]
+        cancel_calls.append(str(kw.get("client_order_id") or oid))
+        return {}
+
+    ad.position = {"contracts": 0.0}
+    ad.cancel_order = cancel_order  # type: ignore[method-assign]
+    ad._fetch_open_stop_orders = lambda symbol=None: [  # type: ignore[attr-defined]
+        {
+            "id": "ex-sl",
+            "clientOid": cid,
+            "symbol": "XBTUSDTM",
+            "reduceOnly": True,
+            "status": "Untriggered",
+        }
+    ]
+    ad.fetch_open_orders = lambda symbol=None: []  # type: ignore[method-assign]
+
+    mtb.pages = [SignalListPage(items=[], raw_items=[], has_more=False)]
+    _advance(rec, clock)
+    rec.tick()
+    assert cancel_calls == [cid]
+    assert any("orphan" in t.lower() or cid in t for t in sent)

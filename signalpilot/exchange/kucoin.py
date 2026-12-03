@@ -84,11 +84,27 @@ def _format_usdt_transfer_amount(amount: float) -> str:
 
 
 def _benign_stop_cancel_error(exc: BaseException) -> bool:
+    """True only when the venue says the stop is already gone or not cancelable."""
+    from signalpilot.exchange.venue_error import parse_from_exception
+
+    info = parse_from_exception(exc)
     text = str(exc).lower()
-    if "100004" in text or "not cancelable" in text:
+    code = str(info.official_code or "").strip()
+    msg = str(info.message or "").strip().lower()
+    if code == "404" or info.http_status == 404:
+        if msg in ("not found", "") or (not msg and "not found" in text and "order" not in text):
+            return False
+    if code == "100004" or "100004" in text or "not cancelable" in text:
         return True
-    for token in ("not found", "already", "canceled", "cancelled"):
-        if token in text:
+    for token in (
+        "order does not exist",
+        "order not exist",
+        "ordernotexist",
+        "already canceled",
+        "already cancelled",
+        "already filled",
+    ):
+        if token in text or token in msg:
             return True
     return False
 
@@ -972,6 +988,40 @@ class KuCoinAdapter:
             self._request("DELETE", f"/api/v1/orders/{oid}")
         return {"id": oid or cid, "status": "cancelled"}
 
+    def _futures_stop_still_active(
+        self, order_id: str, client_order_id: str | None, symbol: str | None
+    ) -> bool:
+        oid = str(order_id or "").strip()
+        cid = str(client_order_id or "").strip() or None
+        if cid and symbol:
+            remote = self.fetch_order("", symbol, client_order_id=cid)
+            if remote:
+                st = str(remote.get("status") or "").lower()
+                if st in ("open", "active", "new", "created", "untriggered"):
+                    return True
+        if oid and symbol:
+            remote = self.fetch_order(oid, symbol)
+            if remote:
+                st = str(remote.get("status") or "").lower()
+                if st in ("open", "active", "new", "created", "untriggered"):
+                    return True
+        for raw in self._fetch_open_stop_orders(symbol):
+            roid = str(raw.get("id") or raw.get("orderId") or "")
+            rcid = str(raw.get("clientOid") or raw.get("clientOrderId") or "")
+            if (oid and roid == oid) or (cid and rcid == cid):
+                st = str(raw.get("status") or "untriggered").lower()
+                if st not in ("done", "cancelled", "canceled", "triggered", "filled", "closed"):
+                    return True
+        return False
+
+    def _verify_futures_stop_cancelled(
+        self, order_id: str, client_order_id: str | None, symbol: str | None
+    ) -> None:
+        if self._futures_stop_still_active(order_id, client_order_id, symbol):
+            raise ExchangeError(
+                f"stop still active after cancel oid={order_id} cid={client_order_id}"
+            )
+
     def _cancel_stop_order(
         self,
         order_id: str,
@@ -979,10 +1029,10 @@ class KuCoinAdapter:
         *,
         client_order_id: str | None,
     ) -> None:
-        """Cancel one untriggered stop/TP via the official stop-order path.
+        """Cancel one untriggered stop/TP on the venue.
 
-        Spot stops live on /api/v1/stop-order. Futures untriggered stops use
-        DELETE /api/v1/stopOrders/{orderId} (never unfiltered batch stopOrders).
+        Spot stops use /api/v1/stop-order. Futures untriggered stops cancel via the
+        regular orders DELETE endpoints (same as verified live KuCoin behaviour).
         """
         oid = str(order_id or "").strip()
         cid = str(client_order_id or "").strip() or None
@@ -1014,21 +1064,21 @@ class KuCoinAdapter:
                 return
             raise ExchangeError("stop cancel requires order_id or client_order_id")
         if oid:
-            _try_cancel(lambda: self._request("DELETE", f"/api/v1/stopOrders/{oid}"))
-            return
-        if cid:
+            _try_cancel(lambda: self._request("DELETE", f"/api/v1/orders/{oid}"))
+        elif cid:
             if not symbol:
                 raise ExchangeError("futures stop cancel by clientOid requires symbol")
             ks = kucoin_symbol(symbol, futures=True)
             _try_cancel(
                 lambda: self._request(
                     "DELETE",
-                    "/api/v1/stopOrders/cancelOrderByClientOid",
-                    params={"clientOid": cid, "symbol": ks},
+                    f"/api/v1/orders/client-order/{cid}",
+                    params={"symbol": ks},
                 )
             )
-            return
-        raise ExchangeError("stop cancel requires order_id or client_order_id")
+        else:
+            raise ExchangeError("stop cancel requires order_id or client_order_id")
+        self._verify_futures_stop_cancelled(oid, cid, symbol)
 
     def get_margin_mode(self, symbol: str) -> Literal["CROSS", "ISOLATED"]:
         if self.market_type == "spot":
