@@ -141,9 +141,11 @@ VOLATILE_RAW_KEYS = frozenset(
     }
 )
 
-# Meaningful fields for change detection. ``sl`` / ``initial_sl`` / ``sl_updated_at`` /
-# ``stop_moved_to_be`` are material so a BE move routes to handle_move_stop once;
-# pure ``updated_at`` bumps stay excluded (volatile).
+# Meaningful fields for change detection. ``sl`` / ``initial_sl`` / ``sl_updated_at``
+# are material so a real BE stop change routes to handle_move_stop once.
+# ``stop_moved_to_be`` is intentionally excluded: MTB can flip the flag before
+# ``sl`` / ``sl_updated_at`` move (flag-only window must not emit SignalUpdated).
+# Pure ``updated_at`` bumps stay excluded (volatile).
 _MATERIAL_SCALAR_KEYS = (
     ("id", "signal_id", "signalId"),
     ("status", "state", "signal_status"),
@@ -153,7 +155,6 @@ _MATERIAL_SCALAR_KEYS = (
     ("sl", "stop", "stop_loss", "stopLoss"),
     ("initial_sl", "initialSl"),
     ("sl_updated_at", "slUpdatedAt"),
-    ("stop_moved_to_be", "stopMovedToBe"),
     ("close_reason", "closeReason", "exit_reason"),
     ("close_price", "closePrice", "exit_price"),
     ("tp_hits", "tpHits"),

@@ -441,6 +441,8 @@ class SiteCloseMirror:
                 status_code = getattr(exc, "status_code", None)
                 if isinstance(exc, MtbClientError) or ml.is_unknown_lookup_error(exc):
                     # 403/404 (incl. delayed / not_found) and timeouts: keep watching.
+                    # Delayed must not count toward the persistent unreachable alert.
+                    kind = ml.lookup_error_kind(exc)
                     rc = getattr(self.manager.config, "reconciler", None)
                     alert_checks = int(
                         getattr(rc, "persistent_404_alert_checks", 3) or 3
@@ -480,6 +482,7 @@ class SiteCloseMirror:
                         symbol=str(pos_row.get("symbol") or sid),
                         side=pos_row.get("side"),
                         error=str(exc),
+                        kind=kind,
                     )
                 self._write(
                     sid,

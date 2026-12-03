@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from signalpilot.config import load_config
 from signalpilot.execution.close_mirror import SiteCloseMirror, get_row
 from signalpilot.execution.manager import ExecutionManager, _stop_move_allowed
+from signalpilot.execution.tp_plan import resolve_tp_plan
 from signalpilot.notify import templates as tpl
+from signalpilot.risk.limits import OpenPosition
+from signalpilot.risk.settings import load_risk_settings
+from signalpilot.risk.sizing import size_position
 from signalpilot.signals.client import MtbClientError
 from signalpilot.signals.models import (
     NormalizedSignal,
@@ -19,7 +24,11 @@ from signalpilot.signals.models import (
     material_hash,
     normalize_signal,
 )
+from signalpilot.signals.poller import SignalPoller
 from signalpilot.storage import db as storage
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+SYNTHETIC_BE_STOP = FIXTURES / "mtb_synthetic_be_stop.json"
 
 
 def _base_raw(**extra: Any) -> dict[str, Any]:
@@ -44,6 +53,9 @@ def test_material_hash_tracks_sl_be_fields_not_updated_at() -> None:
     a = _base_raw()
     b = _base_raw(updated_at="2026-12-03T10:05:00+00:00")
     assert material_hash(a) == material_hash(b)
+    # Flag-only flip is NOT material (MTB can set stop_moved_to_be before sl moves).
+    flag_only = _base_raw(stop_moved_to_be=True)
+    assert material_hash(flag_only) == material_hash(a)
     c = _base_raw(sl=100.0, stop_moved_to_be=True, sl_updated_at="2026-12-03T10:01:00+00:00")
     assert material_hash(c) != material_hash(a)
     d = _base_raw(initial_sl=109.0)
@@ -478,6 +490,35 @@ def test_get_by_id_statuses_never_infer_close(
     assert out["closes"][0]["action"] == "closed"
 
 
+def test_lookup_error_kind_prefers_structured_body() -> None:
+    from signalpilot.execution import mtb_lookup as ml
+
+    assert (
+        ml.lookup_error_kind(
+            MtbClientError("x", status_code=404, body={"detail": "delayed"})
+        )
+        == "delayed"
+    )
+    assert (
+        ml.lookup_error_kind(
+            MtbClientError("x", status_code=404, body={"detail": "not_found"})
+        )
+        == "not_found"
+    )
+    assert (
+        ml.lookup_error_kind(
+            MtbClientError(
+                "x",
+                status_code=403,
+                body={"detail": {"error": "live_locked", "live_locked": True}},
+            )
+        )
+        == "forbidden"
+    )
+    assert ml.lookup_error_kind(MtbClientError("delayed", status_code=404)) == "delayed"
+    assert ml.lookup_error_kind(MtbClientError("not_found", status_code=404)) == "not_found"
+
+
 def test_get_by_id_403_404_never_close_and_persistent_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -501,23 +542,29 @@ def test_get_by_id_403_404_never_close_and_persistent_alert(
             id="be1", status="closed", close_reason="tp1", raw={"id": "be1", "status": "closed"}
         )
     )
-    for status, msg in (
-        (403, "no live access"),
-        (404, "not_found"),
-        (404, "delayed"),
+    for exc in (
+        MtbClientError(
+            "live_locked",
+            status_code=403,
+            body={"detail": {"error": "no live access", "live_locked": True}},
+        ),
+        MtbClientError("not_found", status_code=404, body={"detail": "not_found"}),
+        MtbClientError("delayed", status_code=404, body={"detail": "delayed"}),
     ):
-        mtb.error = MtbClientError(msg, status_code=status)
+        mtb.error = exc
         clock.advance(20)
         mirror.tick()
         assert "create_order" not in ad.names()
         row = get_row(conn, "be1")
         assert row is not None and row["state"] == "watching"
 
-    # Persistent 404 on held signal via reconciler helper path.
     from signalpilot.execution import mtb_lookup as ml
 
     ml.ensure_schema(conn)
-    for _ in range(3):
+    # Delayed 404 never closes and never alerts even after many failures over 15+ min.
+    ml.record_lookup_success(conn, "be1")
+    delayed_sent_before = len(sent)
+    for _ in range(6):
         clock.advance(5 * 60)
         ml.record_lookup_failure(
             conn,
@@ -531,18 +578,65 @@ def test_get_by_id_403_404_never_close_and_persistent_alert(
             lang="en",
             symbol="BTC/USDT",
             side="short",
+            error="delayed",
+            kind="delayed",
+        )
+    assert len(sent) == delayed_sent_before
+    st = ml.get_state(conn, "be1")
+    assert int((st or {}).get("consecutive_failures") or 0) == 0
+    assert int((st or {}).get("alerted") or 0) == 0
+
+    # 403 never fires the persistent-404 alert.
+    ml.record_lookup_success(conn, "be1")
+    for _ in range(3):
+        clock.advance(5 * 60)
+        ml.record_lookup_failure(
+            conn,
+            "be1",
+            status_code=403,
+            now=clock(),
+            held=True,
+            alert_checks=3,
+            min_span_seconds=15 * 60,
+            notify=sent.append,
+            lang="en",
+            symbol="BTC/USDT",
+            side="short",
+            kind="forbidden",
+        )
+    assert len(sent) == delayed_sent_before
+
+    # not_found still alerts once after 3 checks / 15 min for a HELD signal.
+    ml.record_lookup_success(conn, "be1")
+    for _ in range(3):
+        # 3 × 8m ⇒ span 16m from first→third (≥15m threshold).
+        clock.advance(8 * 60)
+        ml.record_lookup_failure(
+            conn,
+            "be1",
+            status_code=404,
+            now=clock(),
+            held=True,
+            alert_checks=3,
+            min_span_seconds=15 * 60,
+            notify=sent.append,
+            lang="en",
+            symbol="BTC/USDT",
+            side="short",
+            error="not_found",
+            kind="not_found",
         )
     unreachable = [
         s
         for s in sent
         if "unreachable" in s.lower() or "404" in s or "signal" in s.lower()
     ]
-    assert len(unreachable) >= 1
-    # Clear on success.
+    assert len(unreachable) == 1
+    # Clear on success; need another full streak for a second alert.
     ml.record_lookup_success(conn, "be1")
     before = len(sent)
     for _ in range(3):
-        clock.advance(5 * 60)
+        clock.advance(8 * 60)
         ml.record_lookup_failure(
             conn,
             "be1",
@@ -555,9 +649,9 @@ def test_get_by_id_403_404_never_close_and_persistent_alert(
             lang="en",
             symbol="BTC/USDT",
             side="short",
+            kind="not_found",
         )
-    # Counter restarted — need another full streak; one more alert only after streak.
-    assert len(sent) == before or len(sent) == before + 1
+    assert len(sent) == before + 1
 
 
 def test_render_sl_moved_be_and_generic() -> None:
@@ -611,3 +705,191 @@ def test_render_move_stop_old_cancel_pending_i18n() -> None:
     assert "لغو حد ضرر قبلی" in fa
     assert "BTC/USDT" in fa
     assert "#be1" in fa
+
+
+def test_flag_only_be_window_then_real_sl_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """stop_moved_to_be can flip before sl moves — no SignalUpdated / no BE action."""
+    monkeypatch.chdir(tmp_path)
+    ad = FakeAdapter()
+    conn = storage.connect(tmp_path / "t.db")
+    storage.init_schema(conn)
+    mgr = ExecutionManager(_cfg(tmp_path), ad, conn)
+    mgr.start()
+    mgr.mark_reconciled()
+    _seed_short(mgr, sl=110.0)
+    mgr.sizer.book.add(
+        OpenPosition(
+            signal_id="be1",
+            strategy_id=None,
+            initial_qty=1.0,
+            remaining_qty=1.0,
+            initial_risk_usdt=10.0,
+        )
+    )
+    sent: list[str] = []
+
+    class _Alerts:
+        def alert(self, kind, signal_id, text, *, extra=""):  # type: ignore[no-untyped-def]
+            sent.append(f"{kind}|{extra}|{text}")
+
+        def sl_moved(self, **k):  # type: ignore[no-untyped-def]
+            sent.append(f"sl_moved|{k.get('new_sl')}|be={k.get('to_breakeven')}")
+
+        def entry_filled(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def tp_hit(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def sl_hit(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def position_closed(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+    mgr.trade_alerts = _Alerts()  # type: ignore[assignment]
+    events: list[Any] = []
+    poller = SignalPoller(None, conn, mgr.config, on_event=events.append)  # type: ignore[arg-type]
+    poller.refresh_truncated = False
+
+    initial = normalize_signal(_base_raw())
+    assert initial is not None
+    storage.upsert_processed(
+        conn,
+        signal_id="be1",
+        status="open",
+        raw_hash=initial.raw_hash(),
+        symbol="BTC/USDT",
+        side="short",
+        clear_skip=True,
+    )
+
+    # (1) Flag true, sl still initial, sl_updated_at null.
+    flag_raw = _base_raw(stop_moved_to_be=True, updated_at="2026-12-03T10:01:00+00:00")
+    assert material_hash(flag_raw) == material_hash(_base_raw())
+    flag_sig = normalize_signal(flag_raw)
+    assert flag_sig is not None
+    assert flag_sig.stop_moved_to_be is True
+    assert flag_sig.sl == 110.0
+    assert flag_sig.sl_updated_at is None
+    assert poller.process_signal(flag_sig) == []
+    assert not any(e.kind == "SignalUpdated" for e in events)
+    noop = mgr.handle_move_stop(flag_sig)
+    assert noop.get("reason") == "sl_unchanged"
+    assert "place_stop" not in ad.names()
+    assert sent == []
+    book_pos = mgr.sizer.book.get("be1")
+    assert book_pos is not None and book_pos.breakeven is False
+
+    # (2) Real BE: sl → entry, sl_updated_at set, flag true → one tighten + one BE alert.
+    be_raw = _base_raw(
+        sl=100.0,
+        stop_moved_to_be=True,
+        sl_updated_at="2026-12-03T10:02:00+00:00",
+        updated_at="2026-12-03T10:02:00+00:00",
+    )
+    assert material_hash(be_raw) != material_hash(flag_raw)
+    be_sig = normalize_signal(be_raw)
+    assert be_sig is not None
+    batch = poller.process_signal(be_sig)
+    assert len(batch) == 1 and batch[0].kind == "SignalUpdated"
+    out = mgr.handle_move_stop(be_sig)
+    assert out.get("ok") is True and out.get("breakeven") is True
+    assert ad.names().count("place_stop") == 1
+    assert ad.names().index("place_stop") < ad.names().index("cancel_order")
+    assert len([s for s in sent if s.startswith("sl_moved") or "BE" in s]) == 1
+    assert mgr.sizer.book.get("be1") is not None
+    assert mgr.sizer.book.get("be1").breakeven is True  # type: ignore[union-attr]
+
+
+def _synthetic_be_stop_signal() -> dict[str, Any]:
+    envelope = cast(dict[str, Any], json.loads(SYNTHETIC_BE_STOP.read_text(encoding="utf-8")))
+    signal = envelope.get("signal")
+    assert isinstance(signal, dict)
+    return signal
+
+
+def test_synthetic_be_stop_normalize_and_sizing_and_tp_plan() -> None:
+    raw = _synthetic_be_stop_signal()
+    sig = normalize_signal(raw)
+    assert sig is not None
+    assert sig.close_reason == "be_stop"
+    assert sig.stop_moved_to_be is True
+    assert sig.sl == pytest.approx(99.8)
+    assert sig.initial_sl == pytest.approx(105.0)
+    assert sig.entry == pytest.approx(100.0)
+    assert sig.sl_updated_at is not None
+    assert sig.tp_management_mode == "channel_ladder"
+    assert [tp.active for tp in sig.tps] == [True, True, True]
+    assert [tp.portion for tp in sig.tps] == pytest.approx([0.33, 0.33, 0.34])
+    assert sig.tps[0].hit_at is not None
+    assert sig.tps[1].hit_at is None
+
+    # Sizing uses initial_sl: risk distance |100-105|=5.0, not |100-99.8|.
+    assert abs(float(sig.entry) - float(sig.initial_sl)) == pytest.approx(5.0)
+    from signalpilot.config import SizingConfig
+
+    sized = size_position(
+        sig,
+        equity=10_000.0,
+        config=SizingConfig(),
+        settings=load_risk_settings(max_risk_pct=5.0),
+    )
+    assert sized.ok
+    assert sized.stop == pytest.approx(105.0)
+    assert sized.stop_distance_pct == pytest.approx(5.0)
+
+    plan = resolve_tp_plan(sig, tp_split="even")
+    assert plan.single_full_tp is False
+    assert len(plan.legs) == 3
+    assert plan.portions == pytest.approx([0.33, 0.33, 0.34])
+
+    # Legacy / mode-absent rule unchanged: TP1 @ 100% (do not force ladder).
+    legacy = resolve_tp_plan(
+        sig.model_copy(update={"tp_management_mode": "legacy_single_tp"}),
+        tp_split="even",
+    )
+    assert legacy.single_full_tp is True
+    assert legacy.portions == [1.0]
+    absent_tps = [
+        TakeProfitLevel(price=tp.price, portion=tp.portion, id=tp.id, active=None)
+        for tp in sig.tps
+    ]
+    absent = resolve_tp_plan(
+        sig.model_copy(update={"tp_management_mode": None, "tps": absent_tps}),
+        tp_split="even",
+    )
+    assert absent.single_full_tp is True
+    assert absent.portions == [1.0]
+
+
+def test_synthetic_be_stop_close_mirrored_as_stop_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    ad = FakeAdapter()
+    conn = storage.connect(tmp_path / "t.db")
+    storage.init_schema(conn)
+    mgr = ExecutionManager(_cfg(tmp_path), ad, conn)
+    mgr.start()
+    raw = _synthetic_be_stop_signal()
+    closed = normalize_signal(raw)
+    assert closed is not None and closed.id == "syn-be-stop-01"
+    assert closed.close_reason == "be_stop"
+    _seed_short(mgr, sid="syn-be-stop-01", sl=99.8)
+    clock = Clock()
+    mtb = FakeMtb()
+    sent: list[str] = []
+    mirror = SiteCloseMirror(mgr, client=mtb, notify=sent.append, clock=clock)
+    assert mirror.observe(closed)["action"] == "watching"
+    clock.advance(15)
+    mtb.status["syn-be-stop-01"] = closed
+    out = mirror.tick()
+    closes = out.get("closes") or []
+    assert closes and closes[0]["action"] == "closed"
+    assert len([c for c in ad.calls if c[0] == "create_order"]) == 1
+    assert sent
+    body = sent[0].lower()
+    assert "be_stop" in body or "break" in body or "be" in body

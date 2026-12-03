@@ -46,13 +46,68 @@ def _parse(value: Any) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
+def _detail_from_body(body: Any) -> Any:
+    if isinstance(body, dict) and "detail" in body:
+        return body["detail"]
+    return None
+
+
+def lookup_error_kind(exc: BaseException) -> str:
+    """Classify GET-by-id failures; prefer structured JSON body over message text.
+
+    Returns one of: ``delayed``, ``not_found``, ``forbidden``, ``timeout``,
+    ``http``, ``other``.
+    """
+    body = getattr(exc, "body", None)
+    detail = _detail_from_body(body)
+    if isinstance(detail, dict):
+        if detail.get("live_locked") is True:
+            return "forbidden"
+        nested = detail.get("error")
+        if isinstance(nested, str):
+            token = nested.strip().lower()
+            if token in ("delayed", "not_found"):
+                return token
+        return "forbidden"
+    if detail is not None and not isinstance(detail, (dict, list)):
+        token = str(detail).strip().lower()
+        if token == "delayed":
+            return "delayed"
+        if token == "not_found":
+            return "not_found"
+
+    msg = str(exc).strip().lower()
+    if msg == "delayed" or msg.startswith("delayed"):
+        return "delayed"
+    if msg == "not_found" or msg.startswith("not_found"):
+        return "not_found"
+
+    status = getattr(exc, "status_code", None)
+    try:
+        code = int(status) if status is not None else None
+    except (TypeError, ValueError):
+        code = None
+    if code == 403:
+        return "forbidden"
+    if code == 404:
+        # Body-less 404: treat as not_found (attribution / unknown id).
+        return "not_found"
+    if "timeout" in msg:
+        return "timeout"
+    if code is not None and code >= 400:
+        return "http"
+    return "other"
+
+
 def is_unknown_lookup_error(exc: BaseException) -> bool:
     status = getattr(exc, "status_code", None)
     try:
         code = int(status) if status is not None else None
     except (TypeError, ValueError):
         code = None
-    return code in UNKNOWN_STATUS_CODES
+    if code in UNKNOWN_STATUS_CODES:
+        return True
+    return lookup_error_kind(exc) in ("delayed", "not_found", "forbidden")
 
 
 def record_lookup_success(conn: sqlite3.Connection, signal_id: str) -> None:
@@ -85,14 +140,68 @@ def record_lookup_failure(
     symbol: str | None = None,
     side: str | None = None,
     error: str | None = None,
+    kind: str | None = None,
 ) -> dict[str, Any]:
-    """Bump consecutive failures; optionally fire one persistent-404 alert for held rows."""
+    """Bump consecutive failures; optionally fire one persistent-404 alert for held rows.
+
+    ``delayed`` 404s are expected transience: never count toward / fire the
+    unreachable alert. Only ``not_found`` 404s alert (403/forbidden never do).
+    """
     ensure_schema(conn)
     now = now or datetime.now(UTC)
+    resolved = (kind or "").strip().lower() or None
+    if resolved is None:
+        err_l = (error or "").strip().lower()
+        if err_l == "delayed" or err_l.startswith("delayed"):
+            resolved = "delayed"
+        elif status_code == 403:
+            resolved = "forbidden"
+        elif status_code == 404:
+            resolved = "not_found"
+        else:
+            resolved = "other"
+
     prev = get_state(conn, signal_id) or {}
+    alerted = int(prev.get("alerted") or 0)
+
+    # Delayed: keep watching / backoff elsewhere; do not advance the 404 streak.
+    if resolved == "delayed":
+        fails = int(prev.get("consecutive_failures") or 0)
+        first = _parse(prev.get("first_failure_at"))
+        conn.execute(
+            """
+            INSERT INTO mtb_signal_lookup_state
+                (signal_id, consecutive_failures, first_failure_at, last_status_code,
+                 last_error, alerted, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(signal_id) DO UPDATE SET
+                last_status_code = excluded.last_status_code,
+                last_error = excluded.last_error,
+                updated_at = excluded.updated_at
+            """,
+            (
+                signal_id,
+                fails,
+                _iso(first) if first is not None else None,
+                status_code,
+                (error or "")[:300] or None,
+                alerted,
+                _iso(now),
+            ),
+        )
+        conn.commit()
+        span = (now - first).total_seconds() if first is not None else 0.0
+        return {
+            "consecutive_failures": fails,
+            "first_failure_at": _iso(first) if first is not None else None,
+            "alerted": alerted,
+            "span_seconds": span,
+            "kind": resolved,
+            "counted": False,
+        }
+
     fails = int(prev.get("consecutive_failures") or 0) + 1
     first = _parse(prev.get("first_failure_at")) or now
-    alerted = int(prev.get("alerted") or 0)
     conn.execute(
         """
         INSERT INTO mtb_signal_lookup_state
@@ -120,6 +229,7 @@ def record_lookup_failure(
     span = (now - first).total_seconds()
     should_alert = (
         held
+        and resolved == "not_found"
         and status_code == 404
         and fails >= max(1, int(alert_checks))
         and span >= float(min_span_seconds)
@@ -149,6 +259,8 @@ def record_lookup_failure(
         "first_failure_at": _iso(first),
         "alerted": alerted,
         "span_seconds": span,
+        "kind": resolved,
+        "counted": True,
     }
 
 

@@ -444,6 +444,7 @@ class SignalPoller:
                     code_i = int(status_code) if status_code is not None else None
                 except (TypeError, ValueError):
                     code_i = None
+                kind = ml.lookup_error_kind(exc)
                 cfg = self.app_config
                 alert_checks = int(
                     getattr(
@@ -481,6 +482,7 @@ class SignalPoller:
                         else "en"
                     ),
                     error=str(exc),
+                    kind=kind,
                 )
                 logger.warning("stale held GET failed signal=%s: %s", signal_id, exc)
                 continue

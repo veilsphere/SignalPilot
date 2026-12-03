@@ -564,6 +564,7 @@ class LifecycleReconciler:
                     code_i = int(status_code) if status_code is not None else None
                 except (TypeError, ValueError):
                     code_i = None
+                kind = ml.lookup_error_kind(exc)
                 alert_checks = int(
                     getattr(self.manager.config.reconciler, "persistent_404_alert_checks", 3)
                     or 3
@@ -592,6 +593,7 @@ class LifecycleReconciler:
                     symbol=pos.get("symbol"),
                     side=pos.get("side"),
                     error=str(exc),
+                    kind=kind,
                 )
                 logger.warning("reconciler stale GET failed signal=%s: %s", signal_id, exc)
                 continue
