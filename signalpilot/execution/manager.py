@@ -45,6 +45,7 @@ from signalpilot.feedback.mtb import record_event
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import RiskGuard
 from signalpilot.risk.sizing import MarketLimits, PositionSizer, SizingResult, floor_to_step
+from signalpilot.execution.scaled_symbol import venue_signal
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 
@@ -230,8 +231,12 @@ class ExecutionManager:
         except Exception as exc:  # noqa: BLE001
             logger.warning("trade alert position_closed failed signal=%s: %s", signal_id, exc)
 
+    def _venue_signal(self, signal: NormalizedSignal) -> NormalizedSignal:
+        return venue_signal(self, signal)
+
     def handle_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Size and place entry (+ protective legs after fill). No-op unless running."""
+        signal = self._venue_signal(signal)
         result = self._execute_signal_opened(signal)
         self._finalize_entry_attempt(signal, result)
         return result
@@ -393,11 +398,14 @@ class ExecutionManager:
         symbol = signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
-        scaled_skip = getattr(self.adapter, "scaled_contract_skip_reason", None)
-        if callable(scaled_skip):
-            scaled_reason = scaled_skip(symbol)
-            if scaled_reason:
-                return {"ok": False, "reason": scaled_reason}
+        if hasattr(self.adapter, "load_markets"):
+            markets = self.adapter.load_markets()
+            if symbol not in markets:
+                scaled_skip = getattr(self.adapter, "scaled_contract_skip_reason", None)
+                if callable(scaled_skip):
+                    scaled_reason = scaled_skip(symbol)
+                    if scaled_reason:
+                        return {"ok": False, "reason": scaled_reason}
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
@@ -739,6 +747,7 @@ class ExecutionManager:
         position_qty_before: float | None = None,
     ) -> dict[str, Any]:
         """After TP N fills: shrink tracked risk, optionally move SL to breakeven."""
+        signal = self._venue_signal(signal)
         if filled_qty and position_qty_before:
             self._reduce_risk_book(
                 signal.id, closed_qty=filled_qty, position_qty_before=position_qty_before
@@ -756,6 +765,7 @@ class ExecutionManager:
         reduce_pct: float = 50.0,
     ) -> dict[str, Any]:
         """Partial close (REDUCE vNext); does not cancel protective legs first."""
+        signal = self._venue_signal(signal)
         if self.state != ProcessState.running:
             return {"ok": False, "reason": f"process_{self.state.value}"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
@@ -939,6 +949,7 @@ class ExecutionManager:
 
     def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Cancel/replace SL at ``signal.sl`` when position exists."""
+        signal = self._venue_signal(signal)
         if signal.sl is None:
             return {"ok": False, "reason": "no_sl_price"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
@@ -1110,6 +1121,7 @@ class ExecutionManager:
     def handle_site_close(
         self, signal: NormalizedSignal, *, inferred: bool = False, force: bool = False
     ) -> dict[str, Any]:
+        signal = self._venue_signal(signal)
         if not force and not self.config.exits.honor_site_close and not self._follow_api():
             return {"ok": False, "reason": "honor_site_close_false"}
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)

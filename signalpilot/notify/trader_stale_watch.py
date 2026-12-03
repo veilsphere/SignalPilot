@@ -8,7 +8,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from signalpilot.execution.trader_heartbeat import STALE_SECONDS, heartbeat_age_seconds, heartbeat_path
+from signalpilot.execution.trader_heartbeat import (
+    STALE_SECONDS,
+    heartbeat_age_seconds,
+    heartbeat_path,
+)
 from signalpilot.gui.botctl import ENV_TRADER_UNIT, BotController
 from signalpilot.gui.trader_systemd import unit_is_running
 

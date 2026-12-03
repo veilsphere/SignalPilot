@@ -20,6 +20,8 @@ def test_handle_signal_opened_scaled_contract_skip(tmp_path: Path) -> None:
     storage.init_schema(conn)
     ad = _futures_adapter()
     _prime_market(ad, "1000BONK/USDT", futures=True, multiplier=1.0, lot_size=1.0)
+
+    ad.scaled_contract_for = None  # type: ignore[method-assign]
     cfg = load_config(
         overrides={
             "mode": "testnet",

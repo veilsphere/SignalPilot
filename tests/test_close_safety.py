@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from signalpilot.config import load_config
 from signalpilot.execution.close_mirror import SiteCloseMirror, get_row
 from signalpilot.execution.manager import ExecutionManager
-from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
+from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 from tests.test_close_mirror import Clock, FakeAdapter, _open, _sig
 

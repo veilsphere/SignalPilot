@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from signalpilot.execution.trader_heartbeat import STALE_SECONDS, write_heartbeat, heartbeat_path
+from signalpilot.execution.trader_heartbeat import STALE_SECONDS, heartbeat_path, write_heartbeat
 from signalpilot.notify.trader_stale_watch import TraderStaleWatcher
 
 

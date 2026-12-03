@@ -7,10 +7,10 @@ from pathlib import Path
 
 from signalpilot.execution.trader_heartbeat import (
     STALE_SECONDS,
+    heartbeat_age_seconds,
     heartbeat_path,
     read_heartbeat,
     write_heartbeat,
-    heartbeat_age_seconds,
 )
 
 

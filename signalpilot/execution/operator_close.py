@@ -125,10 +125,17 @@ def close_open_signal(
                     logger.exception("operator close: adapter connect failed")
                     return {"ok": False, "reason": f"connect:{exc}"}
             local_manager = ExecutionManager(cfg, adapter, conn)
-            # Seed the symbol map so flatten can find the venue symbol.
-            venue = signal_to_ccxt_symbol(signal.symbol) or signal.symbol
+            from signalpilot.execution.scaled_symbol import venue_signal
+
+            venue_sig = venue_signal(adapter, signal)
+            venue = signal_to_ccxt_symbol(venue_sig.symbol) or venue_sig.symbol
             if venue:
                 local_manager._symbol_by_signal[sid] = str(venue)
+            signal = venue_sig
+        else:
+            from signalpilot.execution.scaled_symbol import venue_signal
+
+            signal = venue_signal(local_manager, signal)
         result = local_manager.handle_site_close(signal, inferred=False, force=True)
     except Exception as exc:  # noqa: BLE001
         logger.exception("operator close failed signal=%s", sid)

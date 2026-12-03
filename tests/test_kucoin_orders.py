@@ -840,6 +840,7 @@ def test_scaled_contract_skip_reason_when_only_1000_market() -> None:
     ad = _futures_adapter()
     _prime_market(ad, "1000BONK/USDT", futures=True, multiplier=1.0, lot_size=1.0)
     assert "BONK/USDT" not in ad._markets
+    assert ad.scaled_contract_for("BONK/USDT") == ("1000BONK/USDT", 1000.0)
     reason = ad.scaled_contract_skip_reason("BONK/USDT")
     assert reason == "unsupported_scaled_contract:1000BONKUSDTM"
 

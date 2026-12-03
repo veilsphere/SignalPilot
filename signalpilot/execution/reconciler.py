@@ -109,7 +109,8 @@ class LifecycleReconciler:
                 self._trade_alert(
                     "mtb_unreachable",
                     "reconciler",
-                    f"MyTraderBot open-signal walk failed ({self.consecutive_mtb_failures}x): {err}",
+                    "MyTraderBot open-signal walk failed "
+                    f"({self.consecutive_mtb_failures}x): {err}",
                     extra="down",
                 )
                 self._mtb_alerted_down = True
@@ -150,9 +151,10 @@ class LifecycleReconciler:
                 )
                 out["alerts"] += 1
                 continue
+            venue_sig = self._venue_signal(signal)
             near = self.manager._near_entry_block_reason(
-                signal,
-                self._symbol(signal),
+                venue_sig,
+                self._symbol(venue_sig),
                 follow=self.manager._follow_api(),
             )
             if near:
@@ -165,11 +167,14 @@ class LifecycleReconciler:
                 out["alerts"] += 1
                 continue
             if self.reentry_enabled and self.manager.state.value == "running":
-                result = self.manager.handle_signal_opened(signal)
+                result = self.manager.handle_signal_opened(venue_sig)
                 storage.append_risk_audit(
                     self.conn,
                     action="reconciler_reentry",
-                    detail=f"signal={signal.id} ok={result.get('ok')} reason={result.get('reason')}",
+                    detail=(
+                        f"signal={signal.id} ok={result.get('ok')} "
+                        f"reason={result.get('reason')}"
+                    ),
                 )
                 out["actions"] += 1
 
@@ -257,6 +262,11 @@ class LifecycleReconciler:
         for page in pages:
             items.extend(page.items)
         return items, True
+
+    def _venue_signal(self, signal: NormalizedSignal) -> NormalizedSignal:
+        from signalpilot.execution.scaled_symbol import venue_signal
+
+        return venue_signal(self.manager, signal)
 
     def _symbol(self, signal: NormalizedSignal) -> str:
         from signalpilot.execution.manager import signal_to_ccxt_symbol

@@ -24,7 +24,9 @@ class FakeAdapter:
     def supports_client_order_id(self) -> bool:
         return True
 
-    def fetch_order(self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None):
+    def fetch_order(
+        self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ):
         self.calls.append(f"fetch:{client_order_id}")
         return self.orders.get(client_order_id or "")
 
@@ -137,7 +139,9 @@ def test_ray_sl_gone_tp1_filled_labels_via_tp1_not_sl(env) -> None:
     assert str(tp_row["status"]).lower() == "closed"
 
 
-def test_cancel_unfilled_entry_marks_cancelled_not_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cancel_unfilled_entry_marks_cancelled_not_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     cfg = load_config(
         overrides={
@@ -172,7 +176,9 @@ def test_cancel_unfilled_entry_marks_cancelled_not_closed(tmp_path: Path, monkey
     assert float(row["filled"]) == 0.0
 
 
-def test_entry_expired_cancels_resting_unfilled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_entry_expired_cancels_resting_unfilled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.chdir(tmp_path)
     cfg = load_config(
         overrides={

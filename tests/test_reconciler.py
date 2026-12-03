@@ -113,7 +113,9 @@ def test_reentry_when_near_and_not_locally_closed(stack) -> None:  # type: ignor
     mtb.pages = [SignalListPage(items=[_sig()], raw_items=[], has_more=False)]
     _advance(rec, clock)
     rec.tick()
-    rows = conn.execute("SELECT detail FROM risk_audit WHERE action = ?", ("reconciler_reentry",)).fetchall()
+    rows = conn.execute(
+        "SELECT detail FROM risk_audit WHERE action = ?", ("reconciler_reentry",)
+    ).fetchall()
     assert rows or ad.entries
 
 

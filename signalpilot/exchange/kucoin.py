@@ -518,8 +518,9 @@ class KuCoinAdapter:
         )
         return {"clientOid": cid, "data": data}
 
-    def scaled_contract_skip_reason(self, symbol: str) -> str | None:
-        """Permanent skip when only a 1000× contract exists (e.g. BONK → 1000BONKUSDTM)."""
+    _SCALED_CONTRACT_PREFIXES: tuple[int, ...] = (1_000_000, 10_000, 1_000)
+
+    def _scaled_only_contract(self, symbol: str) -> tuple[str, float] | None:
         if self.market_type != "usdt_swap":
             return None
         text = symbol.strip().upper()
@@ -529,13 +530,26 @@ class KuCoinAdapter:
         if text in markets:
             return None
         base, quote = text.split("/", 1)
-        if base.startswith("1000"):
+        if base and base[0].isdigit():
             return None
-        scaled = f"1000{base}/{quote}"
-        if scaled not in markets:
+        for prefix in self._SCALED_CONTRACT_PREFIXES:
+            scaled = f"{prefix}{base}/{quote}"
+            if scaled in markets:
+                return scaled, float(prefix)
+        return None
+
+    def scaled_contract_for(self, symbol: str) -> tuple[str, float] | None:
+        """Map signal symbol to venue scaled contract when only e.g. 1000BASE exists."""
+        return self._scaled_only_contract(symbol)
+
+    def scaled_contract_skip_reason(self, symbol: str) -> str | None:
+        """Permanent skip when only a scaled contract exists and translation is disabled."""
+        mapped = self._scaled_only_contract(symbol)
+        if mapped is None:
             return None
-        meta = self._contract_meta.get(scaled) or {}
-        venue_sym = str(meta.get("venue_symbol") or kucoin_symbol(scaled, futures=True))
+        scaled_sym, _factor = mapped
+        meta = self._contract_meta.get(scaled_sym) or {}
+        venue_sym = str(meta.get("venue_symbol") or kucoin_symbol(scaled_sym, futures=True))
         return f"unsupported_scaled_contract:{venue_sym}"
 
     def load_markets(self) -> dict[str, MarketInfo]:

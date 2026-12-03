@@ -106,16 +106,18 @@ def run_telegram_worker(
 
             from signalpilot.notify.trader_stale_watch import TraderStaleWatcher
 
-            def _stale_notify(text: str) -> None:
-                for cid in ids:
-                    handles.notifier.send(text, chat_id=cid, level="CRITICAL")
+            stale_stop = threading.Event()  # per-generation: a reload stops the old watcher
+
+            def _stale_notify(text: str, _ids=tuple(ids), _h=handles) -> None:
+                for cid in _ids:
+                    _h.notifier.send(text, chat_id=cid, level="CRITICAL")
 
             stale_watcher = TraderStaleWatcher(data_dir=data_dir, notify=_stale_notify)
 
-            def _stale_loop() -> None:
-                while not stop.wait(1.0):
+            def _stale_loop(_w=stale_watcher, _gen=stale_stop) -> None:
+                while not stop.wait(1.0) and not _gen.is_set():
                     try:
-                        stale_watcher.tick()
+                        _w.tick()
                     except Exception as exc:  # noqa: BLE001
                         logger.warning("trader stale watcher failed: %s", exc)
 
@@ -127,6 +129,7 @@ def run_telegram_worker(
             while not stop.is_set():
                 if reload.wait(1.0):
                     reload.clear()
+                    stale_stop.set()
                     break
     finally:
         stop.set()

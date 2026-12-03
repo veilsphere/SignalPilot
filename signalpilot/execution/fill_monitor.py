@@ -275,7 +275,8 @@ class FillMonitor:
             return None
         venue_total, local_total = view
         local_st = local_order_status(status, filled=order_fill)
-        self._touch(row, status=local_st, filled=order_fill if order_fill > 0 else row.get("filled"))
+        kept_fill = order_fill if order_fill > 0 else row.get("filled")
+        self._touch(row, status=local_st, filled=kept_fill)
         solo = abs(local_total - before) <= max(1e-9, before * 1e-9)  # only this signal on the symbol
         if order_fill > 0:
             # Executed: this signal's position shrinks by exactly the order's fill.

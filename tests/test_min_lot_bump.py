@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from signalpilot.config import SizingConfig
-from signalpilot.risk.sizing import MarketLimits, size_position
 from signalpilot.risk.settings import load_risk_settings
+from signalpilot.risk.sizing import MarketLimits, size_position
 from tests.test_risk_sizing import sig
 
 CFG = SizingConfig()
