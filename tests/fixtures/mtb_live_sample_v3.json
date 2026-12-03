@@ -1,0 +1,60 @@
+{
+  "note": "Sanitized LIVE GET /api/v1/ext/signals/{id} sample (ETC short, closed tp1). Secrets/ids scrubbed; prices and timestamps retained as representative shapes from the post-0a9c326/e856293 contract.",
+  "id": "c7e91a2f",
+  "strategy_id": "164",
+  "strategy_name": "pool-c3b-57-maxhold45@1.0.1",
+  "symbol": "ETC/USDT",
+  "exchange": "kucoin",
+  "market_type": "usdt_swap",
+  "leverage": 0.0,
+  "side": "short",
+  "timeframe": "1d",
+  "entry": 14.25,
+  "sl": 15.120375,
+  "initial_sl": 15.120375,
+  "sl_updated_at": null,
+  "stop_moved_to_be": false,
+  "tps": [
+    {
+      "id": "tp1",
+      "price": 13.59721875,
+      "portion": 1.0,
+      "hit_at": "2026-12-03T11:42:18.401122+00:00",
+      "active": true
+    },
+    {
+      "id": "tp2",
+      "price": 12.9444375,
+      "portion": 0.0,
+      "hit_at": null,
+      "active": false
+    },
+    {
+      "id": "tp3",
+      "price": 12.29165625,
+      "portion": 0.0,
+      "hit_at": null,
+      "active": false
+    }
+  ],
+  "tp_management_mode": "legacy_single_tp",
+  "status": "closed",
+  "tp_hits": 1,
+  "remaining_size": 0.0,
+  "realized_r": 0.75,
+  "account_risk_pct": 1.5,
+  "account_risk_frac": 0.015,
+  "risk_pct": 6.108,
+  "position_notional_pct": 24.557,
+  "initial_margin_pct": null,
+  "rank": 82,
+  "planned_rr": 0.75,
+  "risk_level": "medium",
+  "channel": "live",
+  "created_at": "2026-12-03T00:11:14.220814+00:00",
+  "updated_at": "2026-12-03T11:42:18.401188+00:00",
+  "expires_at": null,
+  "closed_at": "2026-12-03T11:42:18.401188+00:00",
+  "close_reason": "tp1",
+  "close_price": 13.59721875
+}

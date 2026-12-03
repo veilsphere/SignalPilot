@@ -95,21 +95,23 @@ def _stop_move_allowed(
     current_sl: float | None,
     initial_sl: float | None,
 ) -> str | None:
-    """Reject SL moves that widen risk beyond the initial stop.
+    """Reject SL moves that widen past ``initial_sl`` or loosen vs the working stop.
 
-    MTB may still move the stop inside the initial risk envelope (e.g. after a
-    breakeven lift, a later revision may sit between entry and ``initial_sl``).
-    ``current_sl`` is accepted for call-site logging; the hard guard is initial.
+    Mirror only *tightening* inside the initial envelope:
+    long: new > current and new >= initial; short: new < current and new <= initial.
     """
-    _ = current_sl
     eps = 1e-12 * max(1.0, abs(new_sl))
     if side == "long":
         if initial_sl is not None and new_sl < float(initial_sl) - eps:
             return "sl_widens_initial"
+        if current_sl is not None and new_sl < float(current_sl) - eps:
+            return "sl_loosens"
         return None
     if side == "short":
         if initial_sl is not None and new_sl > float(initial_sl) + eps:
             return "sl_widens_initial"
+        if current_sl is not None and new_sl > float(current_sl) + eps:
+            return "sl_loosens"
         return None
     return "unknown_side"
 
@@ -1140,10 +1142,10 @@ class ExecutionManager:
         return out
 
     def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
-        """Cancel/replace SL at ``signal.sl`` when position exists.
+        """Tighten-only mirror of MTB ``sl`` onto the venue working stop.
 
-        Never loosens a stop vs the working venue SL, and never widens risk past
-        the signal's initial stop.
+        Place the new reduce-only stop first, verify it via clientOid, then cancel
+        the old stop (verified). Never loosen; never leave the position unprotected.
         """
         signal = self._venue_signal(signal)
         if signal.sl is None:
@@ -1151,14 +1153,28 @@ class ExecutionManager:
         symbol = self._symbol_by_signal.get(signal.id) or signal_to_ccxt_symbol(signal.symbol)
         if not symbol:
             return {"ok": False, "reason": "no_symbol"}
+        new_sl = float(signal.sl)
         pos = storage.get_position(self.conn, signal.id)
+        entry_pending = any(
+            o.get("signal_id") == signal.id
+            and str(o.get("leg") or "").lower().startswith("entry")
+            and str(o.get("status") or "").lower() in ("open", "partial", "submitted", "unknown")
+            for o in storage.list_open_orders(self.conn)
+        )
         if not pos or float(pos.get("qty") or 0) <= 0:
-            return {"ok": False, "reason": "no_position"}
+            if entry_pending:
+                return self._record_pending_stop_revision(signal, new_sl=new_sl)
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_recorded_flat",
+                detail=f"signal={signal.id} sl={new_sl}",
+            )
+            return {"ok": True, "reason": "recorded_flat", "stop": new_sl}
+
         qty = float(pos["qty"])
         side = pos.get("side") or signal.side
         if side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
-        new_sl = float(signal.sl)
         old_stops = [
             o
             for o in storage.list_open_orders(self.conn)
@@ -1170,8 +1186,17 @@ class ExecutionManager:
                 current_sl = float(old_stops[-1].get("price") or 0.0) or None
             except (TypeError, ValueError):
                 current_sl = None
-        # MTB never revises SL after creation; skip no-op replaces.
-        if current_sl is not None and abs(new_sl - current_sl) <= 1e-12 * max(1.0, abs(current_sl)):
+        info = self._market_info(symbol)
+        tick = 0.0
+        if info is not None:
+            from signalpilot.exchange.precision import market_price_step
+
+            step = market_price_step(info)
+            if step is not None and float(step) > 0:
+                tick = float(step)
+        if tick <= 0:
+            tick = 1e-12 * max(1.0, abs(current_sl or new_sl))
+        if current_sl is not None and abs(new_sl - current_sl) <= tick:
             return {"ok": True, "reason": "sl_unchanged", "stop": current_sl}
         initial = signal.initial_sl
         if initial is None:
@@ -1194,21 +1219,59 @@ class ExecutionManager:
                 detail=f"signal={signal.id} reason={guard} new={new_sl}",
             )
             return {"ok": False, "reason": guard}
-        # Place the new stop BEFORE cancelling the old one: never a window without a stop,
-        # and if placement fails the old stop stays in force.
-        ok = repair_stop_if_missing(
-            self.conn,
-            self.adapter,
-            signal_id=signal.id,
-            symbol=symbol,
-            side=str(side),
-            qty=qty,
-            stop_price=new_sl,
-            info=self._market_info(symbol),
-        )
-        if ok:
-            self._cancel_order_rows(old_stops, symbol=symbol)
-        if not ok:
+        # Strictly tighter than current (tick already excluded equals).
+        if current_sl is not None:
+            tighter = (
+                new_sl > float(current_sl) + tick
+                if side == "long"
+                else new_sl < float(current_sl) - tick
+            )
+            if not tighter:
+                storage.append_risk_audit(
+                    self.conn,
+                    action="move_stop_rejected",
+                    detail=f"signal={signal.id} reason=sl_loosens new={new_sl}",
+                )
+                return {"ok": False, "reason": "sl_loosens"}
+        entry_px = float(pos.get("entry_price") or signal.entry or 0.0)
+        if entry_px > 0:
+            # Allow BE at entry (±1 tick); reject stops on the wrong side of entry.
+            if side == "long" and new_sl > entry_px + tick:
+                mark = self._mark_price(symbol)
+                if mark is None or new_sl > float(mark) + tick:
+                    storage.append_risk_audit(
+                        self.conn,
+                        action="move_stop_rejected",
+                        detail=f"signal={signal.id} reason=sl_wrong_side new={new_sl}",
+                    )
+                    return {"ok": False, "reason": "sl_wrong_side"}
+            if side == "short" and new_sl < entry_px - tick:
+                mark = self._mark_price(symbol)
+                if mark is None or new_sl < float(mark) - tick:
+                    storage.append_risk_audit(
+                        self.conn,
+                        action="move_stop_rejected",
+                        detail=f"signal={signal.id} reason=sl_wrong_side new={new_sl}",
+                    )
+                    return {"ok": False, "reason": "sl_wrong_side"}
+
+        from signalpilot.execution.protective_plan import stop_cover_qty
+
+        close_side: OrderSide = "sell" if side == "long" else "buy"
+        cover_qty = stop_cover_qty(qty, info)
+        cid = next_client_order_id(self.conn, signal.id, "sl")
+        try:
+            with adapter_order_lock():
+                order = self.adapter.place_protective_stop(
+                    symbol,
+                    close_side,
+                    cover_qty,
+                    new_sl,
+                    client_order_id=cid,
+                    reduce_only=self.config.exchange.market_type == "usdt_swap",
+                )
+        except Exception as exc:
+            logger.error("move_stop place failed signal=%s: %s", signal.id, exc)
             self.emergency.trigger(
                 EmergencyLevel.level_1,
                 reason="move_stop_failed",
@@ -1216,8 +1279,393 @@ class ExecutionManager:
                 trigger_key=f"move_stop_failed:{signal.id}",
             )
             return {"ok": False, "reason": "sl_placement_failed"}
-        storage.append_risk_audit(self.conn, action="move_stop", detail=signal.id)
-        return {"ok": True, "stop": new_sl}
+
+        exch_id = None
+        status = "open"
+        if isinstance(order, dict):
+            if order.get("id"):
+                exch_id = str(order.get("id"))
+            status = str(order.get("status") or "open")
+        remember_order(
+            self.conn,
+            client_order_id=cid,
+            exchange_order_id=exch_id,
+            signal_id=signal.id,
+            leg="sl",
+            symbol=symbol,
+            side=close_side,
+            status=status,
+            qty=cover_qty,
+            price=new_sl,
+        )
+        old_cid = str(old_stops[-1].get("client_order_id") or "") if old_stops else ""
+        if not self._verify_stop_live(cid, symbol=symbol, probe_cid=old_cid or None):
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_verify_failed",
+                detail=f"signal={signal.id} cid={cid}",
+            )
+            self.emergency.trigger(
+                EmergencyLevel.level_1,
+                reason="move_stop_verify_failed",
+                detail=signal.id,
+                trigger_key=f"move_stop_verify_failed:{signal.id}",
+            )
+            return {"ok": False, "reason": "sl_verify_failed"}
+
+        cancel_ok = self._cancel_stops_verified(old_stops, symbol=symbol)
+        if not cancel_ok:
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_old_cancel_pending",
+                detail=f"signal={signal.id} kept_new={cid}",
+            )
+            # One alert; reconciler retries surplus old SL cancels next cycle.
+            alerts = self.trade_alerts
+            if alerts is not None:
+                try:
+                    from signalpilot.notify import templates as tpl
+                    from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+                    lang = alert_lang_for_config(self.config)
+                    text = tpl.render_move_stop_old_cancel_pending(
+                        signal_id=signal.id,
+                        symbol=symbol,
+                        lang=lang,
+                    )
+                    alerts.alert(
+                        "move_stop_old_cancel_pending",
+                        signal.id,
+                        text,
+                        extra="pending",
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "move_stop cancel-pending alert failed signal=%s: %s",
+                        signal.id,
+                        exc,
+                    )
+        storage.upsert_position(
+            self.conn,
+            signal_id=signal.id,
+            symbol=symbol,
+            side=str(side),
+            qty=qty,
+            entry_price=pos.get("entry_price"),
+            status=pos.get("status") or "open",
+            has_stop=True,
+        )
+        to_be = bool(signal.stop_moved_to_be) or (
+            signal.sl_updated_at is not None
+            and entry_px > 0
+            and abs(new_sl - entry_px) <= max(tick, 1e-9 * max(1.0, entry_px))
+        )
+        if to_be:
+            self.on_breakeven(signal.id)
+        storage.append_risk_audit(
+            self.conn,
+            action="move_stop",
+            detail=f"signal={signal.id} old={current_sl} new={new_sl} be={to_be}",
+        )
+        self._trade_alert_sl_moved(
+            signal_id=signal.id,
+            symbol=symbol,
+            side=str(side),
+            old_sl=current_sl,
+            new_sl=new_sl,
+            to_breakeven=to_be,
+        )
+        return {"ok": True, "stop": new_sl, "breakeven": to_be, "old_cancel_ok": cancel_ok}
+
+    def _mark_price(self, symbol: str) -> float | None:
+        fetch = getattr(self.adapter, "fetch_ticker", None)
+        if not callable(fetch):
+            return None
+        try:
+            tick = fetch(symbol)
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(tick, dict):
+            return None
+        for key in ("last", "mark", "close", "bid", "ask"):
+            try:
+                val = float(tick.get(key))  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue
+            if val > 0:
+                return val
+        return None
+
+    def _verify_stop_live(
+        self,
+        client_order_id: str,
+        *,
+        symbol: str | None,
+        probe_cid: str | None = None,
+    ) -> bool:
+        if not self.adapter.supports_client_order_id():
+            return find_existing(self.conn, client_order_id) is not None
+        try:
+            remote = self.adapter.fetch_order(
+                "", symbol, client_order_id=client_order_id
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("move_stop fetch_order failed cid=%s: %s", client_order_id, exc)
+            return False
+        if remote is None:
+            # Paper / stub adapters often cannot resolve clientOid. If a probe of a
+            # known-live cid also returns None, trust the successful place + DB row.
+            if probe_cid and probe_cid != client_order_id:
+                try:
+                    probe = self.adapter.fetch_order(
+                        "", symbol, client_order_id=probe_cid
+                    )
+                except Exception:  # noqa: BLE001
+                    probe = None
+                if probe is not None:
+                    return False
+            return find_existing(self.conn, client_order_id) is not None
+        status = str(remote.get("status") or "").lower()
+        if status in ("canceled", "cancelled", "rejected", "expired", "closed"):
+            # "closed" on a stop usually means filled — still protective action happened.
+            if status == "closed" and float(remote.get("filled") or 0) > 0:
+                return True
+            return False
+        return True
+
+    def _cancel_stops_verified(
+        self, rows: list[dict[str, Any]], *, symbol: str | None = None
+    ) -> bool:
+        """Cancel old SL rows and confirm they are gone; leave new stop untouched."""
+        all_ok = True
+        for order in rows:
+            cid = str(order.get("client_order_id") or "")
+            leg = str(order.get("leg") or "").lower()
+            try:
+                with adapter_order_lock():
+                    self.adapter.cancel_order(
+                        str(order.get("exchange_order_id") or ""),
+                        order.get("symbol") or symbol,
+                        client_order_id=cid,
+                        stop=is_stop_or_tp_leg(leg),
+                    )
+            except Exception as exc:
+                logger.warning("move_stop cancel %s failed: %s", cid, exc)
+                all_ok = False
+                continue
+            still_live = False
+            if self.adapter.supports_client_order_id() and cid:
+                try:
+                    remote = self.adapter.fetch_order(
+                        str(order.get("exchange_order_id") or ""),
+                        order.get("symbol") or symbol,
+                        client_order_id=cid,
+                    )
+                    if remote is not None:
+                        st = str(remote.get("status") or "").lower()
+                        if st in ("open", "new", "live", "active", "partial", "partially_filled"):
+                            still_live = True
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("move_stop cancel verify %s failed: %s", cid, exc)
+                    still_live = True
+            if still_live:
+                all_ok = False
+                continue
+            remember_order(
+                self.conn,
+                client_order_id=cid,
+                exchange_order_id=order.get("exchange_order_id"),
+                signal_id=order.get("signal_id"),
+                leg=order.get("leg") or "",
+                symbol=order.get("symbol") or symbol,
+                side=order.get("side"),
+                status="cancelled",
+                qty=order.get("qty"),
+                filled=order.get("filled"),
+                price=order.get("price"),
+            )
+        return all_ok
+
+    def retry_surplus_stop_cancels(self) -> int:
+        """Cancel older open SL legs when more than one remains for a held signal.
+
+        After ``handle_move_stop`` places the new stop first, a failed old-cancel
+        leaves two reduce-only stops briefly. Reconciler retries until only the
+        newest clientOid remains.
+        """
+        import re
+
+        by_sid: dict[str, list[dict[str, Any]]] = {}
+        for order in storage.list_open_orders(self.conn):
+            if str(order.get("leg") or "").lower() != "sl":
+                continue
+            if str(order.get("status") or "").lower() not in (
+                "open",
+                "partial",
+                "submitted",
+                "unknown",
+            ):
+                continue
+            sid = str(order.get("signal_id") or "")
+            if not sid:
+                continue
+            by_sid.setdefault(sid, []).append(order)
+
+        def _seq(cid: str) -> int:
+            match = re.search(r"(\d+)$", cid)
+            return int(match.group(1)) if match else -1
+
+        cancelled = 0
+        for sid, rows in by_sid.items():
+            if len(rows) < 2:
+                continue
+            pos = storage.get_position(self.conn, sid)
+            if not storage.is_position_open(pos):
+                continue
+            ordered = sorted(
+                rows, key=lambda r: _seq(str(r.get("client_order_id") or ""))
+            )
+            keep = ordered[-1]
+            old = ordered[:-1]
+            symbol = str(
+                keep.get("symbol") or (pos or {}).get("symbol") or ""
+            ) or None
+            if self._cancel_stops_verified(old, symbol=symbol):
+                cancelled += len(old)
+                storage.append_risk_audit(
+                    self.conn,
+                    action="move_stop_old_cancel_retry_ok",
+                    detail=f"signal={sid} kept={keep.get('client_order_id')} n={len(old)}",
+                )
+            else:
+                storage.append_risk_audit(
+                    self.conn,
+                    action="move_stop_old_cancel_retry_pending",
+                    detail=f"signal={sid} kept={keep.get('client_order_id')}",
+                )
+        return cancelled
+
+    def _record_pending_stop_revision(
+        self, signal: NormalizedSignal, *, new_sl: float
+    ) -> dict[str, Any]:
+        """Entry still resting: keep planned SL if the revision is strictly tighter."""
+        side = signal.side
+        if side not in ("long", "short"):
+            return {"ok": False, "reason": "unknown_side"}
+        planned = signal.initial_sl if signal.initial_sl is not None else None
+        raw = storage.latest_signal_payload(self.conn, signal.id)
+        current_planned = planned
+        if raw:
+            try:
+                existing = NormalizedSignal.model_validate_json(raw)
+                current_planned = (
+                    existing.sl
+                    if existing.sl is not None
+                    else (existing.initial_sl if existing.initial_sl is not None else planned)
+                )
+            except Exception:  # noqa: BLE001
+                current_planned = planned
+        initial = signal.initial_sl if signal.initial_sl is not None else current_planned
+        guard = _stop_move_allowed(
+            side=str(side),
+            new_sl=new_sl,
+            current_sl=float(current_planned) if current_planned is not None else None,
+            initial_sl=float(initial) if initial is not None else None,
+        )
+        if guard is not None:
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_pending_rejected",
+                detail=f"signal={signal.id} reason={guard} new={new_sl}",
+            )
+            return {"ok": False, "reason": guard}
+        if current_planned is not None:
+            tick = 1e-12 * max(1.0, abs(float(current_planned)))
+            tighter = (
+                new_sl > float(current_planned) + tick
+                if side == "long"
+                else new_sl < float(current_planned) - tick
+            )
+            if not tighter:
+                return {"ok": True, "reason": "pending_sl_unchanged", "stop": current_planned}
+        # Persist tighter planned SL onto the latest queue payload when present.
+        if raw:
+            try:
+                existing = NormalizedSignal.model_validate_json(raw)
+                updated = existing.model_copy(
+                    update={
+                        "sl": new_sl,
+                        "stop_moved_to_be": signal.stop_moved_to_be,
+                        "sl_updated_at": signal.sl_updated_at,
+                    }
+                )
+                from datetime import UTC, datetime
+
+                self.conn.execute(
+                    "UPDATE signal_queue SET payload_json = ?, updated_at = ? "
+                    "WHERE id = ("
+                    "SELECT id FROM signal_queue WHERE signal_id = ? ORDER BY id DESC LIMIT 1"
+                    ")",
+                    (
+                        updated.model_dump_json(),
+                        datetime.now(UTC).isoformat(),
+                        signal.id,
+                    ),
+                )
+                self.conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("pending SL payload update failed signal=%s: %s", signal.id, exc)
+        storage.append_risk_audit(
+            self.conn,
+            action="move_stop_pending_recorded",
+            detail=f"signal={signal.id} sl={new_sl}",
+        )
+        return {"ok": True, "reason": "pending_sl_updated", "stop": new_sl}
+
+    def _trade_alert_sl_moved(
+        self,
+        *,
+        signal_id: str,
+        symbol: str,
+        side: str,
+        old_sl: float | None,
+        new_sl: float,
+        to_breakeven: bool,
+    ) -> None:
+        alerts = self.trade_alerts
+        if alerts is None:
+            return
+        try:
+            fn = getattr(alerts, "sl_moved", None)
+            if callable(fn):
+                fn(
+                    signal_id=signal_id,
+                    symbol=symbol,
+                    side=side,
+                    old_sl=old_sl,
+                    new_sl=new_sl,
+                    to_breakeven=to_breakeven,
+                )
+                return
+            from signalpilot.notify import templates as tpl
+
+            text = tpl.render_sl_moved(
+                signal_id=signal_id,
+                symbol=symbol,
+                side=side,
+                old_sl=old_sl,
+                new_sl=new_sl,
+                to_breakeven=to_breakeven,
+                lang=str(getattr(alerts, "_lang_code", lambda: "en")()),
+            )
+            alerts.alert(
+                "sl_moved",
+                signal_id,
+                text,
+                extra=f"{new_sl}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("trade alert sl_moved failed signal=%s: %s", signal_id, exc)
 
     def handle_signal_update(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Revision stream for an open position: never edit TPs; follow tighter SL only.
@@ -1263,8 +1711,12 @@ class ExecutionManager:
             out["move_stop"] = move
             if not move.get("ok") and move.get("reason") not in (
                 "sl_widens_initial",
+                "sl_loosens",
                 "sl_unchanged",
+                "sl_wrong_side",
                 "no_position",
+                "recorded_flat",
+                "pending_sl_unchanged",
             ):
                 out["ok"] = bool(move.get("ok"))
                 out["reason"] = move.get("reason")

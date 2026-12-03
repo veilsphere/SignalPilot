@@ -300,6 +300,10 @@ class LifecycleReconciler:
             out["alerts"] += 1
 
         out["stale_lookups"] = self._refresh_stale_held(seen_ids={s.id for s in signals})
+        surplus = self.manager.retry_surplus_stop_cancels()
+        if surplus:
+            out["actions"] += int(surplus)
+            out["surplus_sl_cancels"] = int(surplus)
         self._sweep_protective_orphans(lang, out)
         from signalpilot.execution.safety.circuit_breaker import maybe_auto_reset_circuit_breaker
         from signalpilot.execution.safety.venue_truth import run_venue_stop_audit_cycle
@@ -553,8 +557,47 @@ class LifecycleReconciler:
             try:
                 fresh = self.client.get_signal(signal_id)
             except Exception as exc:  # noqa: BLE001
+                from signalpilot.execution import mtb_lookup as ml
+
+                status_code = getattr(exc, "status_code", None)
+                try:
+                    code_i = int(status_code) if status_code is not None else None
+                except (TypeError, ValueError):
+                    code_i = None
+                alert_checks = int(
+                    getattr(self.manager.config.reconciler, "persistent_404_alert_checks", 3)
+                    or 3
+                )
+                pos = storage.get_position(self.conn, signal_id) or {}
+                held_sid = signal_id
+
+                def _unreachable_notify(text: str, *, _sid: str = held_sid) -> None:
+                    self._trade_alert("signal_unreachable", _sid, text, extra="404")
+
+                ml.record_lookup_failure(
+                    self.conn,
+                    held_sid,
+                    status_code=code_i,
+                    held=True,
+                    alert_checks=alert_checks,
+                    min_span_seconds=15 * 60,
+                    notify=_unreachable_notify,
+                    lang=str(
+                        getattr(
+                            getattr(self.manager, "trade_alerts", None),
+                            "_lang_code",
+                            lambda: "en",
+                        )()
+                    ),
+                    symbol=pos.get("symbol"),
+                    side=pos.get("side"),
+                    error=str(exc),
+                )
                 logger.warning("reconciler stale GET failed signal=%s: %s", signal_id, exc)
                 continue
+            from signalpilot.execution import mtb_lookup as ml
+
+            ml.record_lookup_success(self.conn, signal_id)
             lookups += 1
             for event in poller.process_signal(fresh):
                 if event.kind == "SignalClosed":

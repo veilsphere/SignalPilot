@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from signalpilot.config import load_config
 from signalpilot.exchange.adapter import MarketInfo
 from signalpilot.exchange.paper import PaperBroker
@@ -577,4 +579,147 @@ def test_updated_at_only_bump_stream_zero_actions_zero_alerts(tmp_path: Path) ->
     assert orders_after == orders_before
     assert sent == []
     assert not any(e.kind == "SignalUpdated" for e in events)
+    conn.close()
+
+
+def test_be_move_then_be_stop_close_replay(tmp_path: Path) -> None:
+    """BE revision: place-before-cancel, idle bump, loosen ignored, be_stop close."""
+    mgr, broker, conn = _make_env(tmp_path)
+    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    sig = _fresh_signal(payload)
+    _force_near_entry(broker, sig)
+    assert mgr.handle_signal_opened(sig).get("ok") is True
+    pos = storage.get_position(conn, sig.id)
+    assert pos and float(pos["qty"]) > 0
+    entry = float(pos.get("entry_price") or sig.entry or 0.0)
+    assert entry > 0
+    old_sl_rows = [
+        o
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id and str(o.get("leg") or "").lower() == "sl"
+    ]
+    assert len(old_sl_rows) == 1
+    old_cid = str(old_sl_rows[0]["client_order_id"])
+    old_px = float(old_sl_rows[0]["price"])
+
+    sent: list[str] = []
+
+    class _Alerts:
+        def alert(self, kind, signal_id, text, *, extra=""):  # type: ignore[no-untyped-def]
+            sent.append(f"{kind}|{extra}|{text}")
+
+        def sl_moved(self, **k):  # type: ignore[no-untyped-def]
+            sent.append(f"sl_moved|{k.get('new_sl')}|be={k.get('to_breakeven')}")
+
+        def entry_filled(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def tp_hit(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def sl_hit(self, **k):  # type: ignore[no-untyped-def]
+            pass
+
+        def position_closed(self, **k):  # type: ignore[no-untyped-def]
+            sent.append(f"position_closed|{k.get('reason')}")
+
+    mgr.trade_alerts = _Alerts()  # type: ignore[assignment]
+
+    be_raw = dict(sig.raw)
+    be_raw.update(
+        {
+            "sl": entry,
+            "stop_moved_to_be": True,
+            "sl_updated_at": "2026-12-03T12:30:00+00:00",
+            "updated_at": "2026-12-03T12:30:00+00:00",
+        }
+    )
+    be_sig = sig.model_copy(
+        update={
+            "sl": entry,
+            "stop_moved_to_be": True,
+            "sl_updated_at": datetime.fromisoformat("2026-12-03T12:30:00+00:00"),
+            "updated_at": datetime.fromisoformat("2026-12-03T12:30:00+00:00"),
+            "raw": be_raw,
+        }
+    )
+    venue_calls: list[str] = []
+    _orig_place = broker.place_protective_stop
+    _orig_cancel = broker.cancel_order
+
+    def _place(*a: Any, **k: Any) -> Any:
+        venue_calls.append("place_stop")
+        return _orig_place(*a, **k)
+
+    def _cancel(*a: Any, **k: Any) -> Any:
+        venue_calls.append("cancel_order")
+        return _orig_cancel(*a, **k)
+
+    broker.place_protective_stop = _place  # type: ignore[method-assign]
+    broker.cancel_order = _cancel  # type: ignore[method-assign]
+
+    moved = mgr.handle_move_stop(be_sig)
+    assert moved.get("ok") is True, moved
+    assert moved.get("breakeven") is True
+    assert "place_stop" in venue_calls and "cancel_order" in venue_calls
+    assert venue_calls.index("place_stop") < venue_calls.index("cancel_order")
+    live_sl = [
+        o
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id
+        and str(o.get("leg") or "").lower() == "sl"
+        and str(o.get("status") or "").lower() in ("open", "partial", "submitted")
+    ]
+    assert len(live_sl) == 1
+    assert float(live_sl[0]["price"]) == pytest.approx(entry, rel=0, abs=1e-9)
+    assert str(live_sl[0]["client_order_id"]) != old_cid
+    assert abs(float(live_sl[0]["qty"]) - float(pos["qty"])) <= 1e-9
+    assert len([s for s in sent if s.startswith("sl_moved")]) == 1
+
+    # updated_at-only bump → zero actions.
+    bump_raw = dict(be_raw)
+    bump_raw["updated_at"] = "2026-12-03T12:31:00+00:00"
+    bump = be_sig.model_copy(
+        update={
+            "updated_at": datetime.fromisoformat(bump_raw["updated_at"]),
+            "raw": bump_raw,
+        }
+    )
+    before_sent = list(sent)
+    idle = mgr.handle_signal_update(bump)
+    assert idle.get("ok") is True
+    assert (idle.get("move_stop") or {}).get("reason") == "sl_unchanged"
+    assert sent == before_sent
+
+    # Loosen back toward initial_sl (still inside envelope) → ignored.
+    mid = (entry + old_px) / 2.0
+    loosen_raw = dict(be_raw)
+    loosen_raw["sl"] = mid
+    loosen_raw["stop_moved_to_be"] = False
+    loosen = be_sig.model_copy(update={"sl": mid, "stop_moved_to_be": False, "raw": loosen_raw})
+    rejected = mgr.handle_move_stop(loosen)
+    assert rejected.get("reason") == "sl_loosens", rejected
+    live_after = [
+        o
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id and str(o.get("leg") or "").lower() == "sl"
+        and str(o.get("status") or "").lower() in ("open", "partial", "submitted")
+    ]
+    assert len(live_after) == 1
+    assert float(live_after[0]["price"]) == pytest.approx(entry, rel=0, abs=1e-9)
+
+    closed = mgr.handle_site_close(
+        be_sig.model_copy(update={"status": "closed", "close_reason": "be_stop"}),
+        force=True,
+    )
+    assert closed.get("ok") is True
+    assert storage.get_position(conn, sig.id) is None or float(
+        (storage.get_position(conn, sig.id) or {}).get("qty") or 0
+    ) == 0
+    assert not any(
+        str(o.get("leg") or "").lower() in ("sl", "tp1", "tp2", "tp3")
+        and str(o.get("status") or "").lower() in ("open", "partial")
+        for o in storage.list_open_orders(conn)
+        if o.get("signal_id") == sig.id
+    )
     conn.close()

@@ -23,6 +23,7 @@ from signalpilot.storage import db as storage
 FIXTURES = Path(__file__).parent / "fixtures"
 OPENAPI_FIXTURE = FIXTURES / "mtb_openapi_ext_signals_v2.json"
 CANONICAL = FIXTURES / "signals" / "canonical_v2.json"
+LIVE_SAMPLE_V3 = FIXTURES / "mtb_live_sample_v3.json"
 BASE = "https://mytraderbot.online/api/v1"
 
 
@@ -77,6 +78,28 @@ def test_canonical_v2_normalize() -> None:
     assert sig.tps[0].id == "tp1"
     assert sig.tps[0].portion == 0.33
     assert sig.tps[0].hit_at is None
+
+
+def test_live_sample_v3_normalize_legacy_single_tp_and_be_fields() -> None:
+    raw = cast(dict[str, Any], json.loads(LIVE_SAMPLE_V3.read_text(encoding="utf-8")))
+    assert raw.get("note")  # scrubbed metadata must not break the mapper
+    payload = {k: v for k, v in raw.items() if k != "note"}
+    sig = normalize_signal(payload)
+    assert sig is not None
+    assert sig.id == "c7e91a2f"
+    assert sig.symbol == "ETC/USDT"
+    assert sig.side == "short"
+    assert sig.status == "closed"
+    assert sig.close_reason == "tp1"
+    assert sig.tp_management_mode == "legacy_single_tp"
+    assert sig.initial_sl == pytest.approx(15.120375)
+    assert sig.sl == pytest.approx(15.120375)
+    assert sig.sl_updated_at is None
+    assert sig.stop_moved_to_be is False
+    assert [tp.active for tp in sig.tps] == [True, False, False]
+    assert [tp.portion for tp in sig.tps] == [1.0, 0.0, 0.0]
+    assert sig.tps[0].hit_at is not None
+    assert sig.tps[1].hit_at is None
 
 
 def test_account_risk_frac_pct_conversion_and_fail_closed() -> None:

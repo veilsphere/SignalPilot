@@ -94,7 +94,7 @@
       <div><dt>{{ t("signal_field_queue") }}</dt><dd>{{ state_badge(card.queue_status) }}</dd></div>
       {% endif %}
       {% if card.close_reason %}
-      <div><dt>{{ t("signal_field_close_reason") }}</dt><dd>{{ card.close_reason }}</dd></div>
+      <div><dt>{{ t("signal_field_close_reason") }}</dt><dd>{% set _cr_key = "tg_reason_" ~ (card.close_reason|string|lower|replace("-", "_")|replace(" ", "_")) %}{% set _cr_lbl = t(_cr_key) %}{% if _cr_lbl != _cr_key %}{{ _cr_lbl }}{% else %}{{ card.close_reason }}{% endif %}</dd></div>
       {% endif %}
       {% if card.close_price_display %}
       <div><dt>{{ t("signal_field_close_price") }}</dt><dd class="tabular-nums" dir="ltr">{{ card.close_price_display }}</dd></div>

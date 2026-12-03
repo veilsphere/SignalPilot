@@ -211,6 +211,8 @@ class ReconcilerConfig(BaseModel):
     # Held open/pending signals not seen in the update stream for this long are
     # re-checked via GET /ext/signals/{id} (never inferred closed).
     stale_signal_seconds: int = Field(default=600, ge=60, le=86400)
+    # Consecutive GET-by-id HTTP 404s (over >= 15 min) before one unreachable alert.
+    persistent_404_alert_checks: int = Field(default=3, ge=1, le=50)
 
 
 class SafetyConfig(BaseModel):

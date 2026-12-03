@@ -43,7 +43,7 @@ MAX_CONFIRM_LOOKUPS_PER_TICK = 2
 MAX_CLOSES_PER_TICK = 2
 RETRY_BASE_SECONDS = 30.0
 RETRY_MAX_SECONDS = 600.0
-LOOKUP_BACKOFF_MAX_SECONDS = 300.0
+LOOKUP_BACKOFF_MAX_SECONDS = 600.0  # ~10 min cap for GET-by-id UNKNOWN retries
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS site_close_mirror (
@@ -425,9 +425,62 @@ class SiteCloseMirror:
             lookups += 1
             try:
                 fresh = self.client.get_signal(sid)
-            except Exception as exc:  # noqa: BLE001 - outage is never a close
+            except Exception as exc:  # noqa: BLE001 - outage / 403 / 404 is never a close
+                from signalpilot.execution import mtb_lookup as ml
+                from signalpilot.signals.client import MtbClientError
+
                 fails = int(row.get("lookup_failures") or 0) + 1
-                wait = min(LOOKUP_BACKOFF_MAX_SECONDS, self._min_gap.total_seconds() * 2**fails)
+                wait = min(
+                    LOOKUP_BACKOFF_MAX_SECONDS,
+                    ml.backoff_seconds(
+                        fails,
+                        base=self._min_gap.total_seconds(),
+                        cap=LOOKUP_BACKOFF_MAX_SECONDS,
+                    ),
+                )
+                status_code = getattr(exc, "status_code", None)
+                if isinstance(exc, MtbClientError) or ml.is_unknown_lookup_error(exc):
+                    # 403/404 (incl. delayed / not_found) and timeouts: keep watching.
+                    rc = getattr(self.manager.config, "reconciler", None)
+                    alert_checks = int(
+                        getattr(rc, "persistent_404_alert_checks", 3) or 3
+                    )
+                    pos_row = storage.get_position(self.conn, sid) or {}
+                    held = self.has_exposure(sid)
+                    notify = None
+                    if held:
+                        held_sid = sid
+                        alerts = getattr(self.manager, "trade_alerts", None)
+
+                        def _unreachable_notify(
+                            text: str,
+                            *,
+                            _sid: str = held_sid,
+                            _alerts: Any = alerts,
+                        ) -> None:
+                            # Prefer TradeAlerts so alert_keys dedupe across restarts.
+                            if _alerts is not None:
+                                _alerts.alert(
+                                    "signal_unreachable", _sid, text, extra="404"
+                                )
+                            else:
+                                self._notify(text)
+
+                        notify = _unreachable_notify
+                    ml.record_lookup_failure(
+                        self.conn,
+                        sid,
+                        status_code=int(status_code) if status_code is not None else None,
+                        now=now,
+                        held=held,
+                        alert_checks=alert_checks,
+                        min_span_seconds=15 * 60,
+                        notify=notify,
+                        lang=self._alert_lang(),
+                        symbol=str(pos_row.get("symbol") or sid),
+                        side=pos_row.get("side"),
+                        error=str(exc),
+                    )
                 self._write(
                     sid,
                     lookup_failures=fails,
@@ -438,6 +491,9 @@ class SiteCloseMirror:
                 continue
             if fresh is None or fresh.id != sid:
                 continue
+            from signalpilot.execution import mtb_lookup as ml
+
+            ml.record_lookup_success(self.conn, sid)
             self._write(sid, lookup_failures=0)
             self.observe(fresh, confirm=True)
         return lookups
@@ -554,15 +610,31 @@ class SiteCloseMirror:
             )
             self._audit(AUDIT_REASON, sid, why)
             lang = self._alert_lang()
-            self._notify(
-                tpl.render_site_close_mirrored(
-                    signal_id=sid,
-                    symbol=sym,
-                    side=side,
-                    detail=why,
-                    lang=lang,
+            close_reason = str(row.get("close_reason") or "").strip().lower()
+            if close_reason in ("be_stop", "sl", "stop", "stop_loss"):
+                # Stop-exit template (neutral PnL); reason key tg_reason_be_stop / tg_reason_sl.
+                reason_code = "be_stop" if close_reason == "be_stop" else "sl"
+                self._notify(
+                    tpl.render_position_closed(
+                        signal_id=sid,
+                        symbol=sym,
+                        side=side,
+                        reason=close_reason,
+                        reason_code=reason_code,
+                        pnl_usdt=None,
+                        lang=lang,
+                    )
                 )
-            )
+            else:
+                self._notify(
+                    tpl.render_site_close_mirrored(
+                        signal_id=sid,
+                        symbol=sym,
+                        side=side,
+                        detail=why,
+                        lang=lang,
+                    )
+                )
             return {"signal_id": sid, "ok": True, "action": "closed"}
         attempts = int(row.get("attempts") or 0) + 1
         wait = min(RETRY_MAX_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempts - 1))

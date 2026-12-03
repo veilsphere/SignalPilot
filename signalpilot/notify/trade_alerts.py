@@ -136,6 +136,28 @@ class TradeAlerts:
         )
         self._send("sl_hit", signal_id, text)
 
+    def sl_moved(
+        self,
+        *,
+        signal_id: str,
+        symbol: str,
+        side: str,
+        old_sl: float | None,
+        new_sl: float,
+        to_breakeven: bool = False,
+    ) -> None:
+        lang = self._lang_code()
+        text = tpl.render_sl_moved(
+            signal_id=signal_id,
+            symbol=symbol,
+            side=side,
+            old_sl=old_sl,
+            new_sl=new_sl,
+            to_breakeven=to_breakeven,
+            lang=lang,
+        )
+        self._send("sl_moved", signal_id, text, extra=f"{new_sl}")
+
     def position_closed(
         self,
         *,
@@ -143,6 +165,8 @@ class TradeAlerts:
         symbol: str,
         side: str | None,
         reason: str,
+        reason_code: str | None = None,
+        pnl_usdt: float | None = None,
     ) -> None:
         lang = self._lang_code()
         text = tpl.render_position_closed(
@@ -150,6 +174,8 @@ class TradeAlerts:
             symbol=symbol,
             side=side,
             reason=reason,
+            reason_code=reason_code or reason,
+            pnl_usdt=pnl_usdt,
             lang=lang,
         )
         self._send("position_closed", signal_id, text, extra=reason)

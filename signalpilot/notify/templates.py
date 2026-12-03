@@ -247,6 +247,63 @@ def render_sl_hit(
     return "\n".join(x for x in lines if x)
 
 
+def render_sl_moved(
+    *,
+    signal_id: str,
+    symbol: str,
+    side: str | None,
+    old_sl: float | None,
+    new_sl: float,
+    to_breakeven: bool = False,
+    lang: str = "en",
+) -> str:
+    title_key = "tg_sl_moved_be" if to_breakeven else "tg_sl_moved"
+    old_s = fmt_number(old_sl) if old_sl is not None else "—"
+    new_s = fmt_number(new_sl)
+    move = f"{_ltr(old_s)} → {_ltr(new_s)}"
+    lines = [
+        _header("🛡️", _tg(title_key, lang), symbol, side, lang=lang),
+        _line_i18n("tg_lbl_sl", move, lang),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def render_move_stop_old_cancel_pending(
+    *,
+    signal_id: str,
+    symbol: str,
+    lang: str = "en",
+) -> str:
+    lines = [
+        _header(
+            "🛡️",
+            _tg("tg_move_stop_old_cancel_pending", lang),
+            symbol,
+            lang=lang,
+        ),
+        _footer(signal_id),
+    ]
+    return "\n".join(x for x in lines if x)
+
+
+def render_signal_unreachable(
+    *,
+    signal_id: str,
+    symbol: str | None = None,
+    side: str | None = None,
+    failures: int | None = None,
+    lang: str = "en",
+) -> str:
+    lines = [
+        _header("📡", _tg("tg_signal_unreachable", lang), symbol or "—", side, lang=lang),
+    ]
+    if failures is not None and failures > 0:
+        lines.append(_line_i18n("tg_lbl_failures", _ltr(str(failures)), lang))
+    lines.append(_footer(signal_id))
+    return "\n".join(x for x in lines if x)
+
+
 def render_position_closed(
     *,
     signal_id: str,

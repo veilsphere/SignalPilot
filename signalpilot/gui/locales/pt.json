@@ -1108,5 +1108,10 @@
   "tg_stop_repair_failed": "Stop-loss repair failed",
   "tg_stop_repair_critical": "Stop repair failed twice — circuit breaker engaged",
   "skip_reason_ticker_unavailable": "Could not read the live ticker; skip entry until price feed recovers.",
-  "tg_reason_ticker_unavailable": "Ticker unavailable"
+  "tg_reason_ticker_unavailable": "Ticker unavailable",
+  "tg_sl_moved": "SL moved",
+  "tg_sl_moved_be": "SL moved to BE",
+  "tg_signal_unreachable": "Signal unreachable on MyTraderBot",
+  "tg_reason_be_stop": "Break-even stop",
+  "tg_move_stop_old_cancel_pending": "Previous stop cancel pending — will retry"
 }

@@ -1108,5 +1108,10 @@
   "tg_stop_repair_failed": "تعمیر حد ضرر ناموفق بود",
   "tg_stop_repair_critical": "دو بار تعمیر ناموفق — مدارشکن فعال شد",
   "skip_reason_ticker_unavailable": "Could not read the live ticker; skip entry until price feed recovers.",
-  "tg_reason_ticker_unavailable": "Ticker unavailable"
+  "tg_reason_ticker_unavailable": "Ticker unavailable",
+  "tg_sl_moved": "حد ضرر جابه‌جا شد",
+  "tg_sl_moved_be": "حد ضرر به نقطه سر به سر منتقل شد",
+  "tg_signal_unreachable": "سیگنال در MyTraderBot در دسترس نیست",
+  "tg_reason_be_stop": "حد ضرر سر به سر",
+  "tg_move_stop_old_cancel_pending": "لغو حد ضرر قبلی در انتظار است — دوباره تلاش می‌شود"
 }

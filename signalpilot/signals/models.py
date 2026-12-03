@@ -54,10 +54,13 @@ class NormalizedSignal(BaseModel):
     entry_zone: EntryZone | None = None
     entries: list[float] | None = None
     sl: float | None = None
-    # Stop at entry time. ``sl`` moves to breakeven after TP1 on the site, so sizing
-    # must use this when the site exposes it (falls back to ``sl`` in the sizer).
+    # Stop at entry time. ``sl`` is the *current* stop and may move to break-even;
+    # ``initial_sl`` always stays the original risk stop (sizing / pre-trade use this).
     initial_sl: float | None = None
     sl_updated_at: datetime | None = None
+    # True once MTB has moved the working stop to break-even (``sl`` then differs from
+    # ``initial_sl``). Absent / false on legacy_single_tp feeds that never BE-move.
+    stop_moved_to_be: bool | None = None
     # Percent of ACCOUNT to risk on this trade (per strategy, resolved by MyTraderBot).
     # NOT the payload's ``risk_pct``, which is the stop distance in %.
     account_risk_pct: float | None = None
@@ -124,7 +127,6 @@ VOLATILE_RAW_KEYS = frozenset(
         "updatedAt",
         "server_time",
         "serverTime",
-        "sl_updated_at",
         "rank",
         "planned_rr",
         "risk_level",
@@ -139,8 +141,9 @@ VOLATILE_RAW_KEYS = frozenset(
     }
 )
 
-# Meaningful fields for change detection (MTB: entry/sl/tps prices never revise;
-# only status / close / tp hit metadata / size remainder change after creation).
+# Meaningful fields for change detection. ``sl`` / ``initial_sl`` / ``sl_updated_at`` /
+# ``stop_moved_to_be`` are material so a BE move routes to handle_move_stop once;
+# pure ``updated_at`` bumps stay excluded (volatile).
 _MATERIAL_SCALAR_KEYS = (
     ("id", "signal_id", "signalId"),
     ("status", "state", "signal_status"),
@@ -149,6 +152,8 @@ _MATERIAL_SCALAR_KEYS = (
     ("entry", "entry_price", "entryPrice"),
     ("sl", "stop", "stop_loss", "stopLoss"),
     ("initial_sl", "initialSl"),
+    ("sl_updated_at", "slUpdatedAt"),
+    ("stop_moved_to_be", "stopMovedToBe"),
     ("close_reason", "closeReason", "exit_reason"),
     ("close_price", "closePrice", "exit_price"),
     ("tp_hits", "tpHits"),
@@ -810,6 +815,9 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         sl=sl,
         initial_sl=_parse_initial_sl(raw),
         sl_updated_at=_parse_dt(_pick(raw, "sl_updated_at", "slUpdatedAt")),
+        stop_moved_to_be=_parse_optional_bool(
+            _pick(raw, "stop_moved_to_be", "stopMovedToBe")
+        ),
         account_risk_pct=account_risk_pct,
         account_risk_frac=account_risk_frac,
         risk_pct=_as_float(_pick(raw, "risk_pct", "riskPct")),

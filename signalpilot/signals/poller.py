@@ -437,8 +437,56 @@ class SignalPoller:
             try:
                 detailed = self.client.get_signal(signal_id)
             except Exception as exc:  # noqa: BLE001
+                from signalpilot.execution import mtb_lookup as ml
+
+                status_code = getattr(exc, "status_code", None)
+                try:
+                    code_i = int(status_code) if status_code is not None else None
+                except (TypeError, ValueError):
+                    code_i = None
+                cfg = self.app_config
+                alert_checks = int(
+                    getattr(
+                        getattr(cfg, "reconciler", None),
+                        "persistent_404_alert_checks",
+                        3,
+                    )
+                    or 3
+                )
+                notify = None
+                held_sid = signal_id
+                alerts = self.trade_alerts
+                if alerts is not None:
+
+                    def _notify(
+                        text: str,
+                        *,
+                        _sid: str = held_sid,
+                        _alerts: Any = alerts,
+                    ) -> None:
+                        _alerts.alert("signal_unreachable", _sid, text, extra="404")
+
+                    notify = _notify
+                ml.record_lookup_failure(
+                    self.conn,
+                    held_sid,
+                    status_code=code_i,
+                    held=True,
+                    alert_checks=alert_checks,
+                    min_span_seconds=15 * 60,
+                    notify=notify,
+                    lang=str(
+                        getattr(alerts, "_lang_code", lambda: "en")()
+                        if alerts is not None
+                        else "en"
+                    ),
+                    error=str(exc),
+                )
                 logger.warning("stale held GET failed signal=%s: %s", signal_id, exc)
                 continue
+            from signalpilot.execution import mtb_lookup as ml
+
+            ml.record_lookup_success(self.conn, signal_id)
             events.extend(self.process_signal(detailed, now=now))
         return events
 
