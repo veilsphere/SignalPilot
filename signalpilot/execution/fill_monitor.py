@@ -14,11 +14,14 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from signalpilot.emergency.engine import EmergencyLevel
+from signalpilot.execution.entry_retry import clear as clear_entry_recheck
 from signalpilot.execution.idempotency import remember_order
 from signalpilot.execution.near_entry import is_stop_or_tp_leg
+from signalpilot.execution.order_status import local_order_status
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -154,6 +157,7 @@ class FillMonitor:
                 ev = self._on_protective(row, remote)
             if ev:
                 report["events"].append(ev)
+        report["events"].extend(self._expire_stale_entries(report))
         return report
 
     def _touch(self, row: dict[str, Any], **changes: Any) -> None:
@@ -270,7 +274,8 @@ class FillMonitor:
             self._touch(row)  # cannot read the venue / ambiguous; retry later
             return None
         venue_total, local_total = view
-        self._touch(row, status="closed" if status in _DONE else "cancelled")
+        local_st = local_order_status(status, filled=order_fill)
+        self._touch(row, status=local_st, filled=order_fill if order_fill > 0 else row.get("filled"))
         solo = abs(local_total - before) <= max(1e-9, before * 1e-9)  # only this signal on the symbol
         if order_fill > 0:
             # Executed: this signal's position shrinks by exactly the order's fill.
@@ -280,11 +285,18 @@ class FillMonitor:
                 # position read must not hide a fill the order itself proves.
                 after = min(after, venue_total)
             if after <= 1e-12:
+                if leg == "sl":
+                    self._alert_sl_hit(sid, sym, pos, float(row.get("price") or 0.0), order_fill)
                 return self._flat_on_venue(sid, sym, pos, reason=leg)
         else:
             # Gone without a fill (cancelled / expired / removed by hand).
             if venue_total <= 1e-12:
-                return self._flat_on_venue(sid, sym, pos, reason=leg)
+                sibling = self._resolve_sibling_fill_before_flat(
+                    sid, sym, pos, exclude_cid=str(row["client_order_id"])
+                )
+                if sibling is not None:
+                    return sibling
+                return self._flat_on_venue(sid, sym, pos, reason="venue_flat_unknown")
             after = before
         if leg == "sl":
             stop_px = float(row.get("price") or 0.0)
@@ -323,7 +335,183 @@ class FillMonitor:
         self.manager._symbol_by_signal.pop(sid, None)
         storage.mark_signal_locally_closed(self.conn, sid)
         storage.append_risk_audit(self.conn, action="venue_flat", detail=f"signal={sid} via={reason}")
+        self.manager._trade_alert_position_closed(sid, sym, pos, reason=reason)
         return ("closed_on_venue", sid)
+
+    def _sibling_protective_rows(self, signal_id: str, *, exclude_cid: str) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for row in storage.list_open_orders(self.conn):
+            if str(row.get("signal_id") or "") != signal_id:
+                continue
+            if str(row.get("client_order_id") or "") == exclude_cid:
+                continue
+            leg = str(row.get("leg") or "").lower()
+            if is_stop_or_tp_leg(leg):
+                out.append(row)
+        return out
+
+    def _resolve_sibling_fill_before_flat(
+        self,
+        sid: str,
+        sym: str,
+        pos: dict[str, Any],
+        *,
+        exclude_cid: str,
+    ) -> tuple[str, str] | None:
+        """When the venue is flat but this leg shows no fill, check open SL/TP siblings."""
+        for sib in self._sibling_protective_rows(sid, exclude_cid=exclude_cid):
+            cid = str(sib["client_order_id"])
+            try:
+                remote = self.adapter.fetch_order(
+                    str(sib.get("exchange_order_id") or ""),
+                    sib.get("symbol") or sym,
+                    client_order_id=cid,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("fill monitor sibling lookup %s failed: %s", cid, exc)
+                continue
+            if not remote:
+                continue
+            st = str(remote.get("status") or "").lower()
+            if st not in _DONE:
+                continue
+            sib_fill = float(remote.get("filled") or 0.0)
+            if sib_fill <= 0:
+                continue
+            leg = str(sib.get("leg") or "").lower()
+            self._touch(sib, status="closed", filled=sib_fill)
+            before = float(pos.get("qty") or 0.0)
+            after = max(0.0, before - sib_fill)
+            idx = _tp_index(leg)
+            if idx is not None:
+                if after > 1e-12:
+                    storage.upsert_position(
+                        self.conn,
+                        signal_id=sid,
+                        symbol=sym,
+                        side=pos.get("side"),
+                        qty=after,
+                        entry_price=pos.get("entry_price"),
+                        status="open",
+                        has_stop=bool(pos.get("has_stop")),
+                    )
+                self.manager.on_tp_executed(
+                    sid, idx, filled_qty=sib_fill, position_qty_before=before
+                )
+                if after <= 1e-12:
+                    return self._flat_on_venue(sid, sym, pos, reason=leg)
+                return ("tp_fill", sid)
+            if leg == "sl":
+                self._alert_sl_hit(sid, sym, pos, float(sib.get("price") or 0.0), sib_fill)
+                return self._flat_on_venue(sid, sym, pos, reason="sl")
+        return None
+
+    def _alert_sl_hit(
+        self, sid: str, sym: str, pos: dict[str, Any], price: float, qty: float
+    ) -> None:
+        alerts = getattr(self.manager, "trade_alerts", None)
+        if alerts is None:
+            return
+        side = str(pos.get("side") or "")
+        try:
+            alerts.sl_hit(signal_id=sid, symbol=sym, side=side, qty=qty, price=price or None)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("trade alert sl_hit failed signal=%s: %s", sid, exc)
+
+    def _order_age_seconds(self, row: dict[str, Any]) -> float | None:
+        raw = row.get("created_at")
+        if not raw:
+            return None
+        try:
+            created = datetime.fromisoformat(str(raw))
+        except ValueError:
+            return None
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        return (datetime.now(UTC) - created).total_seconds()
+
+    def _expire_stale_entries(self, report: dict[str, Any]) -> list[tuple[str, str]]:
+        timeout = int(getattr(self.manager.config.entry, "unfilled_timeout_seconds", 0) or 0)
+        if timeout <= 0 or not self.adapter.supports_client_order_id():
+            return []
+        from signalpilot.execution.adapter_lock import adapter_order_lock
+
+        events: list[tuple[str, str]] = []
+        for row in list(storage.list_open_orders(self.conn)):
+            leg = str(row.get("leg") or "").lower()
+            if not leg.startswith("entry"):
+                continue
+            sid = str(row.get("signal_id") or "")
+            if not sid:
+                continue
+            age = self._order_age_seconds(row)
+            if age is None or age < timeout:
+                continue
+            qty = float(row.get("qty") or 0.0)
+            local_filled = float(row.get("filled") or 0.0)
+            if qty > 0 and local_filled >= qty - 1e-12:
+                continue
+            if report["lookups"] >= self.max_lookups:
+                break
+            cid = str(row["client_order_id"])
+            sym = row.get("symbol")
+            report["lookups"] += 1
+            try:
+                remote = self.adapter.fetch_order(
+                    str(row.get("exchange_order_id") or ""), sym, client_order_id=cid
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("entry expiry lookup %s failed: %s", cid, exc)
+                continue
+            if remote is None:
+                continue
+            filled = float(remote.get("filled") or local_filled)
+            st = str(remote.get("status") or "").lower()
+            if qty > 0 and filled >= qty - 1e-12 and st in _DONE:
+                continue
+            try:
+                with adapter_order_lock():
+                    self.adapter.cancel_order(
+                        str(row.get("exchange_order_id") or ""),
+                        sym,
+                        client_order_id=cid,
+                        stop=False,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                # Never mark it cancelled locally while it may still rest on the venue.
+                logger.warning("entry expiry cancel %s failed: %s", cid, exc)
+                continue
+            if filled > 0:
+                avg = float(
+                    (remote or {}).get("average")
+                    or (remote or {}).get("price")
+                    or row.get("price")
+                    or 0.0
+                )
+                self.manager.shrink_book_to_fill(sid, filled)
+                self.manager.protect_entry_fill(sid, str(sym or ""), filled, avg)
+            else:
+                self.manager.sizer.close(sid)
+                self.manager._symbol_by_signal.pop(sid, None)
+            clear_entry_recheck(self.conn, sid)
+            remember_order(
+                self.conn,
+                client_order_id=cid,
+                exchange_order_id=row.get("exchange_order_id"),
+                signal_id=sid,
+                leg=row.get("leg") or "entry",
+                symbol=sym,
+                side=row.get("side"),
+                status="cancelled",
+                qty=row.get("qty"),
+                filled=filled,
+                price=row.get("price"),
+            )
+            storage.append_risk_audit(
+                self.conn, action="entry_expired", detail=f"signal={sid} age_s={int(age)}"
+            )
+            events.append(("entry_expired", sid))
+        return events
 
     def _stop_missing(
         self, sid: str, sym: str, pos: dict[str, Any], venue_qty: float, stop_px: float

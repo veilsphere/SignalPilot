@@ -326,6 +326,15 @@ def start(
         cleaned = manager.run_leftover_hygiene()
         if cleaned:
             typer.echo(f"leftover-hygiene: cancelled {cleaned} local protective row(s)")
+        from signalpilot.notify.trade_alerts import TradeAlerts
+
+        notify_trade = None
+        if (not once) and cfg.notifications.enabled and cfg.notifications.trade_alerts:
+            from signalpilot.execution.close_mirror import telegram_notifier_from_env
+
+            if cfg.notifications.telegram:
+                notify_trade = telegram_notifier_from_env(cfg)
+        manager.trade_alerts = TradeAlerts(notify_trade)
         manager.start()
         from signalpilot.operator_audit import append_operator_audit
 

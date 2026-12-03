@@ -57,6 +57,8 @@ class EntryConfig(BaseModel):
     type: Literal["limit", "market"] = "limit"
     max_slippage_pct: float = Field(default=0.15, ge=0.0)
     staleness_seconds: int = Field(default=300, ge=0)
+    # Cancel resting entry orders with no fill after this many seconds (0 = off).
+    unfilled_timeout_seconds: int = Field(default=1800, ge=0)
     use_all_entry_levels: bool = False
 
 
@@ -213,6 +215,7 @@ class NotificationsConfig(BaseModel):
     telegram_poll_seconds: float = Field(default=2.0, ge=0.5, le=60.0)
     telegram_chat_ids: list[int] = Field(default_factory=list)
     telegram_reporting: bool = False
+    trade_alerts: bool = True
     telegram_digest_hour: int = Field(default=8, ge=0, le=23)
 
 

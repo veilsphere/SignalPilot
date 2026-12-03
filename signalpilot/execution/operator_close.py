@@ -142,6 +142,23 @@ def close_open_signal(
 
     if result.get("ok"):
         storage.mark_signal_locally_closed(conn, sid)
+        if local_manager is not None and local_manager.trade_alerts is not None:
+            pos = storage.get_position(conn, sid) or {}
+            sym = str(
+                local_manager._symbol_by_signal.get(sid)
+                or pos.get("symbol")
+                or signal.symbol
+                or ""
+            )
+            try:
+                local_manager._trade_alert_position_closed(
+                    sid,
+                    sym,
+                    pos if pos else {"side": signal.side},
+                    reason="operator_close",
+                )
+            except Exception:  # noqa: BLE001
+                logger.warning("operator close trade alert failed signal=%s", sid, exc_info=True)
     reason = result.get("reason")
     append_operator_audit(
         conn,

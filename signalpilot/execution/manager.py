@@ -13,6 +13,7 @@ from decimal import Decimal
 from signalpilot.config import AppConfig, ProcessState
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.execution.adapter_lock import adapter_order_lock
+from signalpilot.execution.order_status import local_order_status
 from signalpilot.execution.entry_reasons import is_transient_entry_reason
 from signalpilot.execution.follow_api import (
     follow_api_enabled,
@@ -107,6 +108,8 @@ class ExecutionManager:
         self.regime = MarketRegimeConsumer(conn)
         self.reconciled = not config.recovery.block_entries_until_reconciled
         self._symbol_by_signal: dict[str, str] = {}
+        self.trade_alerts: Any | None = None
+        self._entry_fill_alerted: set[str] = set()
         data_dir = getattr(config, "data_dir", None)
         self.markets_cache = MarketsCache.for_data_dir(data_dir) if data_dir is not None else MarketsCache(
             Path("data") / "markets-cache.json"
@@ -190,6 +193,42 @@ class ExecutionManager:
     def on_closed(self, signal_id: str) -> None:
         self.sizer.close(signal_id)
         storage.mark_signal_protective_orders_closed(self.conn, signal_id)
+
+    def _trade_alert_entry_filled(
+        self, signal_id: str, symbol: str, side: str | None, qty: float, price: float
+    ) -> None:
+        if signal_id in self._entry_fill_alerted:
+            return
+        alerts = self.trade_alerts
+        if alerts is None:
+            return
+        self._entry_fill_alerted.add(signal_id)
+        try:
+            alerts.entry_filled(
+                signal_id=signal_id,
+                symbol=symbol,
+                side=str(side or "?"),
+                qty=qty,
+                price=price,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("trade alert entry_filled failed signal=%s: %s", signal_id, exc)
+
+    def _trade_alert_position_closed(
+        self, signal_id: str, symbol: str, pos: dict[str, Any], *, reason: str
+    ) -> None:
+        alerts = self.trade_alerts
+        if alerts is None:
+            return
+        try:
+            alerts.position_closed(
+                signal_id=signal_id,
+                symbol=symbol,
+                side=str(pos.get("side")) if pos.get("side") else None,
+                reason=reason,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("trade alert position_closed failed signal=%s: %s", signal_id, exc)
 
     def handle_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Size and place entry (+ protective legs after fill). No-op unless running."""
@@ -616,6 +655,9 @@ class ExecutionManager:
                 status="open",
                 has_stop=bool(protect.get("stop_ok")),
             )
+            self._trade_alert_entry_filled(
+                signal.id, symbol, signal.side, fill_qty, avg
+            )
             if protect.get("stop_ok"):
                 record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal.id})
             else:
@@ -989,6 +1031,7 @@ class ExecutionManager:
                         after_status = str(remote.get("status") or after_status)
                 except Exception:
                     pass
+            local_status = local_order_status(after_status, filled=after_filled)
             remember_order(
                 self.conn,
                 client_order_id=cid,
@@ -997,7 +1040,7 @@ class ExecutionManager:
                 leg=order.get("leg") or "",
                 symbol=sym,
                 side=order.get("side"),
-                status=after_status,
+                status=local_status,
                 qty=order.get("qty"),
                 filled=after_filled,
                 price=order.get("price"),
@@ -1222,6 +1265,10 @@ class ExecutionManager:
             action="late_fill_protected" if stop_ok else "late_fill_stop_failed",
             detail=f"signal={signal_id} prev={prev_qty} filled={total_filled}",
         )
+        if prev_qty <= 0:
+            self._trade_alert_entry_filled(
+                signal_id, symbol, signal.side, total_filled, entry_avg
+            )
         return {"ok": stop_ok, "stop": stop, "tps": tps, "prev_qty": prev_qty}
 
     def on_tp_executed(
@@ -1232,6 +1279,33 @@ class ExecutionManager:
         self._reduce_risk_book(
             signal_id, closed_qty=filled_qty, position_qty_before=position_qty_before
         )
+        pos = storage.get_position(self.conn, signal_id)
+        sym = str((pos or {}).get("symbol") or self._symbol_by_signal.get(signal_id) or "")
+        remaining = float((pos or {}).get("qty") or 0.0)
+        if remaining <= 1e-12:
+            remaining = max(0.0, position_qty_before - filled_qty)
+        tp_price: float | None = None
+        tp_cur = self.conn.execute(
+            "SELECT price FROM orders WHERE signal_id = ? AND leg = ? "
+            "ORDER BY updated_at DESC LIMIT 1",
+            (signal_id, f"tp{tp_index}"),
+        )
+        tp_row = tp_cur.fetchone()
+        if tp_row is not None and tp_row[0] is not None:
+            tp_price = float(tp_row[0])
+        alerts = self.trade_alerts
+        if alerts is not None:
+            try:
+                alerts.tp_hit(
+                    signal_id=signal_id,
+                    symbol=sym,
+                    tp_index=tp_index,
+                    closed_qty=filled_qty,
+                    remaining_qty=remaining,
+                    price=tp_price,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("trade alert tp_hit failed signal=%s: %s", signal_id, exc)
         n = self.config.sl.move_to_breakeven_after_tp
         if n <= 0 or tp_index < n:
             return {"ok": True, "breakeven": False}

@@ -25,6 +25,8 @@ entry:
   type: limit        # limit | market — default limit at signal entry if provided
   max_slippage_pct: 0.15
   staleness_seconds: 300
+  # Cancel unfilled resting entries after N seconds (0 = disabled).
+  unfilled_timeout_seconds: 1800
   use_all_entry_levels: false
 
 tp:
@@ -107,6 +109,7 @@ recovery:
 notifications:
   enabled: false
   telegram: false
+  trade_alerts: true
   telegram_reporting: false
   telegram_digest_hour: 8
   telegram_poll_seconds: 2
