@@ -103,7 +103,11 @@ def test_pre_trade_adverse_only_uses_r_aware_cap(tmp_path: Path) -> None:
     cfg = load_config(
         overrides={
             "data_dir": str(tmp_path / "d"),
-            "safety": {"pre_trade_guard": True, "max_entry_deviation_pct": 1.0},
+            "safety": {
+                "pre_trade_guard": True,
+                "max_entry_deviation_pct": 1.0,
+                "stop_distance_max_pct": 50.0,
+            },
             "entry": {"max_slippage_pct": 0.15, "max_adverse_r": 0.10},
         }
     )

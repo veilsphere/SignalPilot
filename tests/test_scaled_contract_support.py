@@ -157,6 +157,9 @@ def test_bonk_entry_uses_scaled_symbol_and_prices(tmp_path: Path) -> None:
             "exchange": {"name": "kucoin", "market_type": "usdt_swap", "use_native_kucoin": True},
             "recovery": {"block_entries_until_reconciled": False},
             "entry": {"type": "limit"},
+            "signals": {"strategy_deny": []},
+            "safety": {"stop_distance_max_pct": 50.0},
+            "risk": {"max_stop_distance_pct": 50.0, "max_entries_per_hour": 50},
         }
     )
     mgr = ExecutionManager(cfg, ad, conn)

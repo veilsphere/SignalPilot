@@ -132,7 +132,8 @@ class ExecutionManager:
         self.conn = conn
         self.state: ProcessState = ProcessState.stopped
         self.sizer = PositionSizer(config=config.sizing, leverage=config.leverage)
-        self.risk_guard = risk_guard or RiskGuard(conn, config.risk)
+        self.risk_guard = risk_guard or RiskGuard(conn, config.risk, safety=config.safety)
+        self._strategy_by_signal: dict[str, str | None] = {}
         self.emergency = EmergencyEngine(conn)
         self.regime = MarketRegimeConsumer(conn)
         self.reconciled = not config.recovery.block_entries_until_reconciled
@@ -262,7 +263,52 @@ class ExecutionManager:
 
     def on_closed(self, signal_id: str) -> None:
         self.sizer.close(signal_id)
+        self._strategy_by_signal.pop(signal_id, None)
         storage.mark_signal_protective_orders_closed(self.conn, signal_id)
+
+    def _estimate_close_pnl(self, signal_id: str, pos: dict[str, Any] | None, *, reason: str) -> float:
+        """Best-effort realized PnL for daily-loss / streak guards (never blocks the close)."""
+        if not pos:
+            return 0.0
+        try:
+            qty = abs(float(pos.get("qty") or 0.0))
+            entry = float(pos.get("entry_price") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+        if qty <= 0 or entry <= 0:
+            return 0.0
+        side = str(pos.get("side") or "").lower()
+        exit_px: float | None = None
+        book_pos = self.sizer.book.get(signal_id)
+        if reason in {"sl", "stop"} and book_pos is not None and book_pos.initial_qty > 0:
+            # Full SL ≈ −initial_risk when size still full.
+            return -abs(float(book_pos.initial_risk_usdt)) * (qty / book_pos.initial_qty)
+        signal = self._load_signal(signal_id)
+        if signal is not None:
+            stop = signal.sl if reason in {"sl", "stop"} else signal.close_price
+            if stop is None and reason in {"sl", "stop"}:
+                stop = signal.initial_sl
+            if stop is not None:
+                try:
+                    exit_px = float(stop)
+                except (TypeError, ValueError):
+                    exit_px = None
+        if exit_px is None:
+            return 0.0
+        if side in {"long", "buy"}:
+            return (exit_px - entry) * qty
+        if side in {"short", "sell"}:
+            return (entry - exit_px) * qty
+        return 0.0
+
+    def _record_close_risk(self, signal_id: str, pos: dict[str, Any] | None, *, reason: str) -> None:
+        pnl = self._estimate_close_pnl(signal_id, pos, reason=reason)
+        try:
+            equity = float(self.adapter.fetch_balance_quote("USDT"))
+        except Exception:
+            equity = float(self.risk_guard.state.equity_high_water or 0.0)
+        via_sl = reason in {"sl", "stop"} or str(reason).lower().endswith("_sl")
+        self.risk_guard.record_realized_pnl(pnl, equity=equity, via_sl=via_sl)
 
     def _trade_alert_entry_filled(
         self, signal_id: str, symbol: str, side: str | None, qty: float, price: float
@@ -523,10 +569,16 @@ class ExecutionManager:
 
         occupied_ids, symbol_counts = self._entry_occupancy()
         equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
+        self.risk_guard.observe_equity(equity_pre)
+        entry_ref_pre = self._live_entry_ref(signal, symbol) or self._entry_ref(signal)
         ok, reason = self.risk_guard.can_open_new(
             open_positions=len(occupied_ids),
             book=self.sizer.book,
             equity=equity_pre,
+            signal=signal,
+            strategy_by_signal=self._strategy_by_signal,
+            symbol_by_signal=self._symbol_by_signal,
+            entry_ref=entry_ref_pre,
         )
         if not ok:
             logger.warning("entry blocked signal=%s reason=%s", signal.id, reason)
@@ -539,10 +591,9 @@ class ExecutionManager:
             return {"ok": False, "reason": "max_positions_per_symbol"}
 
         equity = equity_pre
-        self.risk_guard.observe_equity(equity)
 
         limits = self._limits_for(symbol)
-        entry_ref = self._live_entry_ref(signal, symbol) or self._entry_ref(signal)
+        entry_ref = entry_ref_pre
         sizing = self.plan_entry(signal, equity=equity, limits=limits, entry_ref=entry_ref)
         if not sizing.ok or sizing.quantity is None:
             # Already reserved in the book from a prior successful entry.
@@ -795,6 +846,8 @@ class ExecutionManager:
             return {"ok": False, "reason": order.get("reject_reason") or "rejected", "order": order}
 
         self._symbol_by_signal[signal.id] = symbol
+        self._strategy_by_signal[signal.id] = signal.strategy_id
+        self.risk_guard.record_entry_accepted()
         result: dict[str, Any] = {"ok": True, "order": order, "sizing": sizing}
 
         if filled > 0 or status == "closed":
@@ -917,6 +970,7 @@ class ExecutionManager:
                 status="closed",
                 has_stop=False,
             )
+        self._record_close_risk(signal_id, pos, reason=reason)
         self.on_closed(signal_id)
         self._symbol_by_signal.pop(signal_id, None)
         storage.mark_signal_locally_closed(self.conn, signal_id)
@@ -2273,6 +2327,9 @@ class ExecutionManager:
             )
             if sym:
                 self._symbol_by_signal.setdefault(sid, str(sym))
+            self._strategy_by_signal.setdefault(
+                sid, signal.strategy_id if signal is not None else None
+            )
             added += 1
         if added:
             logger.info(

@@ -28,8 +28,13 @@ def test_defaults_are_paper_safe() -> None:
     assert cfg.sizing.kelly_cap == 0.25
     assert cfg.leverage == 1
     assert cfg.risk.daily_loss_limit_pct == 3.0
-    assert cfg.risk.max_drawdown_pct == 8.0
-    assert cfg.risk.max_concurrent_positions == 3
+    assert cfg.risk.max_drawdown_pct == 10.0
+    assert cfg.risk.max_concurrent_positions == 5
+    assert cfg.risk.max_positions_per_strategy == 2
+    assert cfg.risk.max_entries_per_hour == 2
+    assert cfg.risk.max_stop_distance_pct == 6.0
+    assert cfg.safety.stop_distance_max_pct == 6.0
+    assert cfg.signals.strategy_deny == ["154"]
     assert cfg.notifications.enabled is False
     assert cfg.entry.type == "limit"
     assert cfg.sl.trailing.enabled is False

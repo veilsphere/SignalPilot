@@ -78,13 +78,24 @@ def test_follow_api_on_bypasses_age_and_local_metadata_filters() -> None:
         follow_api=True,
         max_age_seconds=300,
         strategy_allow=["keep"],
+        strategy_deny=[],
         min_score=0.99,
         require_sl=True,
         require_at_least_one_tp=True,
     )
-    stale = _sig(
+    # Strategy allowlist stays binding under follow_api.
+    denied = _sig(
         created_at=now - timedelta(seconds=400),
         strategy_id="other",
+        score=0.1,
+        sl=None,
+        tps=[],
+    )
+    assert apply_filters(denied, cfg, now=now, operator_mode=Mode.live).reason == "strategy_not_allowed"
+    # Soft metadata (age / score / missing SL-TP) is still bypassed when strategy is allowed.
+    stale = _sig(
+        created_at=now - timedelta(seconds=400),
+        strategy_id="keep",
         score=0.1,
         sl=None,
         tps=[],

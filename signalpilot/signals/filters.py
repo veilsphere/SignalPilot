@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from signalpilot.config import Mode, SignalsFilterConfig
+from signalpilot.risk.mtb_status import mtb_guardian_blocked
+from signalpilot.risk.settings import normalize_strategy_key
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.signals.symbol_denylist import denied_symbol_reason
 
@@ -92,6 +94,25 @@ def _follow_api_enabled(config: Any) -> bool:
     return bool(getattr(config, "follow_api", False) or getattr(config, "follow_api_mode", False))
 
 
+def _strategy_filter_reason(signal: NormalizedSignal, config: SignalsFilterConfig) -> str | None:
+    """Allow / deny / allowlist — always binding, including under follow_api."""
+    sid_raw = signal.strategy_id
+    sid = normalize_strategy_key(sid_raw) if sid_raw is not None else None
+    if config.strategy_allow:
+        allowed = {normalize_strategy_key(x) for x in config.strategy_allow}
+        if sid is None or sid not in allowed:
+            return "strategy_not_allowed"
+    if config.strategy_deny:
+        denied = {normalize_strategy_key(x) for x in config.strategy_deny}
+        if sid is not None and sid in denied:
+            return "strategy_denied"
+    if config.strategy_ids:
+        allowed_ids = {normalize_strategy_key(x) for x in config.strategy_ids}
+        if sid is None or sid not in allowed_ids:
+            return "strategy_id_not_allowed"
+    return None
+
+
 def apply_filters(
     signal: NormalizedSignal,
     config: SignalsFilterConfig,
@@ -118,24 +139,26 @@ def apply_filters(
             return FilterResult(False, "signal_inactive")
         if mode not in _ACCEPTS_SITE_PAPER_CHANNELS and _is_site_paper(signal):
             return FilterResult(False, "site_paper")
+
+    # Capital / strategy gates stay binding under follow_api (defense-in-depth vs MTB storms).
+    strategy_block = _strategy_filter_reason(signal, config)
+    if strategy_block:
+        return FilterResult(False, strategy_block)
+    guardian_block = mtb_guardian_blocked(
+        channel=str(signal.channel) if signal.channel else None,
+        status=str(signal.status) if signal.status else None,
+        raw=signal.raw,
+    )
+    if guardian_block:
+        return FilterResult(False, guardian_block)
+
     if _follow_api_enabled(config):
-        # Bypass local metadata filters (allow/deny lists, score, age, require SL/TP).
-        # The operator symbol denylist above still applies.
+        # Bypass soft local metadata filters (score, age, require SL/TP).
+        # Symbol denylist, strategy allow/deny/ids, and MTB Guardian still apply.
         return FilterResult(accepted=True)
 
     if config.require_known_side and signal.side is None:
         return FilterResult(False, "side_unknown")
-
-    if config.strategy_allow and signal.strategy_id not in config.strategy_allow:
-        return FilterResult(False, "strategy_not_allowed")
-    if config.strategy_deny and signal.strategy_id in config.strategy_deny:
-        return FilterResult(False, "strategy_denied")
-
-    if config.strategy_ids:
-        allowed = {str(x) for x in config.strategy_ids}
-        sid = str(signal.strategy_id) if signal.strategy_id is not None else None
-        if sid not in allowed:
-            return FilterResult(False, "strategy_id_not_allowed")
 
     if config.symbol_allow and signal.symbol not in config.symbol_allow:
         return FilterResult(False, "symbol_not_allowed")

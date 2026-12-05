@@ -97,16 +97,23 @@ class DcaConfig(BaseModel):
 class RiskConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    max_concurrent_positions: int = Field(default=3, ge=1)
+    max_concurrent_positions: int = Field(default=5, ge=1)
     max_positions_per_symbol: int = Field(default=1, ge=1)
+    max_positions_per_strategy: int = Field(default=2, ge=1)
+    max_entries_per_hour: int = Field(default=2, ge=1)
+    max_correlated_alts: int = Field(default=2, ge=1)
     max_total_notional_usdt: float | None = Field(default=None, gt=0.0)
     max_portfolio_risk_pct: float = Field(default=2.0, ge=0.0, le=100.0)
     daily_loss_limit_pct: float = Field(default=3.0, ge=0.0)
     weekly_loss_limit_pct: float = Field(default=5.0, ge=0.0)
-    max_drawdown_pct: float = Field(default=8.0, ge=0.0)
+    max_drawdown_pct: float = Field(default=10.0, ge=0.0)
+    # Hard cap on |entry-stop|/entry; also mirrored on safety.stop_distance_max_pct.
+    max_stop_distance_pct: float = Field(default=6.0, gt=0.0, le=100.0)
     on_daily_limit: Literal["stop_new", "flatten"] = "stop_new"
     flatten_on_kill: bool = False
     cooldown_seconds_after_sl: int = Field(default=0, ge=0)
+    losing_streak_limit: int = Field(default=3, ge=1)
+    losing_streak_pause_hours: float = Field(default=12.0, gt=0.0, le=168.0)
     config_version: int = Field(default=1, ge=1)
 
 
@@ -118,8 +125,10 @@ class SignalsFilterConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     strategy_allow: list[str] = Field(default_factory=list)
-    strategy_deny: list[str] = Field(default_factory=list)
-    # Empty = accept all strategy ids. Values compared as strings.
+    # Fail-closed default: MTB #154 (k5) is denied after the 2026-12-04 wipeout.
+    strategy_deny: list[str] = Field(default_factory=lambda: ["154"])
+    # Empty = accept all strategy ids (minus deny). Values compared as strings.
+    # When non-empty, ONLY listed ids execute (allowlist). Binding under follow_api.
     strategy_ids: list[str] = Field(default_factory=list)
     symbol_allow: list[str] = Field(default_factory=list)
     symbol_deny: list[str] = Field(default_factory=list)
@@ -232,7 +241,7 @@ class SafetyConfig(BaseModel):
     max_entry_deviation_pct: float = Field(default=1.0, gt=0.0, le=100.0)
     max_total_notional_x_equity: float = Field(default=3.0, gt=0.0)
     stop_distance_min_pct: float = Field(default=0.05, gt=0.0, le=100.0)
-    stop_distance_max_pct: float = Field(default=50.0, gt=0.0, le=100.0)
+    stop_distance_max_pct: float = Field(default=6.0, gt=0.0, le=100.0)
     validate_at_startup: bool = True
 
 

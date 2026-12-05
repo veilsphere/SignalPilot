@@ -49,18 +49,24 @@ dca:
   enabled: false
 
 risk:
-  max_concurrent_positions: 3
+  max_concurrent_positions: 5
   max_positions_per_symbol: 1
+  max_positions_per_strategy: 2
+  max_entries_per_hour: 2
+  max_correlated_alts: 2
   daily_loss_limit_pct: 3
-  max_drawdown_pct: 8
+  max_drawdown_pct: 10
+  max_stop_distance_pct: 6
   on_daily_limit: stop_new
   flatten_on_kill: false
   cooldown_seconds_after_sl: 0
+  losing_streak_limit: 3
+  losing_streak_pause_hours: 12
 
 signals:
   strategy_allow: []
-  strategy_deny: []
-  strategy_ids: []   # empty = accept all; e.g. ["17", "65"]
+  strategy_deny: ["154"]   # k5 — denied by default after 2026-12-04
+  strategy_ids: []   # empty = accept all except deny; e.g. ["147", "157"]
   symbol_allow: []
   symbol_deny: []
   side_allow: [long, short]
@@ -112,7 +118,7 @@ safety:
   max_entry_deviation_pct: 1.0
   max_total_notional_x_equity: 3.0
   stop_distance_min_pct: 0.05
-  stop_distance_max_pct: 50.0
+  stop_distance_max_pct: 6.0
   validate_at_startup: true
 
 # Periodic lifecycle reconciliation (missed entries, venue drift, protection gaps).

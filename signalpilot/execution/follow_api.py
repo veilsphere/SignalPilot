@@ -54,9 +54,7 @@ _FOLLOW_API_RECHECK_SKIPS = frozenset(
     {
         "too_old",
         "side_unknown",
-        "strategy_not_allowed",
-        "strategy_denied",
-        "strategy_id_not_allowed",
+        # Strategy allow/deny/ids stay binding under follow_api — do NOT recheck.
         "symbol_not_allowed",
         "side_not_allowed",
         "score_below_min",

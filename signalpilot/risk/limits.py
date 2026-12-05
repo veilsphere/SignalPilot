@@ -5,9 +5,18 @@ from __future__ import annotations
 import logging
 import sqlite3
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
-from signalpilot.config import RiskConfig
+from signalpilot.config import RiskConfig, SafetyConfig
+from signalpilot.risk.portfolio_guards import (
+    OpenBookSnapshot,
+    PortfolioEntryGuard,
+    PortfolioGuardState,
+    close_looks_like_sl,
+    next_utc_midnight,
+)
+from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -115,11 +124,18 @@ def check_can_open_new(*, state: RiskState, open_positions: int, max_concurrent:
 
 
 class RiskGuard:
-    """Persisted kill switch + concurrency / daily-loss / drawdown gates."""
+    """Persisted kill switch + concurrency / daily-loss / drawdown / portfolio gates."""
 
-    def __init__(self, conn: sqlite3.Connection, config: RiskConfig) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        config: RiskConfig,
+        *,
+        safety: SafetyConfig | None = None,
+    ) -> None:
         self.conn = conn
         self.config = config
+        self.safety = safety
         persisted = storage.load_risk_state(conn)
         reason: KillReason | None = None
         if persisted.reason:
@@ -137,8 +153,28 @@ class RiskGuard:
         )
         self._week_anchor = persisted.week_anchor_iso
         self._week_pnl = persisted.week_realized_pnl
+        pause_until = None
+        if persisted.entries_paused_until:
+            try:
+                pause_until = datetime.fromisoformat(persisted.entries_paused_until)
+                if pause_until.tzinfo is None:
+                    pause_until = pause_until.replace(tzinfo=UTC)
+            except ValueError:
+                pause_until = None
+        self.portfolio = PortfolioEntryGuard(
+            config,
+            safety,
+            state=PortfolioGuardState(
+                day_anchor_iso=persisted.day_anchor_iso,
+                day_start_equity=persisted.day_start_equity,
+                day_realized_pnl=persisted.day_realized_pnl,
+                entries_paused_until=pause_until,
+                consecutive_sl_losses=persisted.consecutive_sl_losses,
+            ),
+        )
 
     def _persist(self) -> None:
+        pause = self.portfolio.state.entries_paused_until
         storage.save_risk_state(
             self.conn,
             storage.PersistedRiskState(
@@ -149,6 +185,11 @@ class RiskGuard:
                 week_anchor_iso=self._week_anchor,
                 week_realized_pnl=self._week_pnl,
                 config_version=self.config.config_version,
+                day_anchor_iso=self.portfolio.state.day_anchor_iso,
+                day_start_equity=self.portfolio.state.day_start_equity,
+                day_realized_pnl=self.portfolio.state.day_realized_pnl,
+                entries_paused_until=pause.isoformat() if pause else None,
+                consecutive_sl_losses=self.portfolio.state.consecutive_sl_losses,
             ),
         )
 
@@ -159,13 +200,20 @@ class RiskGuard:
         logger.error("KILL SWITCH engaged reason=%s", reason.value)
 
     def reset_kill(self) -> None:
+        """Manual reset for drawdown / operator kill. Also clears soft entry pauses."""
         self.state.killed = False
         self.state.reason = None
+        self.portfolio.clear_pause()
+        self.portfolio.state.consecutive_sl_losses = 0
         self._persist()
 
     def observe_equity(self, equity: float) -> None:
         if not (equity > 0):
             return
+        now = datetime.now(UTC)
+        self.portfolio.state.ensure_day(now=now, equity=equity)
+        if self.portfolio.state.day_start_equity is None:
+            self.portfolio.state.day_start_equity = equity
         hw = self.state.equity_high_water
         if hw is None or equity > hw:
             self.state.equity_high_water = equity
@@ -175,25 +223,54 @@ class RiskGuard:
         dd_pct = (hw - equity) / hw * 100.0
         if dd_pct >= self.config.max_drawdown_pct:
             self.kill(KillReason.max_drawdown)
+            return
+        self._persist()
 
-    def record_realized_pnl(self, pnl: float, *, equity: float) -> None:
-        from datetime import UTC, datetime, timedelta
-
-        now = datetime.now(UTC)
-        week_start = (now - timedelta(days=now.weekday())).date().isoformat()
+    def record_realized_pnl(
+        self,
+        pnl: float,
+        *,
+        equity: float,
+        via_sl: bool = False,
+        now: datetime | None = None,
+    ) -> None:
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        week_start = (current - timedelta(days=current.weekday())).date().isoformat()
         if self._week_anchor != week_start:
             self._week_anchor = week_start
             self._week_pnl = 0.0
         self._week_pnl += pnl
         self.state.session_realized_pnl += pnl
+        self.portfolio.record_close(via_sl=via_sl, realized_pnl=pnl, equity=equity, now=current)
         self._persist()
+
         if equity > 0:
-            loss_pct = -self.state.session_realized_pnl / equity * 100.0
-            if self.state.session_realized_pnl < 0 and loss_pct >= self.config.daily_loss_limit_pct:
-                self.kill(KillReason.daily_loss)
+            # Weekly loss remains a hard kill.
             week_loss_pct = -self._week_pnl / equity * 100.0
             if self._week_pnl < 0 and week_loss_pct >= self.config.weekly_loss_limit_pct:
                 self.kill(KillReason.weekly_loss)
+                return
+            start = self.portfolio.state.day_start_equity or equity
+            day_loss_pct = -self.portfolio.state.day_realized_pnl / start * 100.0
+            if (
+                self.portfolio.state.day_realized_pnl < 0
+                and day_loss_pct >= self.config.daily_loss_limit_pct
+            ):
+                if self.config.on_daily_limit == "flatten":
+                    self.kill(KillReason.daily_loss)
+                else:
+                    # stop_new: soft pause until next UTC day
+                    # (already set by portfolio.record_close).
+                    if self.portfolio.state.entries_paused_until is None:
+                        self.portfolio.pause_until(next_utc_midnight(current), reason="daily_loss")
+                        self._persist()
+                    logger.error(
+                        "daily loss limit hit (%.2f%%); new entries paused until %s",
+                        day_loss_pct,
+                        self.portfolio.state.entries_paused_until,
+                    )
 
     def can_open_new(
         self,
@@ -203,9 +280,23 @@ class RiskGuard:
         new_risk_usdt: float = 0.0,
         equity: float | None = None,
         already_reserved: bool = False,
+        signal: NormalizedSignal | None = None,
+        strategy_by_signal: dict[str, str | None] | None = None,
+        symbol_by_signal: dict[str, str | None] | None = None,
+        unrealized_pnl: float = 0.0,
+        now: datetime | None = None,
+        entry_ref: float | None = None,
     ) -> tuple[bool, str | None]:
         if self.state.killed:
             return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
+        # Soft portfolio pause (daily loss / losing streak).
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        pause = self.portfolio.state.entries_paused_until
+        if pause is not None and current < pause:
+            return False, "entries_paused"
+
         # already_reserved: plan_entry already counted this candidate in the book.
         # Do not apply the concurrency cap to that same slot again.
         if (not already_reserved) and open_positions >= self.config.max_concurrent_positions:
@@ -220,7 +311,34 @@ class RiskGuard:
                 max_total_pct=self.config.max_portfolio_risk_pct,
             ):
                 return False, "max_portfolio_risk_pct"
+
+        if signal is not None and equity is not None and not already_reserved:
+            snap = OpenBookSnapshot(
+                signal_ids=book.signal_ids() if book is not None else frozenset(),
+                strategy_by_signal=strategy_by_signal or {},
+                symbol_by_signal=symbol_by_signal or {},
+            )
+            ok, reason = self.portfolio.check(
+                signal,
+                book=snap,
+                equity=float(equity),
+                unrealized_pnl=unrealized_pnl,
+                now=current,
+                entry_ref=entry_ref,
+                killed=self.state.killed,
+                kill_reason=self.state.reason.value if self.state.reason else None,
+            )
+            if not ok:
+                self._persist()
+                return False, reason
         return True, None
+
+    def record_entry_accepted(self, when: datetime | None = None) -> None:
+        self.portfolio.record_entry(when)
+        self._persist()
+
+    def note_close_from_audit(self, *, detail: str | None, pnl: float, equity: float) -> None:
+        self.record_realized_pnl(pnl, equity=equity, via_sl=close_looks_like_sl(detail))
 
     def log_config_apply(self, detail: str) -> None:
         storage.append_risk_audit(

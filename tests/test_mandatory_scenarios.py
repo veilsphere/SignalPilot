@@ -90,11 +90,18 @@ def test_21_daily_loss_cap(tmp_path: Path) -> None:
     from signalpilot.risk.limits import KillReason, RiskGuard
 
     cfg = load_config(
-        overrides={"risk": {"daily_loss_limit_pct": 1.0, "weekly_loss_limit_pct": 50.0}}
+        overrides={
+            "risk": {
+                "daily_loss_limit_pct": 1.0,
+                "weekly_loss_limit_pct": 50.0,
+                "on_daily_limit": "flatten",
+            }
+        }
     )
     conn = storage.connect(tmp_path / "21.db")
     storage.init_schema(conn)
     g = RiskGuard(conn, cfg.risk)
+    g.observe_equity(1000.0)
     g.record_realized_pnl(-15.0, equity=1000.0)
     assert g.state.killed
     assert g.state.reason in (KillReason.daily_loss, KillReason.weekly_loss)

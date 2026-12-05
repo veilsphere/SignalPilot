@@ -263,6 +263,18 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE risk_state ADD COLUMN week_realized_pnl REAL NOT NULL DEFAULT 0")
     if "config_version" not in cols:
         conn.execute("ALTER TABLE risk_state ADD COLUMN config_version INTEGER NOT NULL DEFAULT 1")
+    if "day_anchor_iso" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN day_anchor_iso TEXT")
+    if "day_start_equity" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN day_start_equity REAL")
+    if "day_realized_pnl" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN day_realized_pnl REAL NOT NULL DEFAULT 0")
+    if "entries_paused_until" not in cols:
+        conn.execute("ALTER TABLE risk_state ADD COLUMN entries_paused_until TEXT")
+    if "consecutive_sl_losses" not in cols:
+        conn.execute(
+            "ALTER TABLE risk_state ADD COLUMN consecutive_sl_losses INTEGER NOT NULL DEFAULT 0"
+        )
     cur = conn.execute("PRAGMA table_info(orders)")
     ocols = {row[1] for row in cur.fetchall()}
     if "qty_decimal" not in ocols:
@@ -887,13 +899,20 @@ class PersistedRiskState:
     week_anchor_iso: str | None = None
     week_realized_pnl: float = 0.0
     config_version: int = 1
+    day_anchor_iso: str | None = None
+    day_start_equity: float | None = None
+    day_realized_pnl: float = 0.0
+    entries_paused_until: str | None = None
+    consecutive_sl_losses: int = 0
 
 
 def load_risk_state(conn: sqlite3.Connection) -> PersistedRiskState:
     init_schema(conn)
     cur = conn.execute(
         "SELECT killed, reason, equity_high_water, session_realized_pnl, "
-        "week_anchor_iso, week_realized_pnl, config_version "
+        "week_anchor_iso, week_realized_pnl, config_version, "
+        "day_anchor_iso, day_start_equity, day_realized_pnl, "
+        "entries_paused_until, consecutive_sl_losses "
         "FROM risk_state WHERE id = 1"
     )
     row = cur.fetchone()
@@ -910,6 +929,19 @@ def load_risk_state(conn: sqlite3.Connection) -> PersistedRiskState:
         if "week_realized_pnl" in keys
         else 0.0,
         config_version=int(row["config_version"] or 1) if "config_version" in keys else 1,
+        day_anchor_iso=row["day_anchor_iso"] if "day_anchor_iso" in keys else None,
+        day_start_equity=float(row["day_start_equity"])
+        if "day_start_equity" in keys and row["day_start_equity"] is not None
+        else None,
+        day_realized_pnl=float(row["day_realized_pnl"] or 0.0)
+        if "day_realized_pnl" in keys
+        else 0.0,
+        entries_paused_until=row["entries_paused_until"]
+        if "entries_paused_until" in keys
+        else None,
+        consecutive_sl_losses=int(row["consecutive_sl_losses"] or 0)
+        if "consecutive_sl_losses" in keys
+        else 0,
     )
 
 
@@ -920,7 +952,9 @@ def save_risk_state(conn: sqlite3.Connection, state: PersistedRiskState) -> None
         UPDATE risk_state
         SET killed = ?, reason = ?, equity_high_water = ?,
             session_realized_pnl = ?, week_anchor_iso = ?, week_realized_pnl = ?,
-            config_version = ?, updated_at = ?
+            config_version = ?, day_anchor_iso = ?, day_start_equity = ?,
+            day_realized_pnl = ?, entries_paused_until = ?,
+            consecutive_sl_losses = ?, updated_at = ?
         WHERE id = 1
         """,
         (
@@ -931,6 +965,11 @@ def save_risk_state(conn: sqlite3.Connection, state: PersistedRiskState) -> None
             state.week_anchor_iso,
             state.week_realized_pnl,
             state.config_version,
+            state.day_anchor_iso,
+            state.day_start_equity,
+            state.day_realized_pnl,
+            state.entries_paused_until,
+            int(state.consecutive_sl_losses),
             _utc_now_iso(),
         ),
     )

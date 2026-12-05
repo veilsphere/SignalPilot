@@ -166,7 +166,7 @@ def test_definite_reject_skips_client_oid_fetch_reconcile(tmp_path: Path) -> Non
         id="sig-audit-1",
         symbol="BTC/USDT",
         side="long",
-        sl=90.0,
+        sl=95.0,
         entry=100.0,
         tps=[],
     )
@@ -249,7 +249,7 @@ def test_paper_place_records_event(tmp_path: Path) -> None:
         id="sig-paper-1",
         symbol="BTC/USDT",
         side="long",
-        sl=90.0,
+        sl=95.0,
         entry=100.0,
         tps=[],
     )

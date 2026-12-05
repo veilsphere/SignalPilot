@@ -28,13 +28,33 @@ def test_kill_switch_persists(tmp_path: Path) -> None:
     conn2.close()
 
 
-def test_daily_loss_triggers_kill(tmp_path: Path) -> None:
+def test_daily_loss_pauses_entries_by_default(tmp_path: Path) -> None:
     db_path = tmp_path / "risk2.db"
     conn = storage.connect(db_path)
     storage.init_schema(conn)
-    cfg = load_config(overrides={"risk": {"daily_loss_limit_pct": 3.0}})
+    cfg = load_config(
+        overrides={"risk": {"daily_loss_limit_pct": 3.0, "on_daily_limit": "stop_new"}}
+    )
     guard = RiskGuard(conn, cfg.risk)
+    guard.observe_equity(10_000.0)
     guard.record_realized_pnl(-400.0, equity=10_000.0)  # -4%
+    assert guard.state.killed is False
+    ok, reason = guard.can_open_new(open_positions=0, equity=10_000.0)
+    assert ok is False
+    assert reason == "entries_paused"
+    conn.close()
+
+
+def test_daily_loss_flatten_still_kills(tmp_path: Path) -> None:
+    db_path = tmp_path / "risk2b.db"
+    conn = storage.connect(db_path)
+    storage.init_schema(conn)
+    cfg = load_config(
+        overrides={"risk": {"daily_loss_limit_pct": 3.0, "on_daily_limit": "flatten"}}
+    )
+    guard = RiskGuard(conn, cfg.risk)
+    guard.observe_equity(10_000.0)
+    guard.record_realized_pnl(-400.0, equity=10_000.0)
     assert guard.state.killed is True
     assert guard.state.reason == KillReason.daily_loss
     conn.close()
