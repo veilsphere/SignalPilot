@@ -44,7 +44,7 @@ class SizingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["fixed_usdt", "pct_equity", "risk_pct", "kelly_capped"] = "risk_pct"
-    risk_pct: float = Field(default=0.5, ge=0.0, le=100.0)
+    risk_pct: float = Field(default=1.0, ge=0.0, le=100.0)
     kelly_cap: float = Field(default=0.25, ge=0.0, le=1.0)
     fixed_usdt: float | None = Field(default=None, gt=0.0)
     pct_equity: float | None = Field(default=None, gt=0.0, le=100.0)
@@ -114,6 +114,8 @@ class RiskConfig(BaseModel):
     cooldown_seconds_after_sl: int = Field(default=0, ge=0)
     losing_streak_limit: int = Field(default=3, ge=1)
     losing_streak_pause_hours: float = Field(default=12.0, gt=0.0, le=168.0)
+    # When true, YAML may exceed factory safe caps (logged WARNING every start).
+    allow_unsafe_override: bool = False
     config_version: int = Field(default=1, ge=1)
 
 
@@ -143,12 +145,13 @@ class SignalsFilterConfig(BaseModel):
     require_known_side: bool = True
     drop_paper_or_inactive: bool = True
     # Opt-in: MTB API is the source of truth for active/live signals.
-    # When true, local extra entry filters are bypassed (regime, reconcile
-    # hold, hard signal-age skips, automatic entry pauses). Capital-management
-    # caps, drawdown/loss kills, and free-margin checks still bind. A hard
-    # too_old skip is replaced by a near-entry rule (zone, else slippage).
-    # Paper or inactive API labels are still respected. Operator kill and
-    # operator-initiated emergency still apply. Default remains off.
+    # When true, soft local entry filters are bypassed (regime, reconcile
+    # hold, hard signal-age skips, automatic entry pauses). Strategy
+    # allow/deny/ids, portfolio guards, stop-distance caps, drawdown/loss
+    # kills, and free-margin checks still bind — follow_api never bypasses
+    # them. A hard too_old skip is replaced by a near-entry rule (zone, else
+    # slippage). Paper or inactive API labels are still respected. Operator
+    # kill and operator-initiated emergency still apply. Default remains off.
     follow_api: bool = False
     max_age_seconds: int = Field(default=300, ge=0)
     infer_close_when_missing: bool = True
@@ -372,14 +375,43 @@ def refuse_inline_secrets(raw: dict[str, Any]) -> None:
         )
 
 
-def load_config(path: Path | None = None, *, overrides: dict[str, Any] | None = None) -> AppConfig:
-    """Load config from YAML (optional) plus overrides. Defaults are safest paper settings."""
+def load_config(
+    path: Path | None = None,
+    *,
+    overrides: dict[str, Any] | None = None,
+    migrate: bool = True,
+    persist_migration: bool | None = None,
+) -> AppConfig:
+    """Load config from YAML (optional) plus overrides. Defaults are safest paper settings.
+
+    When ``migrate`` is true (default), missing risk keys are filled and — for
+    plain on-disk loads — values looser than factory safe caps are clamped
+    (unless ``risk.allow_unsafe_override``). Set ``persist_migration=True`` to
+    backup+rewrite the YAML (trader start / update script). GUI reads should
+    pass ``persist_migration=False`` so viewing a page does not rewrite files.
+    """
     raw: dict[str, Any] = {}
     if path is not None:
         raw = load_yaml_dict(path)
         refuse_inline_secrets(raw)
     if overrides:
+        # Shallow-merge top-level; nested override dicts replace whole sections.
         raw = {**raw, **overrides}
+    if migrate:
+        from signalpilot.risk.safe_defaults import apply_safe_risk_defaults
+
+        # On-disk startup: fill missing + clamp loose values.
+        # Programmatic overrides (tests/tools): fill missing only — do not clamp
+        # intentional fixture caps.
+        on_disk = path is not None and overrides is None
+        if persist_migration is None:
+            persist_migration = False
+        raw, _changes = apply_safe_risk_defaults(
+            raw,
+            path=path if (on_disk and persist_migration) else None,
+            write=bool(on_disk and persist_migration),
+            clamp_loose=on_disk or (path is None and not overrides),
+        )
     try:
         cfg = AppConfig.model_validate(raw)
     except Exception as exc:  # pydantic ValidationError

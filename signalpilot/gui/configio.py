@@ -37,9 +37,10 @@ def resolve_config_path(explicit: Path | None = None, root: Path | None = None) 
 
 
 def load_app_config(config_path: Path | None) -> AppConfig:
+    # In-memory migrate/clamp only — never rewrite YAML from a page view.
     if config_path is not None and config_path.is_file():
-        return load_config(config_path)
-    return load_config()
+        return load_config(config_path, persist_migration=False)
+    return load_config(persist_migration=False)
 
 
 def save_app_config(cfg: AppConfig, path: Path) -> None:

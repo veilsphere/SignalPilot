@@ -24,7 +24,7 @@ def test_defaults_are_paper_safe() -> None:
     assert cfg.process_state == ProcessState.stopped
     assert cfg.dca.enabled is False
     assert cfg.sizing.mode == "risk_pct"
-    assert cfg.sizing.risk_pct == 0.5
+    assert cfg.sizing.risk_pct == 1.0
     assert cfg.sizing.kelly_cap == 0.25
     assert cfg.leverage == 1
     assert cfg.risk.daily_loss_limit_pct == 3.0
@@ -44,10 +44,10 @@ def test_defaults_are_paper_safe() -> None:
 
 def test_example_yaml_loads(tmp_path: Path) -> None:
     example = Path(__file__).resolve().parents[1] / "configs" / "example.yaml"
-    cfg = load_config(example)
+    cfg = load_config(example, persist_migration=False)
     assert cfg.mode == Mode.paper
     assert cfg.dca.enabled is False
-    assert cfg.sizing.risk_pct == 0.5
+    assert cfg.sizing.risk_pct == 1.0
 
 
 def test_unknown_key_forbidden() -> None:

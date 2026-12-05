@@ -924,7 +924,13 @@ def risk_page(request: Request) -> Any:
         return denied
     _, config_path, _ = _paths(request)
     cfg = load_app_config(config_path if config_path.is_file() else None)
-    return templates.TemplateResponse(request, "risk.html", _ctx(request, cfg=cfg, ui_view="pro"))
+    from signalpilot.risk.safe_defaults import risk_guards_panel
+
+    return templates.TemplateResponse(
+        request,
+        "risk.html",
+        _ctx(request, cfg=cfg, ui_view="pro", risk_guards=risk_guards_panel(cfg)),
+    )
 
 
 @router.post("/risk")

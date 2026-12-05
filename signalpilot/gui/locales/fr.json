@@ -1113,5 +1113,7 @@
   "tg_sl_moved_be": "SL moved to BE",
   "tg_signal_unreachable": "Signal unreachable on MyTraderBot",
   "tg_reason_be_stop": "Break-even stop",
-  "tg_move_stop_old_cancel_pending": "Previous stop cancel pending — will retry"
+  "tg_move_stop_old_cancel_pending": "Previous stop cancel pending — will retry",
+  "risk_guards_active": "Risk guards ACTIVE",
+  "risk_guards_blurb": "Factory fail-closed caps always bind (including under follow_api). Config may only tighten them unless allow_unsafe_override is set."
 }

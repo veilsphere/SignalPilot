@@ -12,14 +12,22 @@ sizing:
 risk:
   max_concurrent_positions: 5
   max_positions_per_symbol: 1
-  max_portfolio_risk_pct: 2.5
-  daily_loss_limit_pct: 5
-  weekly_loss_limit_pct: 7
-  max_drawdown_pct: 8
+  max_positions_per_strategy: 2
+  max_entries_per_hour: 2
+  max_correlated_alts: 2
+  max_portfolio_risk_pct: 2.0
+  daily_loss_limit_pct: 3
+  weekly_loss_limit_pct: 5
+  max_drawdown_pct: 10
+  max_stop_distance_pct: 6
   on_daily_limit: stop_new
   flatten_on_kill: false
+  losing_streak_limit: 3
+  losing_streak_pause_hours: 12
+  allow_unsafe_override: false
 
 signals:
+  strategy_deny: ["154"]
   require_sl: true
   require_at_least_one_tp: true
   require_known_side: true
@@ -27,6 +35,9 @@ signals:
   max_age_seconds: 300
   poll_interval_seconds: 15
   rate_limit_per_minute: 60
+
+safety:
+  stop_distance_max_pct: 6.0
 
 paper:
   starting_balance_usdt: 10000

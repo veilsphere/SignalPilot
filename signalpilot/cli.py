@@ -94,9 +94,11 @@ def _refuse_live_without_flag(mode: Mode, i_understand_the_risks: bool) -> None:
         raise typer.Exit(code=2)
 
 
-def _load_cfg(config: Path | None) -> AppConfig:
+def _load_cfg(config: Path | None, *, persist_migration: bool = True) -> AppConfig:
     try:
-        return load_config(config) if config else load_config()
+        if config:
+            return load_config(config, persist_migration=persist_migration)
+        return load_config(persist_migration=False)
     except ConfigError as exc:
         typer.echo(f"Config error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -258,6 +260,11 @@ def start(
     """Start the execution loop (paper default; live requires the risk flag)."""
     cfg = _load_cfg(config)
     try:
+        from signalpilot.risk.safe_defaults import describe_risk_guards_active
+
+        for line in describe_risk_guards_active(cfg).splitlines():
+            logger.info("%s", line)
+            typer.echo(line)
         logger.info(
             describe_binding_risk_caps(
                 load_risk_settings(),

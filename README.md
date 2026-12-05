@@ -30,6 +30,26 @@ git clone https://github.com/veilsphere/SignalPilot.git
 cd SignalPilot
 ```
 
+### Update / Install
+
+Already cloned (any machine Ali updates from GitHub):
+
+```bash
+git pull && bash scripts/update.sh
+```
+
+Windows PowerShell: `git pull; .\scripts\update.ps1`
+
+Fresh install one-liner (Linux/macOS):
+
+```bash
+git clone https://github.com/veilsphere/SignalPilot.git && cd SignalPilot && bash scripts/update.sh --skip-restart && ./run.sh
+```
+
+`scripts/update.sh` / `update.ps1` fetch the current branch, install the package, clamp old risk YAML to factory safe caps (with backup), run quick tests, then restart systemd `signalpilot-trader`, docker compose, or print a plain `./run.sh` hint. They never touch `.env` secrets and never close positions — on restart the worker re-adopts open positions and existing SL/TP.
+
+**Risk guards (fail-closed, zero manual config):** deny strategy `154`; max 5 open / 2 per strategy / 2 entries per hour / 2 correlated alts; `risk_pct` 1%; stop distance ≤ 6%; daily loss 3%; drawdown 10%; losing streak 3 / 12h. `follow_api` cannot bypass strategy or portfolio guards. Loosening past these caps requires `risk.allow_unsafe_override: true` (loud WARNING every start).
+
 ### Linux / macOS desktop
 
 ```bash

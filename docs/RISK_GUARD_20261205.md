@@ -120,23 +120,17 @@ Do **not** restart the trader until Ali says so.
 scripts/deploy.sh signalpilot-vps
 # Review /opt/signalpilot/REVISION, GUI health — trader left running by default.
 
-# Edit server config (preserves .env / data):
-#   strategy_deny must include "154" (or set strategy_ids allowlist)
-#   risk.max_concurrent_positions: 5
-#   risk.max_positions_per_strategy: 2
-#   risk.max_entries_per_hour: 2
-#   risk.max_correlated_alts: 2
-#   risk.max_drawdown_pct: 10
-#   risk.max_stop_distance_pct: 6
-#   safety.stop_distance_max_pct: 6
-#   follow_api may stay true — strategy/portfolio guards now bind anyway
+# From v0.3.1 onward, factory safe caps apply automatically on load
+# (no manual YAML edits required). Old/dangerous keys are clamped with backup.
+# Other machines: git pull && bash scripts/update.sh
+# follow_api may stay true — strategy/portfolio guards bind anyway.
 
-# Only when Ali approves loading the new worker:
+# Only when Ali approves loading the new worker on signalpilot-vps:
 scripts/deploy.sh signalpilot-vps --restart-trader
 # or: sudo systemctl restart signalpilot-trader.service
 
-# After restart: confirm entry gate / risk_audit shows portfolio rejects,
-# and that #154 signals are strategy_denied.
+# After restart: confirm “Risk guards ACTIVE” banner / risk_audit shows
+# portfolio rejects, and that #154 signals are strategy_denied.
 ```
 
 Manual kill reset after a drawdown kill: dashboard / risk reset (existing

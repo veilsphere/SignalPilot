@@ -7,6 +7,14 @@
   {% set pro_help_key = "pro_help_risk" %}
   {% include "partials/pro_page_header.html" %}
 
+  {% if risk_guards %}
+  <aside class="card pro-form-panel risk-guards-panel" aria-label="{{ t('risk_guards_active') }}">
+    <h2 class="h3">{{ t("risk_guards_active") }}</h2>
+    <p class="muted small">{{ t("risk_guards_blurb") }}</p>
+    <pre class="risk-guards-summary small" style="white-space:pre-wrap;margin:0">{{ risk_guards.summary }}</pre>
+  </aside>
+  {% endif %}
+
   <form class="stack card pro-form-panel risk-form" method="post" action="/risk" data-risk-form
         data-initial-leverage="{{ cfg.leverage }}"
         data-initial-margin="{{ cfg.margin_mode }}"
@@ -34,7 +42,7 @@
         </label>
         <p class="muted small field-help">{{ t("tip_per_trade_risk") }}</p>
         <input id="risk_pct" type="number" step="0.01" name="risk_pct" min="0.01" max="5"
-               value="{{ cfg.sizing.risk_pct }}" data-rec="0.5" />
+               value="{{ cfg.sizing.risk_pct }}" data-rec="1.0" />
       </div>
       <div class="form-field">
         <label for="max_portfolio_risk_pct">{{ t("risk_portfolio_risk") }}
@@ -81,7 +89,7 @@
         </label>
         <p class="muted small field-help">{{ t("tip_max_positions") }}</p>
         <input id="max_concurrent_positions" type="number" name="max_concurrent_positions" min="1"
-               value="{{ cfg.risk.max_concurrent_positions }}" data-rec="10" />
+               value="{{ cfg.risk.max_concurrent_positions }}" data-rec="5" />
       </div>
       <div class="form-field">
         <label for="max_positions_per_symbol">{{ t("risk_max_positions_per_symbol") }}

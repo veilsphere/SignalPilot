@@ -3,12 +3,10 @@ process_state: stopped
 leverage: 1
 margin_mode: isolated
 time_stop_hours: 0
-
 sizing:
   mode: risk_pct
   risk_pct: 0.5
   kelly_cap: 0.25
-
 risk:
   max_concurrent_positions: 3
   max_positions_per_symbol: 1
@@ -18,7 +16,13 @@ risk:
   max_drawdown_pct: 8
   on_daily_limit: stop_new
   flatten_on_kill: false
-
+  max_positions_per_strategy: 2
+  max_entries_per_hour: 2
+  max_correlated_alts: 2
+  max_stop_distance_pct: 6
+  losing_streak_limit: 3
+  losing_streak_pause_hours: 12
+  allow_unsafe_override: false
 signals:
   require_sl: true
   require_at_least_one_tp: true
@@ -27,6 +31,9 @@ signals:
   max_age_seconds: 300
   poll_interval_seconds: 15
   rate_limit_per_minute: 60
-
+  strategy_deny:
+  - '154'
 paper:
   starting_balance_usdt: 10000
+safety:
+  stop_distance_max_pct: 6.0

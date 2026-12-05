@@ -15,7 +15,7 @@ data_dir: data
 
 sizing:
   mode: risk_pct
-  risk_pct: 0.5      # legacy; per-signal sizing uses SIGNALPILOT_*_RISK_PCT env (see README)
+  risk_pct: 1.0      # per-trade ceiling (safe default 1%); SIGNALPILOT_*_RISK_PCT also apply
   kelly_cap: 0.25    # unused until kelly mode; cap anyway
   # fixed_usdt: 100
   # pct_equity: 5
@@ -49,6 +49,8 @@ dca:
   enabled: false
 
 risk:
+  # Factory safe caps (fail-closed). Config may only tighten these.
+  # Loosening requires allow_unsafe_override: true (loud WARNING every start).
   max_concurrent_positions: 5
   max_positions_per_symbol: 1
   max_positions_per_strategy: 2
@@ -62,6 +64,7 @@ risk:
   cooldown_seconds_after_sl: 0
   losing_streak_limit: 3
   losing_streak_pause_hours: 12
+  allow_unsafe_override: false
 
 signals:
   strategy_allow: []
@@ -79,12 +82,10 @@ signals:
   require_at_least_one_tp: true
   require_known_side: true   # never trade unknown/ambiguous side
   drop_paper_or_inactive: true
-  # Opt-in. When true, execute every active/live MyTraderBot signal and
-  # immediately close/cancel on the exchange if the API reports the signal
-  # closed, cancelled, or manually closed. Local extra filters (regime,
-  # reconcile hold, portfolio/symbol caps, age, automatic entry pauses)
-  # are bypassed. Paper/inactive API labels are still respected. Operator
-  # kill and operator emergency still apply. Default is off.
+  # Opt-in. When true, soft local filters (regime, age, score) are bypassed
+  # and site closes are mirrored. Strategy deny/allow and portfolio risk
+  # guards ALWAYS bind — follow_api cannot bypass them. Paper/inactive API
+  # labels are still respected. Operator kill/emergency still apply.
   follow_api: false
   max_age_seconds: 300
   infer_close_when_missing: true   # missing from open list => re-check via API, never a blind close

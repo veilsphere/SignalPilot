@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.3.1 — 2026-12-05 — Safe defaults on every git pull
+
+Fail-closed factory risk caps apply with **zero manual config** after `git pull` + install.
+- Missing YAML keys filled; values looser than safe caps clamped on startup (backup written).
+- `risk.allow_unsafe_override: true` required to loosen past caps (WARNING every start).
+- `follow_api` cannot bypass strategy deny/allow or portfolio guards.
+- Startup / GUI “Risk guards ACTIVE” banner with effective values.
+- `scripts/update.sh` + `scripts/update.ps1` (never touch `.env`, never close positions).
+- Shipped `configs/`, presets, `.env.example`, README Update/Install section.
+
 ## v0.3.0 — 2026-12-05 — Portfolio risk guards
 
 Added fail-closed portfolio risk guards after the Dec 4 #154 stop-loss cluster.

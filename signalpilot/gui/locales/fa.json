@@ -1113,5 +1113,7 @@
   "tg_sl_moved_be": "حد ضرر به نقطه سر به سر منتقل شد",
   "tg_signal_unreachable": "سیگنال در MyTraderBot در دسترس نیست",
   "tg_reason_be_stop": "حد ضرر سر به سر",
-  "tg_move_stop_old_cancel_pending": "لغو حد ضرر قبلی در انتظار است — دوباره تلاش می‌شود"
+  "tg_move_stop_old_cancel_pending": "لغو حد ضرر قبلی در انتظار است — دوباره تلاش می‌شود",
+  "risk_guards_active": "محافظ‌های ریسک فعال",
+  "risk_guards_blurb": "سقف‌های ایمن کارخانه همیشه اعمال می‌شوند (حتی با follow_api). تنظیمات فقط می‌تواند سخت‌گیرانه‌تر کند مگر allow_unsafe_override."
 }
