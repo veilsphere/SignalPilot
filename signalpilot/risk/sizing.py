@@ -367,7 +367,8 @@ class PositionSizer:
         assert res.risk_usdt is not None and res.quantity is not None
         cap_pct = cap_pct_log
         binding = "max_total_open_risk"
-        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < self.settings.max_total_open_risk_pct:
+        max_open = self.settings.max_total_open_risk_pct
+        if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < max_open:
             binding = "max_portfolio_risk_pct"
         if self.book.would_exceed(
             new_risk_usdt=res.risk_usdt,

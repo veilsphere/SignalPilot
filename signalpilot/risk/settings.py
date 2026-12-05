@@ -122,10 +122,12 @@ def describe_binding_risk_caps(
     total_bind = total_env
     if max_portfolio_risk_pct is not None and max_portfolio_risk_pct < total_env:
         total_bind = max_portfolio_risk_pct
+    sizing_s = sizing_risk_pct if sizing_risk_pct is not None else "n/a"
+    port_s = max_portfolio_risk_pct if max_portfolio_risk_pct is not None else "n/a"
     return (
-        f"risk binding caps: per_trade env={per_trade_env:g}% yaml_sizing={sizing_risk_pct if sizing_risk_pct is not None else 'n/a'} "
+        f"risk binding caps: per_trade env={per_trade_env:g}% yaml_sizing={sizing_s} "
         f"binding={per_trade_bind:g}% | total_open env={total_env:g}% "
-        f"yaml_max_portfolio={max_portfolio_risk_pct if max_portfolio_risk_pct is not None else 'n/a'} "
+        f"yaml_max_portfolio={port_s} "
         f"binding={total_bind:g}%"
     )
 
