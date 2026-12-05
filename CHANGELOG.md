@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.0 — 2026-12-05 — Portfolio risk guards
+
+Added fail-closed portfolio risk guards after the Dec 4 #154 stop-loss cluster.
+- Strategy allowlist/denylist (`strategy_deny`); #154 denied by default.
+- Risk-based sizing (1% of balance per trade by default); signals with SL distance > 6% are rejected.
+- Caps: max 5 open positions, 2 per strategy, 2 new entries per hour, 2 correlated alts per cluster.
+- Daily loss stop at -3% (new entries blocked until the next UTC day).
+- Max drawdown kill switch at -10% from peak (manual reset).
+- Losing-streak brake: 3 consecutive SLs pause entries for 12h.
+- Dec 4 replay test: #154 gets no entries; daily loss stays <= 3%.
+- Deploy notes: docs/RISK_GUARD_20261205.md (server config keys must be set).
+
 ## [Unreleased]
 
 ### Deep bug hunt after futures / capital / pagination (2026-12-02)
