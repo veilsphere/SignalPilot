@@ -49,6 +49,15 @@ class NormalizedSignal(BaseModel):
     exchange: str | None = None
     market_type: MarketType | None = None
     leverage: float | None = None
+    # Futures adaptive sizing published by MyTraderBot /ext/signals.
+    leverage_mode: str | None = None  # adaptive | fixed
+    adaptive_sizing: bool | None = None
+    suggested_leverage: float | None = None
+    min_liq_distance_pct: float | None = None
+    liq_distance_pct: float | None = None
+    futures_sizing: dict[str, Any] | None = None
+    futures_block_reason: str | None = None
+    funding_rate: float | None = None
     side: SignalSide | None = None
     entry: float | None = None
     entry_zone: EntryZone | None = None
@@ -728,6 +737,34 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     exchange = _as_str(_pick(raw, "exchange", "venue"))
     market_type = _normalize_market_type(_pick(raw, "market_type", "marketType"))
     leverage = _as_float(_pick(raw, "leverage"))
+    leverage_mode_raw = _pick(raw, "leverage_mode", "leverageMode")
+    leverage_mode = str(leverage_mode_raw).strip().lower() if leverage_mode_raw not in (None, "") else None
+    adaptive_raw = _pick(raw, "adaptive_sizing", "adaptiveSizing", "adaptive")
+    adaptive_sizing = None
+    if isinstance(adaptive_raw, bool):
+        adaptive_sizing = adaptive_raw
+    elif adaptive_raw is not None:
+        adaptive_sizing = str(adaptive_raw).strip().lower() in ("1", "true", "yes", "on")
+    suggested_leverage = _as_float(_pick(raw, "suggested_leverage", "suggestedLeverage"))
+    min_liq_distance_pct = _as_float(_pick(raw, "min_liq_distance_pct", "minLiqDistancePct"))
+    liq_distance_pct = _as_float(_pick(raw, "liq_distance_pct", "liqDistancePct", "liq_pct"))
+    fs_raw = _pick(raw, "futures_sizing", "futuresSizing")
+    futures_sizing = fs_raw if isinstance(fs_raw, dict) else None
+    if futures_sizing:
+        if suggested_leverage is None:
+            suggested_leverage = _as_float(
+                futures_sizing.get("suggested_leverage") or futures_sizing.get("leverage")
+            )
+        if min_liq_distance_pct is None:
+            min_liq_distance_pct = _as_float(futures_sizing.get("min_liq_distance_pct"))
+        if adaptive_sizing is None and futures_sizing.get("adaptive") is not None:
+            adaptive_sizing = bool(futures_sizing.get("adaptive"))
+        if leverage_mode is None:
+            leverage_mode = "adaptive" if adaptive_sizing else "fixed"
+    block_raw = _pick(raw, "futures_block_reason", "futuresBlockReason")
+    futures_block_reason = str(block_raw).strip() if block_raw not in (None, "") else None
+    funding_rate = _as_float(_pick(raw, "funding_rate", "fundingRate"))
+
     side_raw = _pick(raw, "side", "direction", "action", "position_side")
     side = _normalize_side(side_raw)
     entry = _as_float(
@@ -809,6 +846,14 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         exchange=exchange,
         market_type=market_type,
         leverage=leverage,
+        leverage_mode=leverage_mode,
+        adaptive_sizing=adaptive_sizing,
+        suggested_leverage=suggested_leverage,
+        min_liq_distance_pct=min_liq_distance_pct,
+        liq_distance_pct=liq_distance_pct,
+        futures_sizing=futures_sizing,
+        futures_block_reason=futures_block_reason,
+        funding_rate=funding_rate,
         side=side,
         entry=entry,
         entry_zone=entry_zone,

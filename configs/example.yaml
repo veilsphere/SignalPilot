@@ -87,6 +87,9 @@ signals:
   # guards ALWAYS bind — follow_api cannot bypass them. Paper/inactive API
   # labels are still respected. Operator kill/emergency still apply.
   follow_api: false
+  # When follow_api is true, floating leverage / account_risk_pct / futures_sizing
+  # from MyTraderBot /ext/signals are applied (suggested_leverage preferred).
+  # Local leverage is only the fallback when API fields are missing.
   max_age_seconds: 300
   infer_close_when_missing: true   # missing from open list => re-check via API, never a blind close
   poll_interval_seconds: 15   # ≥ 5

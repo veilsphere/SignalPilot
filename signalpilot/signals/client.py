@@ -244,6 +244,7 @@ class MtbClient:
         cursor: str | None = None,
         response_format: Literal["cursor", "legacy"] | None = None,
         include_shadow: bool = False,
+        market_type: str | None = None,
     ) -> SignalListPage:
         """GET /ext/signals — one cursor page (or legacy envelope).
 
@@ -265,6 +266,11 @@ class MtbClient:
             params["format"] = "legacy"
         if include_shadow:
             params["include_shadow"] = "true"
+        if market_type:
+            mt = str(market_type).strip().lower()
+            if mt in ("perpetual", "futures", "future", "perp", "swap"):
+                mt = "usdt_swap"
+            params["market_type"] = mt
         payload = self.request("GET", "/ext/signals", params=params)
         return parse_signal_list_payload(payload)
 
@@ -277,6 +283,7 @@ class MtbClient:
         updated_since: str | None = None,
         cursor: str | None = None,
         response_format: Literal["cursor", "legacy"] | None = None,
+        market_type: str | None = None,
     ) -> list[dict[str, Any]]:
         """GET /ext/signals — raw item dicts from a single page."""
         page = self.list_signals_page(
@@ -286,6 +293,7 @@ class MtbClient:
             updated_since=updated_since,
             cursor=cursor,
             response_format=response_format,
+            market_type=market_type,
         )
         return page.raw_items
 
@@ -298,6 +306,7 @@ class MtbClient:
         updated_since: str | None = None,
         cursor: str | None = None,
         response_format: Literal["cursor", "legacy"] | None = None,
+        market_type: str | None = None,
     ) -> list[NormalizedSignal]:
         """GET /ext/signals — normalized rows for one page; drops rows without id."""
         page = self.list_signals_page(
@@ -307,6 +316,7 @@ class MtbClient:
             updated_since=updated_since,
             cursor=cursor,
             response_format=response_format,
+            market_type=market_type,
         )
         return list(page.items)
 
@@ -319,6 +329,7 @@ class MtbClient:
         updated_since: str | None = None,
         response_format: Literal["cursor", "legacy"] | None = None,
         max_pages: int = 1000,
+        market_type: str | None = None,
     ) -> list[SignalListPage]:
         """Follow ``next_cursor`` until ``has_more`` is false (or legacy single page)."""
         pages: list[SignalListPage] = []
@@ -331,6 +342,7 @@ class MtbClient:
                 updated_since=updated_since,
                 cursor=cursor,
                 response_format=response_format,
+                market_type=market_type,
             )
             pages.append(page)
             if not page.has_more:

@@ -1,3 +1,10 @@
+## 0.3.2 — API adaptive futures leverage listen (2026-12-08)
+
+- Parse `leverage_mode`, `adaptive_sizing`, `suggested_leverage`, `min_liq_distance_pct`, `futures_sizing` from MyTraderBot `/ext/signals`.
+- With `signals.follow_api`, execution leverage prefers API suggested/adaptive leverage (fallback to local YAML).
+- Poller requests `market_type` matching `exchange.market_type`; refuse spot/futures mismatches.
+- Tests: `tests/test_api_adaptive_leverage.py`.
+
 # Changelog
 
 ## v0.3.1 — 2026-12-05 — Safe defaults on every git pull

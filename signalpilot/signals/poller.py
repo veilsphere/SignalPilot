@@ -354,11 +354,15 @@ class SignalPoller:
         updated_since: str | None,
     ) -> tuple[list[NormalizedSignal], bool, str | None]:
         """Return (signals, completed_without_more, last_server_time)."""
+        market_type = None
+        if self.app_config is not None:
+            market_type = str(getattr(self.app_config.exchange, "market_type", "") or "") or None
         pages = self.client.iter_signal_pages(
             only_open=only_open,
             symbol=symbol,
             limit=limit,
             updated_since=updated_since,
+            market_type=market_type,
         )
         if not pages:
             return [], True, None

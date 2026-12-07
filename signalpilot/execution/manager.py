@@ -15,6 +15,7 @@ from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.execution.adapter_lock import adapter_order_lock
 from signalpilot.execution.order_status import local_order_status
 from signalpilot.execution.entry_reasons import is_transient_entry_reason
+from signalpilot.risk.api_leverage import resolve_execution_leverage
 from signalpilot.execution.follow_api import (
     follow_api_enabled,
     is_binding_emergency_reason,
@@ -551,6 +552,12 @@ class ExecutionManager:
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
+        # Spot vs futures books: when the API stamps market_type, refuse a mismatch.
+        sig_mt = (signal.market_type or "").strip().lower()
+        ex_mt = str(self.config.exchange.market_type or "").strip().lower()
+        if sig_mt in ("spot", "usdt_swap") and ex_mt in ("spot", "usdt_swap") and sig_mt != ex_mt:
+            return {"ok": False, "reason": "market_type_mismatch"}
+
         # A second handle for a trade already in the book or symbol map is
         # idempotent success, not a new entry against per-symbol/risk caps.
         if (
@@ -721,10 +728,29 @@ class ExecutionManager:
         params = {"signal_price": entry_ref} if entry_ref is not None else {}
 
         try:
-            if self.config.leverage != 1 or self.config.exchange.market_type == "usdt_swap":
+            exec_lev, lev_src = resolve_execution_leverage(
+                signal,
+                config_leverage=int(self.config.leverage),
+                follow_api=self._follow_api(),
+                exchange_market_type=str(self.config.exchange.market_type),
+            )
+            if exec_lev != 1 or self.config.exchange.market_type == "usdt_swap":
                 self.adapter.set_leverage_and_margin(
-                    symbol, self.config.leverage, self.config.margin_mode
+                    symbol, exec_lev, self.config.margin_mode
                 )
+            # Keep sizer margin math aligned with the leverage we just set.
+            try:
+                self.sizer.leverage = int(exec_lev)
+            except Exception:  # noqa: BLE001
+                pass
+            logger.info(
+                "leverage resolved signal=%s lev=%s source=%s follow_api=%s mode=%s",
+                signal.id,
+                exec_lev,
+                lev_src,
+                self._follow_api(),
+                getattr(signal, "leverage_mode", None),
+            )
         except Exception as exc:
             self.sizer.close(signal.id)
             return {"ok": False, "reason": f"leverage:{exc}"}
