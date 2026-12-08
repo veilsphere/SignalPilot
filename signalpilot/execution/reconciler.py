@@ -615,7 +615,11 @@ class LifecycleReconciler:
 
     def _fetch_open_signals(self) -> tuple[list[NormalizedSignal], bool]:
         try:
-            pages = self.client.iter_signal_pages(only_open=True)
+            market_type = None
+            cfg = getattr(self.manager, "config", None)
+            if cfg is not None:
+                market_type = str(getattr(getattr(cfg, "exchange", None), "market_type", "") or "") or None
+            pages = self.client.iter_signal_pages(only_open=True, market_type=market_type)
         except Exception as exc:  # noqa: BLE001
             self.last_mtb_error = str(exc)[:300]
             logger.warning("reconciler mtb walk failed: %s", exc)

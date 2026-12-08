@@ -2,6 +2,7 @@
 
 - Apply API `suggested_leverage` before liquidation / margin checks (was YAML leverage).
 - Honor API `min_liq_distance_pct` under `follow_api` on USDT-M entries.
+- Reconciler open-signal walk also filters by `exchange.market_type`.
 - Restart note: trader unit must be restarted to load adaptive poll `market_type`.
 
 ## 0.3.2 — API adaptive futures leverage listen (2026-12-08)
