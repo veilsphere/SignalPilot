@@ -196,6 +196,49 @@ def test_late_full_fill_gets_stop_and_tps(env) -> None:  # type: ignore[no-untyp
     assert pos["qty"] == 2.0 and pos["has_stop"]
 
 
+def test_late_fill_without_poller_queue_protects_when_payload_archived(env) -> None:  # type: ignore[no-untyped-def]
+    """Reconcile re-entry places limits without poller enqueue; payload must still be durable."""
+    mgr, ad = env
+    storage.ensure_signal_payload(mgr.conn, _sig())
+    _resting_entry(mgr)
+    ad.orders["s1-entry"] = {"status": "closed", "filled": 2.0, "average": 100.0}
+    rep = FillMonitor(mgr, interval_s=30).run_once()
+    assert ("entry_fill", "s1") in rep["events"]
+    stops = [c for c in ad.calls if c[0] == "stop"]
+    assert len(stops) == 1
+    assert storage.get_position(mgr.conn, "s1")["has_stop"]
+
+
+def test_repair_unprotected_open_position_places_stop(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, ad = env
+    storage.ensure_signal_payload(mgr.conn, _sig())
+    storage.upsert_position(
+        mgr.conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=2.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=False,
+    )
+    r = mgr.protect_entry_fill("s1", "BTC/USDT", 2.0, 100.0)
+    assert r["ok"] is True
+    assert storage.get_position(mgr.conn, "s1")["has_stop"]
+    assert any(c[0] == "stop" for c in ad.calls)
+
+
+def test_late_fill_without_payload_triggers_unprotected_emergency(env) -> None:  # type: ignore[no-untyped-def]
+    from signalpilot.emergency.engine import EmergencyLevel
+
+    mgr, ad = env
+    _resting_entry(mgr)
+    ad.orders["s1-entry"] = {"status": "closed", "filled": 2.0, "average": 100.0}
+    FillMonitor(mgr, interval_s=30).run_once()
+    assert mgr.emergency.level == EmergencyLevel.level_1
+    assert not storage.get_position(mgr.conn, "s1")["has_stop"]
+
+
 def test_partial_then_more_fill_resizes_stop_without_gap(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     _queue(mgr, _sig())

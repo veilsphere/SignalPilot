@@ -206,6 +206,7 @@ class LifecycleReconciler:
                 # not a "missed" signal. Manager already owns that alert path.
                 continue
             if self.reentry_enabled and self.manager.state.value == "running":
+                storage.ensure_signal_payload(self.conn, venue_sig)
                 result = self.manager.handle_signal_opened(venue_sig)
                 storage.append_risk_audit(
                     self.conn,

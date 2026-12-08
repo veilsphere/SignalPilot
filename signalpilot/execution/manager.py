@@ -558,6 +558,8 @@ class ExecutionManager:
         if signal.side not in ("long", "short"):
             return {"ok": False, "reason": "unknown_side"}
 
+        storage.ensure_signal_payload(self.conn, signal)
+
         # A second handle for a trade already in the book or symbol map is
         # idempotent success, not a new entry against per-symbol/risk caps.
         if (
@@ -2137,8 +2139,22 @@ class ExecutionManager:
         """
         pos = storage.get_position(self.conn, signal_id)
         prev_qty = float(pos.get("qty") or 0.0) if storage.is_position_open(pos) else 0.0
-        if total_filled <= prev_qty + 1e-12:
+        has_sl_row = any(
+            o.get("signal_id") == signal_id and str(o.get("leg") or "").lower() == "sl"
+            for o in storage.list_open_orders(self.conn)
+        )
+        repair_unprotected = (
+            storage.is_position_open(pos)
+            and prev_qty > 0
+            and not bool((pos or {}).get("has_stop"))
+            and not has_sl_row
+            and total_filled >= prev_qty - 1e-12
+            and total_filled > 0
+        )
+        if total_filled <= prev_qty + 1e-12 and not repair_unprotected:
             return {"ok": True, "reason": "no_new_fill"}
+        if repair_unprotected:
+            prev_qty = 0.0
         signal = self._load_signal(signal_id)
         side = (signal.side if signal else None) or (pos or {}).get("side")
         if signal is None or side not in ("long", "short"):

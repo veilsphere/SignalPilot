@@ -59,6 +59,14 @@ def _mgr(tmp_path: Path, *, entry_type: str = "limit") -> tuple[ExecutionManager
     return mgr, broker
 
 
+def test_entry_archives_payload_for_late_fill_protection(tmp_path: Path) -> None:
+    mgr, broker = _mgr(tmp_path / "payload")
+    sig = _sig(id="payload-arch")
+    broker.set_ticker("LINK/USDT", last=7.35, bid=7.34, ask=7.36)
+    mgr.handle_signal_opened(sig)
+    assert storage.latest_signal_payload(mgr.conn, sig.id) is not None
+
+
 def test_limit_places_at_signal_entry_when_last_beyond_slippage(tmp_path: Path) -> None:
     mgr, broker = _mgr(tmp_path / "adverse")
     sig = _sig()

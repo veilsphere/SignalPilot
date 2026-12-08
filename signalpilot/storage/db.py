@@ -1263,6 +1263,36 @@ def latest_signal_payload(conn: sqlite3.Connection, signal_id: str) -> str | Non
     return str(row[0]) if row and row[0] else None
 
 
+def ensure_signal_payload(conn: sqlite3.Connection, signal: Any) -> None:
+    """Retain normalized JSON for late-fill protection when entry bypassed the poller queue.
+
+    Reconciler re-entry calls ``handle_signal_opened`` directly; without this row,
+    ``protect_entry_fill`` cannot load SL/TP after a resting limit fills.
+    """
+    init_schema(conn)
+    if latest_signal_payload(conn, signal.id):
+        return
+    from signalpilot.signals.gateway import idempotency_key_for
+
+    now = _utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO signal_queue (
+            signal_id, idempotency_key, payload_json, priority, status,
+            expires_at, received_at, updated_at
+        ) VALUES (?, ?, ?, 0, 'done', NULL, ?, ?)
+        """,
+        (
+            signal.id,
+            idempotency_key_for(signal),
+            signal.model_dump_json(),
+            now,
+            now,
+        ),
+    )
+    conn.commit()
+
+
 def claim_next_queue_row(conn: sqlite3.Connection) -> dict[str, Any] | None:
     init_schema(conn)
     now = _utc_now_iso()
