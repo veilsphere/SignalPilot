@@ -143,6 +143,7 @@ def entry_blocked_by_liquidation(
     leverage: int,
     fee_pct_per_side: float,
     market_info: Any | None = None,
+    min_liq_distance_pct: float | None = None,
 ) -> bool:
     if not applies_liquidation_guard(market_type, margin_mode):
         return False
@@ -152,11 +153,29 @@ def entry_blocked_by_liquidation(
     if entry is None or side not in ("long", "short"):
         return True
     mmr = resolve_mmr(market_info)
-    return stop_beyond_liquidation(
+    if stop_beyond_liquidation(
         entry=float(entry),
         stop=float(stop),
         leverage=int(leverage),
         side=side,  # type: ignore[arg-type]
         fee_pct_per_side=fee_pct_per_side,
         mmr=mmr,
-    )
+    ):
+        return True
+    # Optional API floor: require estimated liq distance >= min_liq_distance_pct.
+    if min_liq_distance_pct is not None:
+        try:
+            floor = float(min_liq_distance_pct)
+        except (TypeError, ValueError):
+            floor = 0.0
+        if floor > 0:
+            dist = liquidation_distance_pct(
+                entry=float(entry),
+                leverage=int(leverage),
+                side=side,  # type: ignore[arg-type]
+                fee_pct_per_side=fee_pct_per_side,
+                mmr=mmr,
+            )
+            if dist is not None and dist + 1e-12 < floor:
+                return True
+    return False

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "signalpilot"
-version = "0.3.2"
+version = "0.3.3"
 description = "Execution-only MyTraderBot signal follower — places and manages exchange orders from site signals."
 readme = "README.md"
 license = "MIT"

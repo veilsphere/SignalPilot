@@ -113,3 +113,36 @@ def test_spot_signal_forces_leverage_one():
     )
     assert lev == 1
     assert src == "spot_force"
+
+
+def test_min_liq_distance_blocks_when_too_tight():
+    from signalpilot.risk.liquidation import entry_blocked_by_liquidation
+
+    # High leverage + tight API floor should block even if stop is outside liq.
+    blocked = entry_blocked_by_liquidation(
+        market_type="usdt_swap",
+        margin_mode="isolated",
+        side="long",
+        entry=100.0,
+        stop=90.0,
+        leverage=10,
+        fee_pct_per_side=0.0005,
+        min_liq_distance_pct=50.0,
+    )
+    assert blocked is True
+
+
+def test_min_liq_distance_allows_when_comfortable():
+    from signalpilot.risk.liquidation import entry_blocked_by_liquidation
+
+    blocked = entry_blocked_by_liquidation(
+        market_type="usdt_swap",
+        margin_mode="isolated",
+        side="long",
+        entry=100.0,
+        stop=95.0,
+        leverage=2,
+        fee_pct_per_side=0.0005,
+        min_liq_distance_pct=10.0,
+    )
+    assert blocked is False

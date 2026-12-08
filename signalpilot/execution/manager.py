@@ -653,7 +653,36 @@ class ExecutionManager:
                 }
             sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped.amount})
 
+        # Resolve API/config leverage BEFORE liquidation / margin checks so
+        # floating suggested_leverage and min_liq_distance_pct are honored.
+        try:
+            exec_lev, lev_src = resolve_execution_leverage(
+                signal,
+                config_leverage=int(self.config.leverage),
+                follow_api=self._follow_api(),
+                exchange_market_type=str(self.config.exchange.market_type),
+            )
+        except Exception as exc:
+            self.sizer.close(signal.id)
+            return {"ok": False, "reason": f"leverage:{exc}"}
+        try:
+            self.sizer.leverage = int(exec_lev)
+        except Exception:  # noqa: BLE001
+            pass
+        logger.info(
+            "leverage resolved signal=%s lev=%s source=%s follow_api=%s mode=%s",
+            signal.id,
+            exec_lev,
+            lev_src,
+            self._follow_api(),
+            getattr(signal, "leverage_mode", None),
+        )
+
         from signalpilot.risk.liquidation import entry_blocked_by_liquidation
+
+        api_min_liq = getattr(signal, "min_liq_distance_pct", None)
+        if api_min_liq is None and isinstance(getattr(signal, "futures_sizing", None), dict):
+            api_min_liq = signal.futures_sizing.get("min_liq_distance_pct")
 
         if entry_blocked_by_liquidation(
             market_type=self.config.exchange.market_type,
@@ -661,9 +690,10 @@ class ExecutionManager:
             side=signal.side,
             entry=sizing.entry,
             stop=sizing.stop,
-            leverage=self.config.leverage,
+            leverage=int(exec_lev),
             fee_pct_per_side=self.sizer.settings.fee_pct_per_side,
             market_info=info,
+            min_liq_distance_pct=api_min_liq if self._follow_api() else None,
         ):
             self.sizer.close(signal.id)
             logger.warning("entry blocked signal=%s reason=stop_beyond_liquidation", signal.id)
@@ -728,29 +758,10 @@ class ExecutionManager:
         params = {"signal_price": entry_ref} if entry_ref is not None else {}
 
         try:
-            exec_lev, lev_src = resolve_execution_leverage(
-                signal,
-                config_leverage=int(self.config.leverage),
-                follow_api=self._follow_api(),
-                exchange_market_type=str(self.config.exchange.market_type),
-            )
             if exec_lev != 1 or self.config.exchange.market_type == "usdt_swap":
                 self.adapter.set_leverage_and_margin(
                     symbol, exec_lev, self.config.margin_mode
                 )
-            # Keep sizer margin math aligned with the leverage we just set.
-            try:
-                self.sizer.leverage = int(exec_lev)
-            except Exception:  # noqa: BLE001
-                pass
-            logger.info(
-                "leverage resolved signal=%s lev=%s source=%s follow_api=%s mode=%s",
-                signal.id,
-                exec_lev,
-                lev_src,
-                self._follow_api(),
-                getattr(signal, "leverage_mode", None),
-            )
         except Exception as exc:
             self.sizer.close(signal.id)
             return {"ok": False, "reason": f"leverage:{exc}"}
