@@ -63,6 +63,9 @@ class EntryConfig(BaseModel):
     # Cancel resting entry orders with no fill after this many seconds (0 = off).
     unfilled_timeout_seconds: int = Field(default=1800, ge=0)
     use_all_entry_levels: bool = False
+    # MYT-40: cancel+replace resting limits when mark trades through favorably.
+    requote_traded_through_enabled: bool = False
+    requote_traded_through_min_interval_seconds: int = Field(default=600, ge=60)
 
 
 class TpConfig(BaseModel):
@@ -85,6 +88,9 @@ class SlConfig(BaseModel):
 
     move_to_breakeven_after_tp: int = Field(default=1, ge=0)
     be_offset_pct: float = Field(default=0.0, ge=0.0)
+    # MYT-40: tighten stop to entry when unrealized profit reaches this fraction of R.
+    auto_be_protect_enabled: bool = False
+    auto_be_protect_at_r: float = Field(default=0.5, ge=0.0)
     trailing: TrailingConfig = Field(default_factory=TrailingConfig)
 
 

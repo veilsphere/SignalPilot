@@ -178,6 +178,15 @@ def _price_past_tp1(signal: NormalizedSignal, price: float) -> bool:
     return False
 
 
+def limit_traded_through(side: str, limit_price: float, mark: float) -> bool:
+    """Resting limit entry will not fill: market moved favorably past the limit."""
+    if side not in ("long", "short") or limit_price <= 0 or mark <= 0:
+        return False
+    if side == "short":
+        return mark < limit_price
+    return mark > limit_price
+
+
 def limit_rest_entry_allowed(
     signal: NormalizedSignal,
     last: float,

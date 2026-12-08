@@ -158,6 +158,10 @@ class FillMonitor:
             if ev:
                 report["events"].append(ev)
         report["events"].extend(self._expire_stale_entries(report))
+        tick_pilot = getattr(self.manager, "pilot_myt40_tick", None)
+        if callable(tick_pilot):
+            for ev in tick_pilot():
+                report["events"].append(ev)
         return report
 
     def _touch(self, row: dict[str, Any], **changes: Any) -> None:

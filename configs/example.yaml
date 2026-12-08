@@ -32,6 +32,9 @@ entry:
   # Cancel unfilled resting entries after N seconds (0 = disabled).
   unfilled_timeout_seconds: 1800
   use_all_entry_levels: false
+  # MYT-40 pilot: re-place resting limits when mark trades through favorably.
+  requote_traded_through_enabled: false
+  requote_traded_through_min_interval_seconds: 600
 
 tp:
   # Local split only — MTB payload portion is ignored (may not sum to 1).
@@ -40,6 +43,8 @@ tp:
 sl:
   move_to_breakeven_after_tp: 1   # after first TP fill; 0 = off
   be_offset_pct: 0
+  auto_be_protect_enabled: false
+  auto_be_protect_at_r: 0.5
   trailing:
     enabled: false
     after_tp: 1

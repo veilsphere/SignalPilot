@@ -2116,6 +2116,231 @@ class ExecutionManager:
         self.run_leftover_hygiene()
         return {"ok": True, "inferred": inferred}
 
+    # -- MYT-40 pilot: auto BE + traded-through requote --------------------------------
+
+    def pilot_myt40_tick(self) -> list[tuple[str, str]]:
+        """Tighten stops at +R and requote resting limits the market traded through."""
+        if self.state != ProcessState.running:
+            return []
+        if not (
+            self.config.sl.auto_be_protect_enabled
+            or self.config.entry.requote_traded_through_enabled
+        ):
+            return []
+        out: list[tuple[str, str]] = []
+        out.extend(self._pilot_auto_be_protect_tick())
+        out.extend(self._pilot_entry_requote_tick())
+        return out
+
+    def _pilot_auto_be_protect_tick(self) -> list[tuple[str, str]]:
+        from signalpilot.execution import pilot_myt40 as p40
+
+        events: list[tuple[str, str]] = []
+        if not self.config.sl.auto_be_protect_enabled:
+            return events
+        for pos in storage.list_open_positions(self.conn):
+            if not storage.is_position_open(pos):
+                continue
+            sid = str(pos.get("signal_id") or "")
+            if not sid:
+                continue
+            signal = self._load_signal(sid)
+            if signal is None:
+                continue
+            signal = self._venue_signal(signal)
+            entry = float(pos.get("entry_price") or signal.entry or 0.0)
+            side = str(pos.get("side") or signal.side or "")
+            sym = str(pos.get("symbol") or self._symbol_by_signal.get(sid) or "")
+            if entry <= 0 or side not in ("long", "short") or not sym:
+                continue
+            mark = self._mark_price(sym)
+            if mark is None:
+                continue
+            initial = signal.initial_sl if signal.initial_sl is not None else signal.sl
+            old_stops = [
+                o
+                for o in storage.list_open_orders(self.conn)
+                if o.get("signal_id") == sid and str(o.get("leg") or "").lower() == "sl"
+            ]
+            current_sl = None
+            if old_stops:
+                try:
+                    current_sl = float(old_stops[-1].get("price") or 0.0) or None
+                except (TypeError, ValueError):
+                    current_sl = None
+            off = float(self.config.sl.be_offset_pct or 0.0) / 100.0
+            be_price = entry * (1.0 + off) if side == "long" else entry * (1.0 - off)
+            info = self._market_info(sym)
+            snapped = snap_price_for_market(be_price, info, side=side, kind="stop")
+            if snapped.ok and snapped.price is not None:
+                be_price = snapped.price
+            tick = 1e-12
+            if info is not None:
+                from signalpilot.exchange.precision import market_price_step
+
+                step = market_price_step(info)
+                if step is not None and float(step) > 0:
+                    tick = float(step)
+            book_pos = self.sizer.book.get(sid)
+            breakeven_book = bool(book_pos and book_pos.breakeven)
+            ready, _reason = p40.auto_be_protect_ready(
+                config=self.config,
+                side=side,
+                entry=entry,
+                mark=float(mark),
+                initial_sl=float(initial) if initial is not None else None,
+                current_sl=current_sl,
+                be_price=float(be_price),
+                tick=tick,
+                already_done=p40.auto_be_protect_done(self.conn, sid),
+                breakeven_book=breakeven_book,
+            )
+            if not ready:
+                continue
+            move_sig = signal.model_copy(
+                update={"sl": float(be_price), "stop_moved_to_be": True}
+            )
+            result = self.handle_move_stop(move_sig)
+            if result.get("ok"):
+                if not p40.auto_be_protect_done(self.conn, sid):
+                    storage.append_risk_audit(
+                        self.conn,
+                        action=p40.AUTO_BE_AUDIT,
+                        detail=f"signal={sid} stop={be_price} r_at={self.config.sl.auto_be_protect_at_r}",
+                    )
+                events.append(("auto_be_protect", sid))
+        return events
+
+    def _pilot_entry_requote_tick(self) -> list[tuple[str, str]]:
+        from signalpilot.execution import pilot_myt40 as p40
+
+        events: list[tuple[str, str]] = []
+        if not self.config.entry.requote_traded_through_enabled:
+            return events
+        if str(self.config.entry.type).lower() != "limit":
+            return events
+        interval = float(self.config.entry.requote_traded_through_min_interval_seconds)
+        for row in storage.list_open_orders(self.conn):
+            leg = str(row.get("leg") or "").lower()
+            if not leg.startswith("entry"):
+                continue
+            st = str(row.get("status") or "").lower()
+            if st not in ("open", "partial", "submitted", "new", "created"):
+                continue
+            sid = str(row.get("signal_id") or "")
+            sym = str(row.get("symbol") or "")
+            if not sid or not sym:
+                continue
+            filled = float(row.get("filled") or 0.0)
+            if filled > 1e-12:
+                continue
+            try:
+                limit_px = float(row.get("price") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if limit_px <= 0:
+                continue
+            signal = self._load_signal(sid)
+            if signal is None:
+                continue
+            signal = self._venue_signal(signal)
+            mark = self._mark_price(sym)
+            if mark is None:
+                continue
+            rate_limited = p40.risk_audit_recent_for_signal(
+                self.conn,
+                p40.ENTRY_REQUOTE_AUDIT,
+                sid,
+                interval,
+            )
+            ok, skip = p40.requote_allowed(
+                config=self.config,
+                signal=signal,
+                limit_price=limit_px,
+                mark=float(mark),
+                rate_limited=rate_limited,
+            )
+            if not ok:
+                continue
+            info = self._market_info(sym)
+            snapped = snap_price_for_market(
+                float(mark), info, side=signal.side, kind="limit_entry"
+            )
+            if not snapped.ok or snapped.price is None:
+                continue
+            new_px = float(snapped.price)
+            if abs(new_px - limit_px) <= 1e-12 * max(1.0, limit_px):
+                continue
+            qty = float(row.get("qty") or 0.0)
+            if qty <= 0:
+                continue
+            side: OrderSide = "buy" if signal.side == "long" else "sell"
+            old_cid = str(row["client_order_id"])
+            try:
+                with adapter_order_lock():
+                    self.adapter.cancel_order(
+                        str(row.get("exchange_order_id") or ""),
+                        sym,
+                        client_order_id=old_cid,
+                        stop=False,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("entry requote cancel failed signal=%s: %s", sid, exc)
+                continue
+            remember_order(
+                self.conn,
+                client_order_id=old_cid,
+                exchange_order_id=row.get("exchange_order_id"),
+                signal_id=sid,
+                leg=row.get("leg") or "entry",
+                symbol=sym,
+                side=row.get("side"),
+                status="cancelled",
+                qty=row.get("qty"),
+                filled=filled,
+                price=limit_px,
+            )
+            new_cid = next_client_order_id(self.conn, sid, "entry")
+            try:
+                with adapter_order_lock():
+                    order = self.adapter.create_order(
+                        sym,
+                        side,
+                        "limit",
+                        qty,
+                        new_px,
+                        client_order_id=new_cid,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("entry requote place failed signal=%s: %s", sid, exc)
+                storage.append_risk_audit(
+                    self.conn,
+                    action="entry_requote_failed",
+                    detail=f"signal={sid} reason={exc}",
+                )
+                continue
+            exch_id = str(order.get("id") or "") if isinstance(order, dict) else None
+            remember_order(
+                self.conn,
+                client_order_id=new_cid,
+                exchange_order_id=exch_id,
+                signal_id=sid,
+                leg="entry",
+                symbol=sym,
+                side=side,
+                status=str((order or {}).get("status") or "open") if isinstance(order, dict) else "open",
+                qty=qty,
+                filled=0.0,
+                price=new_px,
+            )
+            storage.append_risk_audit(
+                self.conn,
+                action=p40.ENTRY_REQUOTE_AUDIT,
+                detail=f"signal={sid} old={limit_px} new={new_px}",
+            )
+            events.append(("entry_requoted", sid))
+        return events
+
     # -- late fills / risk book -------------------------------------------------------
 
     def _load_signal(self, signal_id: str) -> NormalizedSignal | None:
