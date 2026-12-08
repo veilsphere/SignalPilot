@@ -68,9 +68,14 @@ def check_pre_trade(
         return "ticker_unavailable"
     if last is None:
         return "ticker_unavailable"
+    follow_api = bool(
+        getattr(config.signals, "follow_api", False)
+        or getattr(config.signals, "follow_api_mode", False)
+    )
+    limit_rest = follow_api and str(config.entry.type).lower() == "limit"
     # Adverse deviation is measured vs the signal entry, not the live sizing price.
     signal_ref = entry_reference_price(signal) or entry
-    if _is_adverse(signal, last, signal_ref):
+    if not limit_rest and _is_adverse(signal, last, signal_ref):
         adverse_pct = abs(last - signal_ref) / signal_ref * 100.0
         r_tol = adverse_tolerance_pct(
             signal,

@@ -23,6 +23,7 @@ from signalpilot.execution.near_entry import (
     FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
     is_stop_or_tp_leg,
     near_entry_skip_reason,
+    limit_rest_entry_allowed,
     price_is_near_entry,
     signal_age_seconds,
 )
@@ -515,6 +516,7 @@ class ExecutionManager:
         if self.config.mode.value != "paper" and self.state != ProcessState.running:
             return {"ok": False, "reason": "not_running"}
         follow = self._follow_api()
+        limit_at_signal = follow and str(self.config.entry.type).lower() == "limit"
         if not self.reconciled and not follow:
             return {"ok": False, "reason": "awaiting_reconcile"}
         if not self.emergency.allows_new_entries():
@@ -563,14 +565,17 @@ class ExecutionManager:
             # Unfilled entry already reserved for this signal: do not open a second one.
             return {"ok": True, "reason": "already_open"}
 
-        near_reason = self._near_entry_block_reason(signal, symbol, follow=follow)
+        near_reason = self._near_entry_block_reason(signal, symbol, follow=follow, limit_at_signal=limit_at_signal)
         if near_reason:
             return {"ok": False, "reason": near_reason}
 
         occupied_ids, symbol_counts = self._entry_occupancy()
         equity_pre = float(self.adapter.fetch_balance_quote("USDT"))
         self.risk_guard.observe_equity(equity_pre)
-        entry_ref_pre = self._live_entry_ref(signal, symbol) or self._entry_ref(signal)
+        if limit_at_signal:
+            entry_ref_pre = self._entry_ref(signal) or self._live_entry_ref(signal, symbol)
+        else:
+            entry_ref_pre = self._live_entry_ref(signal, symbol) or self._entry_ref(signal)
         ok, reason = self.risk_guard.can_open_new(
             open_positions=len(occupied_ids),
             book=self.sizer.book,
@@ -708,7 +713,12 @@ class ExecutionManager:
 
         # Prefer adapter-level idempotency (paper / ccxt reconcile).
         order_type = self.config.entry.type
-        price = entry_ref if order_type == "limit" else None
+        if limit_at_signal:
+            price = self._entry_ref(signal)
+        elif order_type == "limit":
+            price = entry_ref
+        else:
+            price = None
         if price is not None and info is not None:
             if live_like and not (getattr(info, "price_increment", None) or getattr(info, "price_step", None)):
                 self.sizer.close(signal.id)
@@ -2540,8 +2550,20 @@ class ExecutionManager:
             counts[sym] = counts.get(sym, 0) + 1
         return ids, counts
 
+    def _near_entry_grace_seconds(self) -> int:
+        if str(self.config.entry.type).lower() == "limit":
+            unfilled = int(getattr(self.config.entry, "unfilled_timeout_seconds", 0) or 0)
+            if unfilled > 0:
+                return max(FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS, unfilled)
+        return FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS
+
     def _near_entry_block_reason(
-        self, signal: NormalizedSignal, symbol: str, *, follow: bool
+        self,
+        signal: NormalizedSignal,
+        symbol: str,
+        *,
+        follow: bool,
+        limit_at_signal: bool = False,
     ) -> str | None:
         if not follow:
             if self._entry_price_allowed(signal, symbol):
@@ -2549,12 +2571,15 @@ class ExecutionManager:
             return "price_outside_entry_zone"
         try:
             last = float(self.adapter.fetch_ticker(symbol).get("last") or 0.0)
-            ok, reason = price_is_near_entry(
-                signal,
-                last,
-                max_slippage_pct=self.config.entry.max_slippage_pct,
-                max_adverse_r=self.config.entry.max_adverse_r,
-            )
+            if limit_at_signal or str(self.config.entry.type).lower() == "limit":
+                ok, reason = limit_rest_entry_allowed(signal, last)
+            else:
+                ok, reason = price_is_near_entry(
+                    signal,
+                    last,
+                    max_slippage_pct=self.config.entry.max_slippage_pct,
+                    max_adverse_r=self.config.entry.max_adverse_r,
+                )
         except Exception:
             ok, reason = False, "entry_price_unavailable"
         if ok:
@@ -2562,7 +2587,7 @@ class ExecutionManager:
         return near_entry_skip_reason(
             reason or "price_not_near_entry",
             age_seconds=signal_age_seconds(signal),
-            grace_seconds=FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
+            grace_seconds=self._near_entry_grace_seconds(),
         )
 
     def _apply_free_margin_fit(
