@@ -70,23 +70,32 @@ def test_volatile_fields_do_not_change_hash_or_key() -> None:
     assert c.raw_hash() != a.raw_hash()
 
 
-def test_near_entry_recheck_is_paced_and_reuses_one_queue_row(env) -> None:  # type: ignore[no-untyped-def]
+def test_after_max_age_not_near_does_not_recheck_on_poll(env) -> None:  # type: ignore[no-untyped-def]
     mgr, poller, events, clock = env
     poller.process_signal(_sig())
     assert [e.kind for e in events] == ["SignalOpened"]
     _reject(mgr, _sig(), "price_not_near_entry_after_max_age")
     assert _queue_rows(mgr)[0][1] == "rejected"
-    # Next polls: site bumped updated_at only, re-check slot not due yet.
+    clock["t"] += timedelta(minutes=30)
+    poller.process_signal(_sig("2026-12-02T10:30:00+00:00"))
+    assert len(events) == 1
+    assert _queue_rows(mgr)[0][1] == "rejected"
+
+
+def test_near_entry_before_max_age_still_paced(env) -> None:  # type: ignore[no-untyped-def]
+    mgr, poller, events, clock = env
+    poller.process_signal(_sig())
+    _reject(mgr, _sig(), "price_not_near_entry")
+    assert len(_queue_rows(mgr)) == 1
     for i in range(1, 3):
         clock["t"] += timedelta(seconds=15) if i == 1 else timedelta(seconds=5)
         poller.process_signal(_sig(f"2026-12-02T10:00:{i:02d}+00:00"))
     assert len(events) == 1
-    clock["t"] += timedelta(seconds=15)  # 35s later: re-check (price may be back)
+    clock["t"] += timedelta(seconds=15)
     poller.process_signal(_sig("2026-12-02T10:00:40+00:00"))
     assert [e.kind for e in events] == ["SignalOpened", "SignalOpened"]
     rows = _queue_rows(mgr)
     assert len(rows) == 1 and rows[0][1] == "pending"
-    # Price came back: entry succeeds on the same row.
     mgr._finalize_entry_attempt(_sig(), {"ok": True})
     assert _queue_rows(mgr) == [(rows[0][0], "done")]
 

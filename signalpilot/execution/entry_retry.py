@@ -19,6 +19,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
+from signalpilot.execution.near_entry import _AFTER_MAX_AGE
+
 NEAR_RECHECK_SECONDS = 30.0
 FUNDS_BASE_SECONDS = 60.0
 FUNDS_MAX_SECONDS = 1800.0
@@ -53,6 +55,9 @@ CREATE TABLE IF NOT EXISTS entry_recheck (
 def recheck_policy(reason: str | None) -> str | None:
     text = str(reason or "").strip().lower()
     if not text:
+        return None
+    # After the grace window, not-near is terminal until the site changes levels or closes.
+    if text.endswith(_AFTER_MAX_AGE):
         return None
     if text.startswith(_NEAR_PREFIXES):
         return "near"
