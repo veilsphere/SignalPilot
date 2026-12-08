@@ -104,6 +104,36 @@ def correlation_cluster(symbol: str | None) -> str | None:
     return _CLUSTER_BY_BASE.get(base, "alt_beta")
 
 
+def is_usdt_swap_context(
+    signal: NormalizedSignal,
+    exchange_market_type: str | None,
+) -> bool:
+    """True when portfolio / pre-trade should apply futures stop-distance caps."""
+    mt = signal.market_type
+    if mt == "usdt_swap":
+        return True
+    if mt == "spot":
+        return False
+    return str(exchange_market_type or "").strip().lower() == "usdt_swap"
+
+
+def stop_distance_max_pct(
+    risk: RiskConfig,
+    safety: SafetyConfig | None,
+    signal: NormalizedSignal,
+    *,
+    exchange_market_type: str | None = None,
+) -> float:
+    """Binding |entry-stop|/entry cap in %. Spot default 6%; futures up to usdt_swap cap."""
+    if is_usdt_swap_context(signal, exchange_market_type):
+        if safety is not None:
+            return float(safety.stop_distance_max_pct_usdt_swap)
+        return float(risk.max_stop_distance_pct_usdt_swap)
+    if safety is not None:
+        return float(safety.stop_distance_max_pct)
+    return float(risk.max_stop_distance_pct)
+
+
 def stop_distance_pct(signal: NormalizedSignal, entry_ref: float | None = None) -> float | None:
     entry = entry_ref
     if entry is None:
@@ -204,10 +234,12 @@ class PortfolioEntryGuard:
         risk: RiskConfig,
         safety: SafetyConfig | None = None,
         *,
+        exchange_market_type: str = "spot",
         state: PortfolioGuardState | None = None,
     ) -> None:
         self.risk = risk
         self.safety = safety
+        self.exchange_market_type = exchange_market_type
         self.state = state or PortfolioGuardState()
 
     def check(
@@ -251,10 +283,11 @@ class PortfolioEntryGuard:
                 return False, "max_positions_per_strategy"
 
         dist = stop_distance_pct(signal, entry_ref=entry_ref)
-        max_dist = (
-            float(self.safety.stop_distance_max_pct)
-            if self.safety is not None
-            else float(self.risk.max_stop_distance_pct)
+        max_dist = stop_distance_max_pct(
+            self.risk,
+            self.safety,
+            signal,
+            exchange_market_type=self.exchange_market_type,
         )
         if dist is None:
             return False, "missing_sl"

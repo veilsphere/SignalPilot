@@ -8,6 +8,7 @@ from typing import Any
 
 from signalpilot.config import AppConfig
 from signalpilot.execution.near_entry import adverse_tolerance_pct, entry_reference_price
+from signalpilot.risk.portfolio_guards import stop_distance_max_pct
 from signalpilot.risk.sizing import SizingResult
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
@@ -57,7 +58,13 @@ def check_pre_trade(
     if signal.side == "short" and stop <= entry:
         return "invalid_stop"
     dist_pct = abs(entry - stop) / entry * 100.0
-    if dist_pct < safety.stop_distance_min_pct or dist_pct > safety.stop_distance_max_pct:
+    max_dist = stop_distance_max_pct(
+        config.risk,
+        safety,
+        signal,
+        exchange_market_type=config.exchange.market_type,
+    )
+    if dist_pct < safety.stop_distance_min_pct or dist_pct > max_dist:
         return "invalid_stop"
     last: float | None = None
     try:

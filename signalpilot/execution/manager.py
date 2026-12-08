@@ -133,7 +133,12 @@ class ExecutionManager:
         self.conn = conn
         self.state: ProcessState = ProcessState.stopped
         self.sizer = PositionSizer(config=config.sizing, leverage=config.leverage)
-        self.risk_guard = risk_guard or RiskGuard(conn, config.risk, safety=config.safety)
+        self.risk_guard = risk_guard or RiskGuard(
+            conn,
+            config.risk,
+            safety=config.safety,
+            exchange_market_type=config.exchange.market_type,
+        )
         self._strategy_by_signal: dict[str, str | None] = {}
         self.emergency = EmergencyEngine(conn)
         self.regime = MarketRegimeConsumer(conn)

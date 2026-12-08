@@ -83,6 +83,35 @@ def test_stop_distance_cap() -> None:
     assert stop_distance_pct(wide) == 10.0
 
 
+def test_stop_distance_cap_usdt_swap_allows_designed_futures_stops() -> None:
+    risk = RiskConfig()
+    safety = SafetyConfig(stop_distance_max_pct=6.0, stop_distance_max_pct_usdt_swap=15.0)
+    guard = PortfolioEntryGuard(risk, safety, exchange_market_type="usdt_swap")
+    wide = _sig(
+        "a",
+        "ARB/USDT",
+        entry=100.0,
+        sl=88.1,
+        market_type="usdt_swap",
+    )  # 11.9%
+    book = OpenBookSnapshot(frozenset(), {}, {})
+    ok, reason = guard.check(wide, book=book, equity=1000.0)
+    assert ok is True and reason is None
+    too_wide = _sig("b", "ARB/USDT", entry=100.0, sl=84.0, market_type="usdt_swap")  # 16%
+    ok2, reason2 = guard.check(too_wide, book=book, equity=1000.0)
+    assert ok2 is False and reason2 == "stop_distance_too_wide"
+
+
+def test_stop_distance_cap_spot_signal_on_swap_exchange_stays_tight() -> None:
+    risk = RiskConfig()
+    safety = SafetyConfig(stop_distance_max_pct=6.0, stop_distance_max_pct_usdt_swap=15.0)
+    guard = PortfolioEntryGuard(risk, safety, exchange_market_type="usdt_swap")
+    spot_wide = _sig("a", "CRV/USDT", entry=100.0, sl=90.0, market_type="spot")  # 10%
+    book = OpenBookSnapshot(frozenset(), {}, {})
+    ok, reason = guard.check(spot_wide, book=book, equity=1000.0)
+    assert ok is False and reason == "stop_distance_too_wide"
+
+
 def test_max_per_strategy_and_entries_per_hour() -> None:
     risk = RiskConfig(
         max_positions_per_strategy=2, max_entries_per_hour=2, max_concurrent_positions=5

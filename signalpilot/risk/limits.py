@@ -132,6 +132,7 @@ class RiskGuard:
         config: RiskConfig,
         *,
         safety: SafetyConfig | None = None,
+        exchange_market_type: str = "spot",
     ) -> None:
         self.conn = conn
         self.config = config
@@ -164,6 +165,7 @@ class RiskGuard:
         self.portfolio = PortfolioEntryGuard(
             config,
             safety,
+            exchange_market_type=exchange_market_type,
             state=PortfolioGuardState(
                 day_anchor_iso=persisted.day_anchor_iso,
                 day_start_equity=persisted.day_start_equity,

@@ -59,6 +59,9 @@ risk:
   daily_loss_limit_pct: 3
   max_drawdown_pct: 10
   max_stop_distance_pct: 6
+  # USDT-M futures only (when exchange.market_type or signal is usdt_swap).
+  # Wider stops are OK: risk_pct sizing shrinks qty so dollar risk stays capped.
+  max_stop_distance_pct_usdt_swap: 15
   on_daily_limit: stop_new
   flatten_on_kill: false
   cooldown_seconds_after_sl: 0
@@ -120,6 +123,7 @@ safety:
   max_total_notional_x_equity: 3.0
   stop_distance_min_pct: 0.05
   stop_distance_max_pct: 6.0
+  stop_distance_max_pct_usdt_swap: 15.0
   validate_at_startup: true
 
 # Periodic lifecycle reconciliation (missed entries, venue drift, protection gaps).

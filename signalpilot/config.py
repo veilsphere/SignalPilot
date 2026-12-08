@@ -107,8 +107,11 @@ class RiskConfig(BaseModel):
     daily_loss_limit_pct: float = Field(default=3.0, ge=0.0)
     weekly_loss_limit_pct: float = Field(default=5.0, ge=0.0)
     max_drawdown_pct: float = Field(default=10.0, ge=0.0)
-    # Hard cap on |entry-stop|/entry; also mirrored on safety.stop_distance_max_pct.
+    # Hard cap on |entry-stop|/entry for spot (and non-swap signals); mirrored on
+    # safety.stop_distance_max_pct. USDT-M futures use max_stop_distance_pct_usdt_swap
+    # (wider stops OK: risk_pct sizing shrinks qty so $ risk stays capped).
     max_stop_distance_pct: float = Field(default=6.0, gt=0.0, le=100.0)
+    max_stop_distance_pct_usdt_swap: float = Field(default=15.0, gt=0.0, le=100.0)
     on_daily_limit: Literal["stop_new", "flatten"] = "stop_new"
     flatten_on_kill: bool = False
     cooldown_seconds_after_sl: int = Field(default=0, ge=0)
@@ -245,6 +248,8 @@ class SafetyConfig(BaseModel):
     max_total_notional_x_equity: float = Field(default=3.0, gt=0.0)
     stop_distance_min_pct: float = Field(default=0.05, gt=0.0, le=100.0)
     stop_distance_max_pct: float = Field(default=6.0, gt=0.0, le=100.0)
+    # Pre-trade + portfolio guard cap for usdt_swap (exchange or signal market_type).
+    stop_distance_max_pct_usdt_swap: float = Field(default=15.0, gt=0.0, le=100.0)
     validate_at_startup: bool = True
 
 
