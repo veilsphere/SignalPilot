@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import logging
+import time
 from pathlib import Path
 from dataclasses import replace
 from typing import Any
@@ -11,7 +13,8 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from signalpilot.config import AppConfig
+from signalpilot.analytics.exchange_pnl import venue_positions_by_display
+from signalpilot.config import AppConfig, Mode
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
 from signalpilot.envfile import load_env_file, read_env_map
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
@@ -400,12 +403,6 @@ def _status_payload(request: Request) -> dict[str, Any]:
         kill_reason = risk.reason
         glance = operator_glance(conn, cfg=cfg, bot=bot, killed=killed)
         stats = beginner_stats(conn, session_pnl=pnl)
-        result_tiles = simple_result_tiles(
-            conn,
-            session_pnl=pnl,
-            stats=stats,
-            open_positions=len(positions),
-        )
         signal_cards = build_signal_cards(conn, limit=50)
         perf_view = build_performance_view(
             conn,
@@ -414,6 +411,23 @@ def _status_payload(request: Request) -> dict[str, Any]:
             stats=stats,
             positions=positions,
             orders=orders,
+        )
+        if perf_view.use_exchange_pnl and perf_view.exchange_synced:
+            stats = {
+                **stats,
+                "total_profit": perf_view.total_profit or 0.0,
+                "total_loss": perf_view.total_loss or 0.0,
+                "tp_hits": perf_view.tp_hits,
+                "has_history": perf_view.has_history,
+            }
+        tile_pnl = perf_view.session_pnl if perf_view.session_pnl is not None else pnl
+        if perf_view.use_exchange_pnl and perf_view.exchange_synced and perf_view.session_pnl is not None:
+            pnl = perf_view.session_pnl  # real exchange realized PnL (display only)
+        result_tiles = simple_result_tiles(
+            conn,
+            session_pnl=tile_pnl,
+            stats=stats,
+            open_positions=len(positions),
         )
     finally:
         conn.close()
@@ -445,10 +459,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         masks=masks,
         cfg=cfg,
     )
-    win_rate: float | None = None
-    taken = int(stats.get("signals_taken") or 0)
-    if stats.get("has_history") and taken > 0:
-        win_rate = float(stats.get("tp_hits") or 0) / taken * 100.0
+    win_rate = perf_view.win_rate
     return {
         "cfg": cfg,
         "bot": bot,
@@ -1840,6 +1851,101 @@ def tickers_partial(request: Request) -> Any:
         "partials/header_tickers.html",
         _ctx(request, header_tickers=fetch_header_tickers()),
     )
+
+
+@router.get("/partials/positions-live-pnl", response_class=HTMLResponse, response_model=None)
+def positions_live_pnl_partial(request: Request) -> Any:
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    lang = _lang(request)
+    _, config_path, data_dir = _paths(request)
+    cfg = load_app_config(config_path if config_path.is_file() else None)
+    dash = '<span class="muted" title="{title}">—</span>'
+    if cfg.mode != Mode.live:
+        title = html.escape(t("upnl_unavailable_paper", lang))
+        body = dash.format(title=title)
+        return HTMLResponse(body + '<span id="upnl-total" hx-swap-oob="true" class="muted">—</span>')
+
+    now = time.monotonic()
+    cache: dict[str, Any] = getattr(request.app.state, "positions_live_cache", {})
+    cache_key = f"{cfg.exchange.name}:{cfg.exchange.market_type}"
+    hit = cache.get(cache_key)
+    venue_by_sym: dict[str, dict[str, Any]] | None = None
+    fetch_err: str | None = None
+    if hit and now - hit[0] < 10.0:
+        venue_by_sym = hit[1]
+        fetch_err = hit[2]
+    else:
+        load_env_file(request.app.state.env_path)
+        adapter: Any = None
+        try:
+            secrets = load_secrets(require_mtb=False)
+            adapter = create_adapter(cfg, secrets)
+            adapter.connect()
+            venue_by_sym = venue_positions_by_display(adapter)
+        except Exception as exc:  # noqa: BLE001
+            fetch_err = f"{type(exc).__name__}: {exc}"
+            venue_by_sym = None
+        finally:
+            if adapter is not None:
+                try:
+                    adapter.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        cache[cache_key] = (now, venue_by_sym, fetch_err)
+        request.app.state.positions_live_cache = cache
+
+    conn = db_conn_for_cfg(cfg, data_dir)
+    try:
+        positions = storage.list_open_positions(conn)
+    finally:
+        conn.close()
+
+    if fetch_err or venue_by_sym is None:
+        title = html.escape(t("upnl_unavailable_error", lang))
+        parts = [dash.format(title=title)]
+        parts.append(
+            '<span id="upnl-total" hx-swap-oob="true" class="muted" title="'
+            + title
+            + '">—</span>'
+        )
+        return HTMLResponse("".join(parts))
+
+    total = 0.0
+    parts: list[str] = []
+    for p in positions:
+        sid = html.escape(str(p.get("signal_id") or ""))
+        sym = str(p.get("symbol") or "")
+        row = venue_by_sym.get(sym)
+        if not row:
+            parts.append(
+                f'<span id="upnl-{sid}" hx-swap-oob="true" class="muted" title="'
+                f'{html.escape(t("upnl_unavailable_error", lang))}">—</span>'
+            )
+            continue
+        upnl = float(row.get("unrealisedPnl") or row.get("unrealizedPnl") or 0.0)
+        total += upnl
+        mark = float(row.get("markPrice") or 0.0)
+        css = "pnl-pos" if upnl >= 0 else "pnl-neg"
+        sign = "+" if upnl >= 0 else "−"
+        val = f"{sign}{abs(upnl):.4f} USDT"
+        mark_html = (
+            f' <small class="muted tabular-nums" dir="ltr">@ {mark:.6g}</small>'
+            if mark > 0
+            else ""
+        )
+        parts.append(
+            f'<span id="upnl-{sid}" hx-swap-oob="true" class="pnl-pill {css}" dir="ltr">'
+            f"{html.escape(val)}{mark_html}</span>"
+        )
+    t_css = "pnl-pos" if total >= 0 else "pnl-neg"
+    t_sign = "+" if total >= 0 else "−"
+    parts.append(
+        f'<span id="upnl-total" hx-swap-oob="true" class="tabular-nums {t_css}" dir="ltr">'
+        f"{t_sign}{abs(total):.4f} USDT</span>"
+    )
+    return HTMLResponse("".join(parts))
 
 
 @router.get("/partials/session-pnl", response_class=HTMLResponse, response_model=None)

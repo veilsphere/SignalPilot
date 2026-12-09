@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from signalpilot.analytics.exchange_pnl import realized_summary, series_to_json, tp_stats
 from signalpilot.config import AppConfig, Mode
 from signalpilot.gui.orders_view import live_open_orders
 from signalpilot.gui.overview_data import beginner_stats
@@ -37,6 +38,18 @@ class PerformanceView:
     balance_amount: float | None
     balance_label_key: str | None
     balance_unavailable: bool
+    exchange_synced: bool = True
+    last_sync_error: str | None = None
+    session_trade_count: int | None = None
+    first_close_at: str | None = None
+    week_n: int = 0
+    week_no_closes: bool = False
+    pnl_series_json: str | None = None
+    overview_daily: tuple[dict[str, Any], ...] = ()
+    overview_hourly: tuple[dict[str, Any], ...] = ()
+    use_exchange_pnl: bool = False
+    total_profit: float | None = None
+    total_loss: float | None = None
 
 
 def _optional_text(value: Any) -> str | None:
@@ -44,6 +57,14 @@ def _optional_text(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _uses_exchange_pnl(cfg: AppConfig) -> bool:
+    return (
+        cfg.mode == Mode.live
+        and cfg.exchange.name == "kucoin"
+        and cfg.exchange.market_type == "usdt_swap"
+    )
 
 
 def load_risk_updated_at(conn: Any) -> str | None:
@@ -76,7 +97,8 @@ def build_performance_view(
     raw_session = float(risk.session_realized_pnl or 0.0)
     if stats is None:
         stats = beginner_stats(conn, session_pnl=raw_session)
-    has_history = bool(stats.get("has_history"))
+    use_exchange = _uses_exchange_pnl(cfg)
+
     if positions is None:
         positions = storage.list_open_positions(conn)
     if orders is None:
@@ -87,12 +109,58 @@ def build_performance_view(
     notional = float(registry.total_notional_usdt())
 
     taken = int(stats.get("signals_taken") or 0)
+    exchange_synced = True
+    last_sync_error: str | None = None
+    session_trade_count: int | None = None
+    first_close_at: str | None = None
+    week_n = 0
+    week_no_closes = False
+    pnl_series_json: str | None = None
+    overview_daily: tuple[dict[str, Any], ...] = ()
+    overview_hourly: tuple[dict[str, Any], ...] = ()
     win_rate: float | None = None
-    if has_history and taken > 0:
-        win_rate = float(stats.get("tp_hits") or 0) / taken * 100.0
-
+    tp_hits = int(stats.get("tp_hits") or 0)
+    has_history = bool(stats.get("has_history"))
+    total_profit: float | None = None
+    total_loss: float | None = None
+    session_pnl: float | None = raw_session if has_history else None
     week_anchor = _optional_text(risk.week_anchor_iso)
     week_pnl = float(risk.week_realized_pnl or 0.0) if week_anchor else None
+
+    if use_exchange:
+        summary = realized_summary(conn)
+        tps = tp_stats(conn)
+        exchange_synced = bool(summary.get("synced"))
+        last_sync_error = _optional_text(summary.get("last_sync_error"))
+        overview_daily = tuple(summary.get("daily") or ())
+        overview_hourly = tuple(summary.get("hourly") or ())
+        tp_hits = int(tps.get("tp_fills") or 0)
+        win_rate = tps.get("tp_hit_rate")
+        if win_rate is not None:
+            win_rate = float(win_rate)
+        if exchange_synced:
+            n_closed = int(summary.get("n") or 0)
+            has_history = bool(n_closed or has_history)
+            week_n = int(summary.get("week_n") or 0)
+            week_no_closes = week_n == 0
+            week_anchor = _optional_text(summary.get("week_start")) or week_anchor
+            week_pnl = float(summary.get("week_pnl") or 0.0)
+            if n_closed:
+                session_pnl = float(summary.get("total_pnl") or 0.0)
+                session_trade_count = n_closed
+                first_close_at = _optional_text(summary.get("first_close_at"))
+                total_profit = float(summary.get("profit_sum") or 0.0)
+                total_loss = abs(float(summary.get("loss_sum") or 0.0))
+            series = summary.get("series") or []
+            if series:
+                pnl_series_json = series_to_json(series)
+        else:
+            session_pnl = None
+            week_pnl = None
+            has_history = False
+
+    elif has_history and taken > 0:
+        win_rate = float(stats.get("tp_hits") or 0) / taken * 100.0
 
     equity = risk.equity_high_water
     equity_hw = float(equity) if equity is not None else None
@@ -108,7 +176,7 @@ def build_performance_view(
 
     return PerformanceView(
         has_history=has_history,
-        session_pnl=raw_session if has_history else None,
+        session_pnl=session_pnl,
         week_pnl=week_pnl,
         week_anchor=week_anchor,
         notional=notional,
@@ -118,7 +186,7 @@ def build_performance_view(
         win_rate=win_rate,
         signals_taken=taken,
         signals_skipped=int(stats.get("signals_skipped") or 0),
-        tp_hits=int(stats.get("tp_hits") or 0),
+        tp_hits=tp_hits,
         updated_iso=load_risk_updated_at(conn),
         killed=bool(risk.killed),
         kill_reason=_optional_text(risk.reason),
@@ -129,4 +197,16 @@ def build_performance_view(
         balance_amount=bal_amount,
         balance_label_key=bal_key,
         balance_unavailable=bal_unavail,
+        exchange_synced=exchange_synced,
+        last_sync_error=last_sync_error,
+        session_trade_count=session_trade_count,
+        first_close_at=first_close_at,
+        week_n=week_n,
+        week_no_closes=week_no_closes,
+        pnl_series_json=pnl_series_json,
+        overview_daily=overview_daily,
+        overview_hourly=overview_hourly,
+        use_exchange_pnl=use_exchange,
+        total_profit=total_profit,
+        total_loss=total_loss,
     )

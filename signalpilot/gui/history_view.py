@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+from signalpilot.analytics.exchange_pnl import history_pnl_summary, pnl_by_signal
 from signalpilot.gui.pagination import build_pager_context, page_bounds
 from signalpilot.gui.symbol_icons import icon_url
 
@@ -55,6 +56,12 @@ def closed_positions_page(
         r["never_filled"] = filled <= 0
         r["icon_url"] = icon_url(str(r.get("symbol") or ""))
         rows.append(r)
+    summary = history_pnl_summary(conn, rows)
+    pnl_map = summary.get("by_signal") or pnl_by_signal(
+        conn, [str(r["signal_id"]) for r in rows]
+    )
+    for r in rows:
+        r["exchange_pnl"] = pnl_map.get(str(r["signal_id"]))
     pager = build_pager_context(
         base_path="/system/positions",
         page=page,
@@ -62,7 +69,12 @@ def closed_positions_page(
         total=total,
         query={"tab": "history"},
     )
-    return {"history_rows": rows, "history_total": total, **pager}
+    return {
+        "history_rows": rows,
+        "history_total": total,
+        "history_pnl_summary": summary,
+        **pager,
+    }
 
 
 def queue_signal_counts(conn: sqlite3.Connection) -> list[dict[str, Any]]:

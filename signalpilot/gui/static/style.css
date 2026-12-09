@@ -876,6 +876,14 @@ body.sp-login-guest { margin: 0; min-height: 100vh; background: var(--bg0); }
 
 .pnl-pos { color: var(--long); }
 .pnl-neg { color: var(--short); }
+.pnl-pill {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
 .side-long, .side-buy { color: var(--long); font-weight: 600; }
 .side-short, .side-sell { color: var(--short); font-weight: 600; }
 

@@ -2,7 +2,7 @@
   {% for chip in pro_chips %}
   <div class="pro-summary-chip{% if chip.modifier %} {{ chip.modifier }}{% endif %}">
     <span class="pro-summary-label">{{ chip.label }}</span>
-    <span class="pro-summary-value tabular-nums">{{ chip.value }}</span>
+    <span class="pro-summary-value tabular-nums"{% if chip.value_id %} id="{{ chip.value_id }}"{% endif %}>{{ chip.value }}</span>
   </div>
   {% endfor %}
 </div>

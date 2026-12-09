@@ -128,31 +128,67 @@
     return pnl;
   }
 
+  function readExchangeSeries(node) {
+    if (!node) return null;
+    var raw = node.getAttribute("data-series");
+    if (!raw) return null;
+    try {
+      var parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed) || !parsed.length) return null;
+      var out = [];
+      for (var i = 0; i < parsed.length; i++) {
+        var pt = parsed[i];
+        if (!pt || pt.cum_pnl === undefined || pt.cum_pnl === null) continue;
+        var val = parseFloat(pt.cum_pnl);
+        if (isNaN(val)) continue;
+        var ms = pt.t_iso ? Date.parse(pt.t_iso) : NaN;
+        if (isNaN(ms)) ms = i;
+        out.push({ t: ms, v: val, label: pt.t_iso ? String(pt.t_iso).slice(0, 16) : "" });
+      }
+      return out.length ? out : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function initChart(root) {
     var canvas = qs("#pnl-chart", root) || qs("#pnl-chart");
     if (!canvas || typeof window.Chart === "undefined") return;
-    var pnl = readStoredPnl(canvas) ;
-    if (pnl === null) pnl = readStoredPnl(root);
-    if (pnl === null) {
-      if (pnlChart) {
-        try { pnlChart.destroy(); } catch (e) { /* ignore */ }
-        pnlChart = null;
+    var exchangeSeries = readExchangeSeries(canvas) || readExchangeSeries(root);
+  var samples;
+    var labels;
+    var data;
+    if (exchangeSeries) {
+      samples = exchangeSeries;
+      labels = samples.map(function (s) {
+        if (s.label) return s.label.replace("T", " ");
+        return formatSampleTime(s.t);
+      });
+      data = samples.map(function (s) { return s.v; });
+    } else {
+      var pnl = readStoredPnl(canvas);
+      if (pnl === null) pnl = readStoredPnl(root);
+      if (pnl === null) {
+        if (pnlChart) {
+          try { pnlChart.destroy(); } catch (e) { /* ignore */ }
+          pnlChart = null;
+        }
+        return;
       }
-      return;
+      samples = readPnlSamples().filter(function (s) {
+        return s && typeof s.v === "number" && !isNaN(s.v) && typeof s.t === "number";
+      });
+      var now = Date.now();
+      var last = samples.length ? samples[samples.length - 1] : null;
+      if (!last || last.v !== pnl || now - last.t >= 2000) {
+        samples.push({ t: now, v: pnl });
+        writePnlSamples(samples);
+        samples = readPnlSamples();
+      }
+      if (!samples.length) return;
+      labels = samples.map(function (s) { return formatSampleTime(s.t); });
+      data = samples.map(function (s) { return s.v; });
     }
-    var samples = readPnlSamples().filter(function (s) {
-      return s && typeof s.v === "number" && !isNaN(s.v) && typeof s.t === "number";
-    });
-    var now = Date.now();
-    var last = samples.length ? samples[samples.length - 1] : null;
-    if (!last || last.v !== pnl || now - last.t >= 2000) {
-      samples.push({ t: now, v: pnl });
-      writePnlSamples(samples);
-      samples = readPnlSamples();
-    }
-    if (!samples.length) return;
-    var labels = samples.map(function (s) { return formatSampleTime(s.t); });
-    var data = samples.map(function (s) { return s.v; });
     var color = cssVar("--sp-green", cssVar("--accent", "#0c8a6e"));
     var muted = cssVar("--muted", "#526174");
     var grid = cssVar("--line", cssVar("--sp-border", "#dce3eb"));
