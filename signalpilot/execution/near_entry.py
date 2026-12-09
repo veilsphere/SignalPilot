@@ -178,6 +178,53 @@ def _price_past_tp1(signal: NormalizedSignal, price: float) -> bool:
     return False
 
 
+def limit_traded_through(side: str, limit_price: float, mark: float) -> bool:
+    """Resting limit entry will not fill: market moved favorably past the limit."""
+    if side not in ("long", "short") or limit_price <= 0 or mark <= 0:
+        return False
+    if side == "short":
+        return mark < limit_price
+    return mark > limit_price
+
+
+def limit_rest_entry_allowed(
+    signal: NormalizedSignal,
+    last: float,
+) -> tuple[bool, str | None]:
+    """Whether a resting limit at signal entry is allowed (no chase slippage gate)."""
+    try:
+        price = float(last)
+    except (TypeError, ValueError):
+        return False, REASON_PRICE_UNAVAILABLE
+    if price <= 0:
+        return False, REASON_PRICE_UNAVAILABLE
+
+    stop = _resolve_stop(signal)
+    if _price_past_tp1(signal, price):
+        return False, REASON_PAST_TP1
+    if stop is not None and _price_through_stop(signal, price, stop):
+        return False, REASON_NOT_NEAR
+
+    zone = signal.entry_zone
+    if zone is not None:
+        ref = entry_reference_price(signal)
+        if ref is None:
+            return False, REASON_NO_REF
+        try:
+            low, high = float(zone.low), float(zone.high)
+        except (TypeError, ValueError):
+            return False, REASON_OUTSIDE_ZONE
+        if low > high:
+            low, high = high, low
+        if not (low <= ref <= high):
+            return False, REASON_OUTSIDE_ZONE
+        return True, None
+
+    if entry_reference_price(signal) is None:
+        return False, REASON_NO_REF
+    return True, None
+
+
 def price_is_near_entry(
     signal: NormalizedSignal,
     last: float,

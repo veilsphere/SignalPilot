@@ -10,6 +10,7 @@
 
   {% set pro_chips = [
     {"label": t("pro_summary_total"), "value": positions|length, "modifier": "chip-ok" if positions else ""},
+    {"label": t("pro_summary_unrealized"), "value": "—", "modifier": "", "value_id": "upnl-total"},
     {"label": t("label_mode"), "value": t("mode_banner_" ~ cfg.mode.value) if t("mode_banner_" ~ cfg.mode.value) != "mode_banner_" ~ cfg.mode.value else cfg.mode.value},
   ] %}
   {% include "partials/pro_summary_strip.html" %}
@@ -22,6 +23,30 @@
   {% if positions_tab == 'history' %}
   <div class="card table-card pro-table-panel">
     <p class="muted small">{{ t("positions_history_hint") }}</p>
+    {% if history_pnl_summary and history_pnl_summary.matched_n %}
+    <div class="pro-summary-strip" role="status">
+      <div class="pro-summary-chip">
+        <span class="pro-summary-label">{{ t("history_pnl_total") }}</span>
+        <span class="pro-summary-value tabular-nums {% if history_pnl_summary.total_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{{ "%.4f"|format(history_pnl_summary.total_pnl) }}</span>
+      </div>
+      <div class="pro-summary-chip">
+        <span class="pro-summary-label">{{ t("history_pnl_wl") }}</span>
+        <span class="pro-summary-value tabular-nums">{{ history_pnl_summary.wins }}/{{ history_pnl_summary.losses }}</span>
+      </div>
+      {% if history_pnl_summary.win_rate is not none %}
+      <div class="pro-summary-chip">
+        <span class="pro-summary-label">{{ t("history_win_rate") }}</span>
+        <span class="pro-summary-value tabular-nums">{{ "%.1f"|format(history_pnl_summary.win_rate) }}%</span>
+      </div>
+      {% endif %}
+      {% if history_pnl_summary.unmatched_n %}
+      <div class="pro-summary-chip">
+        <span class="pro-summary-label muted">{{ t("history_pnl_unmatched") }}</span>
+        <span class="pro-summary-value tabular-nums">{{ history_pnl_summary.unmatched_n }}</span>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
     {% if history_rows %}
     <div class="table-wrap">
       <table class="data-table sp-responsive-table">
@@ -32,6 +57,7 @@
             <th>{{ t("col_entry") }}</th>
             <th>{{ t("col_filled") }}</th>
             <th>{{ t("positions_col_closed_at") }}</th>
+            <th>{{ t("col_realized_pnl_usdt") }}</th>
             <th>{{ t("col_signal") }}</th>
           </tr>
         </thead>
@@ -46,6 +72,17 @@
               {% else %}<bdi dir="ltr">{{ h.entry_filled|num(group=true) }}</bdi>{% endif %}
             </td>
             <td data-label="{{ t('positions_col_closed_at') }}" class="tabular-nums"><bdi dir="ltr">{{ h.updated_at | format_feed_timestamp }}</bdi></td>
+            <td data-label="{{ t('col_realized_pnl_usdt') }}" class="tabular-nums">
+              {% if h.never_filled %}
+              <span class="muted" title="{{ t('pnl_never_filled_title') }}">—</span>
+              {% elif h.exchange_pnl %}
+              {% set ep = h.exchange_pnl %}
+              {% set tip = t('pnl_row_tooltip').replace('{fee}', '%.4f'|format(ep.trade_fee)).replace('{funding}', '%.4f'|format(ep.funding_fee)).replace('{close}', '%.4f'|format(ep.close_price)) %}
+              <span class="pnl-pill {% if ep.pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" title="{{ tip }}" dir="ltr">{% if ep.pnl >= 0 %}+{% else %}−{% endif %}{{ '%.4f'|format(ep.pnl|abs) }}</span>
+              {% else %}
+              <span class="muted" title="{{ t('pnl_exchange_unmatched_title') }}">—</span>
+              {% endif %}
+            </td>
             <td data-label="{{ t('col_signal') }}"><code class="sp-id" dir="ltr">{{ h.signal_id }}</code></td>
           </tr>
         {% endfor %}
@@ -60,6 +97,7 @@
     {% include "partials/pager.html" %}
   </div>
   {% else %}
+  <div id="positions-upnl-poller" hidden hx-get="/partials/positions-live-pnl" hx-trigger="load, every 10s" hx-swap="none" aria-hidden="true"></div>
   <div class="card table-card pro-table-panel">
     <div class="table-toolbar">
       <h2>{{ t("positions_tab_open") }}</h2>
@@ -81,6 +119,7 @@
             <th data-sort>{{ t("col_side") }}</th>
             <th data-sort data-type="num">{{ t("col_qty") }}</th>
             <th data-sort data-type="num">{{ t("col_entry") }}</th>
+            <th>{{ t("col_unrealized_pnl") }}</th>
             <th data-sort>{{ t("col_has_stop") }}</th>
             <th>{{ t("col_actions") }}</th>
           </tr>
@@ -93,6 +132,7 @@
             <td data-label="{{ t('col_side') }}" class="side-{{ p.side }}">{{ side_badge(p.side) }}</td>
             <td data-label="{{ t('col_qty') }}" class="tabular-nums" data-sort-value="{{ p.qty }}"><bdi dir="ltr">{{ p.qty|num(group=true) }}</bdi></td>
             <td data-label="{{ t('col_entry') }}" class="tabular-nums" data-sort-value="{{ p.entry_price }}"><bdi dir="ltr">{{ p.entry_price|num }}</bdi></td>
+            <td data-label="{{ t('col_unrealized_pnl') }}" class="tabular-nums"><span id="upnl-{{ p.signal_id }}" class="muted">—</span></td>
             <td data-label="{{ t('col_has_stop') }}">
               {% if p.has_stop %}
               <span class="sp-status-chip sp-outcome-entered">{{ t("operator_protected") }}</span>

@@ -25,6 +25,7 @@ SAFE_MAX_ENTRIES_PER_HOUR = 2
 SAFE_MAX_CORRELATED_ALTS = 2
 SAFE_RISK_PCT = 1.0
 SAFE_MAX_STOP_DISTANCE_PCT = 6.0
+SAFE_MAX_STOP_DISTANCE_PCT_USDT_SWAP = 15.0
 SAFE_DAILY_LOSS_LIMIT_PCT = 3.0
 SAFE_MAX_DRAWDOWN_PCT = 10.0
 SAFE_LOSING_STREAK_LIMIT = 3
@@ -146,9 +147,23 @@ def apply_safe_risk_defaults(
         ("daily_loss_limit_pct", risk, "risk", SAFE_DAILY_LOSS_LIMIT_PCT, False),
         ("max_drawdown_pct", risk, "risk", SAFE_MAX_DRAWDOWN_PCT, False),
         ("max_stop_distance_pct", risk, "risk", SAFE_MAX_STOP_DISTANCE_PCT, False),
+        (
+            "max_stop_distance_pct_usdt_swap",
+            risk,
+            "risk",
+            SAFE_MAX_STOP_DISTANCE_PCT_USDT_SWAP,
+            False,
+        ),
         ("losing_streak_limit", risk, "risk", SAFE_LOSING_STREAK_LIMIT, True),
         ("risk_pct", sizing, "sizing", SAFE_RISK_PCT, False),
         ("stop_distance_max_pct", safety, "safety", SAFE_MAX_STOP_DISTANCE_PCT, False),
+        (
+            "stop_distance_max_pct_usdt_swap",
+            safety,
+            "safety",
+            SAFE_MAX_STOP_DISTANCE_PCT_USDT_SWAP,
+            False,
+        ),
     ]
 
     for key, section, section_name, ceiling, as_int in clamps:
@@ -251,7 +266,9 @@ def describe_risk_guards_active(cfg: Any) -> str:
         f"  max_correlated_alts={risk.max_correlated_alts}",
         f"  risk_pct={sizing.risk_pct}",
         f"  max_stop_distance_pct={risk.max_stop_distance_pct} "
-        f"(safety={safety.stop_distance_max_pct})",
+        f"(safety={safety.stop_distance_max_pct}; "
+        f"usdt_swap={risk.max_stop_distance_pct_usdt_swap}/"
+        f"{safety.stop_distance_max_pct_usdt_swap})",
         f"  daily_loss_limit_pct={risk.daily_loss_limit_pct}",
         f"  max_drawdown_pct={risk.max_drawdown_pct}",
         f"  losing_streak={risk.losing_streak_limit}/{risk.losing_streak_pause_hours:g}h",

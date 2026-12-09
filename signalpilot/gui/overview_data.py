@@ -27,8 +27,8 @@ def beginner_stats(conn: sqlite3.Connection, *, session_pnl: float) -> dict[str,
     )
     tp_hits = int(
         conn.execute(
-            "SELECT COUNT(*) AS n FROM orders WHERE leg = 'tp' AND lower(status) IN "
-            "('closed', 'filled', 'done', 'canceled')"
+            "SELECT COUNT(*) AS n FROM orders WHERE leg LIKE 'tp%' AND lower(status) IN "
+            "('closed', 'filled', 'done') AND COALESCE(filled, 0) > 0"
         ).fetchone()["n"]
     )
     total_rows = int(

@@ -90,7 +90,7 @@ reconstructed SL PnL; TP/manual closes often lack exit prices in the event log.
 | Strategy deny / allowlist | deny `154`; empty allowlist = all except deny | Binding under `follow_api` |
 | MTB Guardian / channel | honor `guardian_status` / paused channel when present | Filter reject |
 | Risk sizing | `balance × risk% / SL distance` (existing); default risk **1%** | Unchanged math |
-| Max SL distance | **6%** (`safety.stop_distance_max_pct` + portfolio check) | Reject |
+| Max SL distance | **6%** spot (`safety.stop_distance_max_pct`); **15%** USDT-M (`stop_distance_max_pct_usdt_swap`) | Reject |
 | Max open positions | **5** | Reject |
 | Max per strategy | **2** | Reject |
 | Max new entries / hour | **2** | Reject |

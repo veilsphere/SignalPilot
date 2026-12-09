@@ -688,6 +688,52 @@ def trader_service_cmd(
     start(config=config, i_understand_the_risks=risks, once=once)
 
 
+@app.command("pnl-sync")
+def pnl_sync_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c", help="YAML config path."),
+) -> None:
+    """One-shot exchange realized-PnL sync (KuCoin USDT-M live only)."""
+    from signalpilot.analytics.exchange_pnl import realized_summary, sync_exchange_pnl
+    from signalpilot.gui.operator_context import db_conn_for_cfg
+
+    setup_logging()
+    load_env_file()
+    cfg = _load_cfg(config)
+    if not (
+        cfg.mode == Mode.live
+        and cfg.exchange.name == "kucoin"
+        and cfg.exchange.market_type == "usdt_swap"
+    ):
+        typer.echo("pnl-sync requires live mode with KuCoin USDT perpetual futures.", err=True)
+        raise typer.Exit(code=1)
+    secrets = load_secrets(require_mtb=False)
+    adapter: Any = None
+    conn = db_conn_for_cfg(cfg, cfg.data_dir)
+    try:
+        adapter = create_adapter(cfg, secrets)
+        adapter.connect()
+        result = sync_exchange_pnl(conn, adapter)
+    finally:
+        if adapter is not None:
+            try:
+                adapter.close()
+            except Exception:  # noqa: BLE001
+                pass
+        conn.close()
+    if not result.get("ok"):
+        typer.echo(f"sync failed: {result.get('error')}", err=True)
+        raise typer.Exit(code=1)
+    conn2 = db_conn_for_cfg(cfg, cfg.data_dir)
+    try:
+        summary = realized_summary(conn2)
+    finally:
+        conn2.close()
+    typer.echo(
+        f"ok rows={result.get('rows')} matched_closes={summary.get('n')} "
+        f"total_pnl={summary.get('total_pnl'):.4f}"
+    )
+
+
 @app.command("gui")
 def gui_cmd(
     host: str = typer.Option(

@@ -32,6 +32,9 @@ entry:
   # Cancel unfilled resting entries after N seconds (0 = disabled).
   unfilled_timeout_seconds: 1800
   use_all_entry_levels: false
+  # MYT-40 pilot: re-place resting limits when mark trades through favorably.
+  requote_traded_through_enabled: false
+  requote_traded_through_min_interval_seconds: 600
 
 tp:
   # Local split only — MTB payload portion is ignored (may not sum to 1).
@@ -40,6 +43,8 @@ tp:
 sl:
   move_to_breakeven_after_tp: 1   # after first TP fill; 0 = off
   be_offset_pct: 0
+  auto_be_protect_enabled: false
+  auto_be_protect_at_r: 0.5
   trailing:
     enabled: false
     after_tp: 1
@@ -59,6 +64,9 @@ risk:
   daily_loss_limit_pct: 3
   max_drawdown_pct: 10
   max_stop_distance_pct: 6
+  # USDT-M futures only (when exchange.market_type or signal is usdt_swap).
+  # Wider stops are OK: risk_pct sizing shrinks qty so dollar risk stays capped.
+  max_stop_distance_pct_usdt_swap: 15
   on_daily_limit: stop_new
   flatten_on_kill: false
   cooldown_seconds_after_sl: 0
@@ -123,6 +131,7 @@ safety:
   max_total_notional_x_equity: 3.0
   stop_distance_min_pct: 0.05
   stop_distance_max_pct: 6.0
+  stop_distance_max_pct_usdt_swap: 15.0
   validate_at_startup: true
 
 # Periodic lifecycle reconciliation (missed entries, venue drift, protection gaps).

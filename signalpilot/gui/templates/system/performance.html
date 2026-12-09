@@ -24,17 +24,31 @@
 
   <article class="card pro-panel perf-hero{% if not view.has_history %} is-empty{% elif view.session_pnl is not none and view.session_pnl < 0 %} is-loss{% else %} is-gain{% endif %}" aria-labelledby="perf-session-title">
     <p class="perf-kicker">{{ t("perf_hero_kicker") }}</p>
-    {% if view.has_history and view.session_pnl is not none %}
+    {% if view.use_exchange_pnl and not view.exchange_synced %}
+    <h2 id="perf-session-title" class="perf-hero-empty-title">{{ t("perf_exchange_not_synced") }}</h2>
+    {% if view.last_sync_error %}
+    <p class="muted small">{{ view.last_sync_error }}</p>
+    {% else %}
+    <p class="muted small">{{ t("perf_exchange_sync_pending") }}</p>
+    {% endif %}
+    {% elif view.has_history and view.session_pnl is not none %}
     <h2 id="perf-session-title" class="perf-hero-value tabular-nums {% if view.session_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">
       {{ "%.4f"|format(view.session_pnl) }}
       <span class="perf-hero-unit">USDT</span>
     </h2>
     <p class="perf-hero-label">{{ t("perf_session_pnl") }}</p>
+    {% if view.session_trade_count and view.first_close_at %}
+    <p class="muted small">{{ t("perf_session_subtitle").replace("{n}", view.session_trade_count|string).replace("{first_close_at}", view.first_close_at | format_feed_timestamp) }}</p>
+    {% endif %}
     <ul class="perf-hero-chips">
-      {% if view.week_pnl is not none %}
+      {% if view.week_pnl is not none or view.week_no_closes %}
       <li>
         <span>{{ t("perf_week_pnl") }}</span>
+        {% if view.week_no_closes %}
+        <strong class="muted">{{ t("perf_week_no_closes") }}</strong>
+        {% else %}
         <strong class="tabular-nums {% if view.week_pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{{ "%.4f"|format(view.week_pnl) }}</strong>
+        {% endif %}
         {% if view.week_anchor %}
         <em class="tabular-nums" dir="ltr">{{ t("perf_week_since") }} {{ view.week_anchor }}</em>
         {% endif %}

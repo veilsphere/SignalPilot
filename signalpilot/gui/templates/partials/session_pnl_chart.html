@@ -8,14 +8,16 @@
   hx-sync="this:replace"
   data-has-history="{% if view.has_history %}1{% else %}0{% endif %}"
   {% if view.has_history and view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
+  {% if view.pnl_series_json %}data-series="{{ view.pnl_series_json | e }}"{% endif %}
 >
-  {% if view.has_history and view.session_pnl is not none %}
+  {% if view.has_history and (view.session_pnl is not none or view.pnl_series_json) %}
   <div class="sp-chart-wrap perf-chart-wrap">
     <canvas
       id="pnl-chart"
       height="240"
       data-has-history="1"
-      data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"
+      {% if view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
+      {% if view.pnl_series_json %}data-series="{{ view.pnl_series_json | e }}"{% endif %}
       aria-label="{{ t('equity_chart') }}"
     ></canvas>
   </div>

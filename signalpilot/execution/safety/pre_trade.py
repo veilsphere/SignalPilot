@@ -8,6 +8,7 @@ from typing import Any
 
 from signalpilot.config import AppConfig
 from signalpilot.execution.near_entry import adverse_tolerance_pct, entry_reference_price
+from signalpilot.risk.portfolio_guards import stop_distance_max_pct
 from signalpilot.risk.sizing import SizingResult
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
@@ -57,7 +58,13 @@ def check_pre_trade(
     if signal.side == "short" and stop <= entry:
         return "invalid_stop"
     dist_pct = abs(entry - stop) / entry * 100.0
-    if dist_pct < safety.stop_distance_min_pct or dist_pct > safety.stop_distance_max_pct:
+    max_dist = stop_distance_max_pct(
+        config.risk,
+        safety,
+        signal,
+        exchange_market_type=config.exchange.market_type,
+    )
+    if dist_pct < safety.stop_distance_min_pct or dist_pct > max_dist:
         return "invalid_stop"
     last: float | None = None
     try:
@@ -68,9 +75,14 @@ def check_pre_trade(
         return "ticker_unavailable"
     if last is None:
         return "ticker_unavailable"
+    follow_api = bool(
+        getattr(config.signals, "follow_api", False)
+        or getattr(config.signals, "follow_api_mode", False)
+    )
+    limit_rest = follow_api and str(config.entry.type).lower() == "limit"
     # Adverse deviation is measured vs the signal entry, not the live sizing price.
     signal_ref = entry_reference_price(signal) or entry
-    if _is_adverse(signal, last, signal_ref):
+    if not limit_rest and _is_adverse(signal, last, signal_ref):
         adverse_pct = abs(last - signal_ref) / signal_ref * 100.0
         r_tol = adverse_tolerance_pct(
             signal,

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -107,7 +109,9 @@ def create_app(
     app.state.auth_required = auth_required
     app.state.default_lang = default_lang
     app.state.probe_cache = {}
+    app.state.positions_live_cache = {}
     app.state.telegram_operator = None
+    app.state.pnl_sync_started = False
 
     def _audit_http(action: str, *, detail: str, category: str = "errors") -> None:
         try:
@@ -131,9 +135,64 @@ def create_app(
         except Exception:  # noqa: BLE001
             logger.exception("failed to write http audit")
 
+    def _pnl_sync_loop() -> None:
+        from signalpilot.analytics.exchange_pnl import sync_exchange_pnl
+        from signalpilot.config import Mode
+        from signalpilot.exchange.factory import create_adapter
+        from signalpilot.gui.configio import load_app_config as _load_cfg
+        from signalpilot.gui.operator_context import db_conn_for_cfg as _db
+        from signalpilot.secrets import load_secrets
+
+        while True:
+            try:
+                load_env_file((env_path or (root_path / ".env")).resolve())
+                cfg = _load_cfg(cfg_path if cfg_path.is_file() else None)
+                if (
+                    cfg.mode != Mode.live
+                    or cfg.exchange.name != "kucoin"
+                    or cfg.exchange.market_type != "usdt_swap"
+                ):
+                    time.sleep(300)
+                    continue
+                secrets = load_secrets(require_mtb=False)
+                adapter: Any = None
+                conn = _db(cfg, resolved_data)
+                try:
+                    adapter = create_adapter(cfg, secrets)
+                    adapter.connect()
+                    sync_exchange_pnl(conn, adapter)
+                finally:
+                    if adapter is not None:
+                        try:
+                            adapter.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                    conn.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("background exchange pnl sync: %s", exc)
+            time.sleep(300)
+
+    def _maybe_start_pnl_sync() -> None:
+        if os.environ.get("SIGNALPILOT_DISABLE_PNL_SYNC") == "1":
+            return
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return
+        if getattr(app.state, "pnl_sync_started", False):
+            return
+        app.state.pnl_sync_started = True
+
+        def _delayed_start() -> None:
+            time.sleep(5)
+            _pnl_sync_loop()
+
+        threading.Thread(
+            target=_delayed_start, name="exchange-pnl-sync", daemon=True
+        ).start()
+
     @app.on_event("startup")
     def _telegram_operator_start() -> None:
         _audit_http("gui_start", detail=f"gui bound to {host}", category="system")
+        _maybe_start_pnl_sync()
         from signalpilot.notify.telegram_operator import TelegramOperatorService
 
         svc = TelegramOperatorService(

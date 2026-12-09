@@ -31,13 +31,81 @@
     </div>
   </section>
 </div>
+{% set rep = perf_view %}
 <div class="pro-overview-grid">
-  <section class="card pro-panel pro-report-empty">
+  <section class="card pro-panel{% if not rep.overview_daily %} pro-report-empty{% endif %}">
     <h2>{{ nav_ico('report') }} {{ t("overview_report_7d_title") }}</h2>
+    {% if rep.use_exchange_pnl and not rep.exchange_synced %}
+    <p class="muted">{{ t("overview_pnl_sync_not_ready") }}{% if rep.last_sync_error %} — {{ rep.last_sync_error }}{% endif %}</p>
+    {% elif rep.overview_daily %}
+    <div class="table-wrap">
+      <table class="data-table compact">
+        <thead>
+          <tr>
+            <th>{{ t("overview_7d_col_date") }}</th>
+            <th>{{ t("overview_7d_col_trades") }}</th>
+            <th>{{ t("overview_7d_col_wl") }}</th>
+            <th>{{ t("overview_7d_col_pnl") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% set ns = namespace(tn=0, tp=0.0, tw=0, tl=0) %}
+        {% for d in rep.overview_daily %}
+          {% set ns.tn = ns.tn + d.n %}
+          {% set ns.tp = ns.tp + d.pnl %}
+          {% set ns.tw = ns.tw + d.wins %}
+          {% set ns.tl = ns.tl + d.losses %}
+          <tr>
+            <td dir="ltr">{{ d.date }}</td>
+            <td class="tabular-nums">{{ d.n }}</td>
+            <td class="tabular-nums">{{ d.wins }}/{{ d.losses }}</td>
+            {% if d.n %}<td class="tabular-nums {% if d.pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{% if d.pnl >= 0 %}+{% else %}−{% endif %}{{ "%.4f"|format(d.pnl|abs) }}</td>{% else %}<td class="muted" title="{{ t('report_day_no_closes') }}">—</td>{% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th>{{ t("overview_7d_total") }}</th>
+            <td class="tabular-nums">{{ ns.tn }}</td>
+            <td class="tabular-nums">{{ ns.tw }}/{{ ns.tl }}</td>
+            <td class="tabular-nums {% if ns.tp >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{{ "%.4f"|format(ns.tp) }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    {% else %}
     <p class="muted">{{ t("overview_report_7d_empty") }}</p>
+    {% endif %}
   </section>
-  <section class="card pro-panel pro-report-empty">
+  <section class="card pro-panel{% if not rep.overview_hourly %} pro-report-empty{% endif %}">
     <h2>{{ nav_ico('monitor') }} {{ t("overview_hourly_title") }}</h2>
+    {% if rep.use_exchange_pnl and not rep.exchange_synced %}
+    <p class="muted">{{ t("overview_pnl_sync_not_ready") }}</p>
+    {% elif rep.overview_hourly %}
+    <div class="table-wrap">
+      <table class="data-table compact">
+        <thead>
+          <tr>
+            <th>{{ t("overview_hourly_col_hour") }}</th>
+            <th>{{ t("overview_hourly_col_trades") }}</th>
+            <th>{{ t("overview_hourly_col_pnl") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for h in rep.overview_hourly %}
+          <tr>
+            <td dir="ltr">{{ h.hour_iso | format_feed_timestamp }}</td>
+            <td class="tabular-nums">{{ h.n }}</td>
+            <td class="tabular-nums {% if h.pnl >= 0 %}pnl-pos{% else %}pnl-neg{% endif %}" dir="ltr">{{ "%.4f"|format(h.pnl) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif rep.use_exchange_pnl and rep.exchange_synced %}
+    <p class="muted">{{ t("overview_hourly_no_closes_24h") }}</p>
+    {% else %}
     <p class="muted">{{ t("overview_hourly_empty") }}</p>
+    {% endif %}
   </section>
 </div>
