@@ -43,7 +43,10 @@ class FakeAdapter:
         self.calls.append(("fetch_order", {"cid": client_order_id}))
         if self.raise_fetch is not None:
             raise self.raise_fetch
-        return self.orders.get(client_order_id or "")
+        found = self.orders.get(client_order_id or "")
+        if found is None and oid:
+            found = self.orders.get(oid)
+        return found
 
     def fetch_open_orders(self, symbol: str | None = None) -> list[dict[str, Any]]:
         self.calls.append(("fetch_open_orders", {"symbol": symbol}))
@@ -60,21 +63,33 @@ class FakeAdapter:
         return {"id": "x", "status": "closed", "filled": amount}
 
     def cancel_order(self, oid, symbol=None, **kw):  # type: ignore[no-untyped-def]
-        self.calls.append(("cancel_order", {"cid": kw.get("client_order_id")}))
+        cid = kw.get("client_order_id")
+        self.calls.append(("cancel_order", {"cid": cid}))
+        key = str(cid or oid or "")
+        if key and key in self.orders:
+            self.orders[key] = {**self.orders[key], "status": "cancelled"}
         return {}
 
     def place_protective_stop(self, symbol, side, amount, stop_price, **kw):  # type: ignore[no-untyped-def]
-        self.calls.append(("stop", {"amount": amount, "price": stop_price, "cid": kw.get("client_order_id")}))
+        cid = kw.get("client_order_id")
+        self.calls.append(("stop", {"amount": amount, "price": stop_price, "cid": cid}))
         if self.fail_stop:
             raise RuntimeError("stop rejected")
-        return {"id": f"ex-{kw.get('client_order_id')}", "status": "open"}
+        ack = {"id": f"ex-{cid}", "status": "open", "clientOrderId": cid}
+        if cid:
+            self.orders[str(cid)] = ack
+        return ack
 
     def place_take_profit(self, symbol, side, amount, price, **kw):  # type: ignore[no-untyped-def]
-        self.calls.append(("tp", {"amount": amount, "price": price, "cid": kw.get("client_order_id")}))
+        cid = kw.get("client_order_id")
+        self.calls.append(("tp", {"amount": amount, "price": price, "cid": cid}))
         self._tp_n += 1
         if self.fail_tp_after is not None and self._tp_n > self.fail_tp_after:
             raise RuntimeError("tp rejected")
-        return {"id": f"ex-{kw.get('client_order_id')}", "status": "open"}
+        ack = {"id": f"ex-{cid}", "status": "open", "clientOrderId": cid}
+        if cid:
+            self.orders[str(cid)] = ack
+        return ack
 
     def names(self) -> list[str]:
         return [c[0] for c in self.calls]
@@ -366,8 +381,11 @@ def test_risk_book_rehydrated_from_db(env) -> None:  # type: ignore[no-untyped-d
     _queue(mgr, _sig("s2", sl=90.0, initial_sl=90.0))
     _resting_entry(mgr, sid="s2", qty=1.0)
     assert mgr.rehydrate_risk_book() == 2
-    assert mgr.sizer.book.get("s1").open_risk_usdt == pytest.approx(10.0)
-    assert mgr.sizer.book.get("s2").open_risk_usdt == pytest.approx(10.0)
+    # Rehydrate credits adverse stop distance plus modeled round-trip costs
+    # (fee 0.1% * 2 + slippage 0.05% = 0.25% of notional).
+    fee = 0.0025
+    assert mgr.sizer.book.get("s1").open_risk_usdt == pytest.approx(10.0 + 100.0 * 2.0 * fee)
+    assert mgr.sizer.book.get("s2").open_risk_usdt == pytest.approx(10.0 + 100.0 * 1.0 * fee)
     assert mgr.rehydrate_risk_book() == 0  # idempotent
 
 
@@ -547,9 +565,10 @@ def test_reduce_resizes_tps_and_stop_new_before_old(env) -> None:  # type: ignor
     res = mgr.handle_reduce(_sig(), reduce_pct=50.0)
     assert res["ok"] and res["remaining_qty"] == 3.0
     names = ad.names()
-    # per group, every new order is placed before any old one is cancelled
+    # per group, every new order is placed before any old one is cancelled.
+    # Stop replacement also fetches the new SL so a local-only row cannot cancel the old stop.
     assert names == ["create_order", "tp", "tp", "tp", "cancel_order", "cancel_order", "cancel_order",
-                     "stop", "cancel_order"]
+                     "stop", "fetch_order", "cancel_order"]
     open_rows = storage.list_open_orders(mgr.conn)
     tp_total = sum(o["qty"] for o in open_rows if o["leg"].startswith("tp"))
     sl_total = sum(o["qty"] for o in open_rows if o["leg"] == "sl")

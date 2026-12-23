@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import math
 import sqlite3
 from pathlib import Path
 from typing import Any, Literal
@@ -133,7 +134,20 @@ class ExecutionManager:
         self.adapter = adapter
         self.conn = conn
         self.state: ProcessState = ProcessState.stopped
-        self.sizer = PositionSizer(config=config.sizing, leverage=config.leverage)
+        from signalpilot.risk.settings import load_risk_settings
+
+        settings_kw: dict[str, object] = {}
+        if getattr(config.risk, "hard_max_risk_pct", None) is not None:
+            settings_kw["hard_max_risk_pct"] = config.risk.hard_max_risk_pct
+        paper_reduce = bool(getattr(config.risk, "reduce_to_fit", False)) and config.mode.value == "paper"
+        settings_kw["reduce_to_fit"] = paper_reduce
+        try:
+            sizer_settings = load_risk_settings(**settings_kw)
+        except Exception:
+            sizer_settings = load_risk_settings()
+        self.sizer = PositionSizer(
+            config=config.sizing, leverage=config.leverage, settings=sizer_settings
+        )
         self.risk_guard = risk_guard or RiskGuard(
             conn,
             config.risk,
@@ -144,6 +158,7 @@ class ExecutionManager:
         self.emergency = EmergencyEngine(conn)
         self.regime = MarketRegimeConsumer(conn)
         self.reconciled = not config.recovery.block_entries_until_reconciled
+        self._post_disconnect_hold = False
         self._symbol_by_signal: dict[str, str] = {}
         self.trade_alerts: Any | None = None
         self._entry_fill_alerted: set[str] = set()
@@ -221,6 +236,7 @@ class ExecutionManager:
 
     def mark_reconciled(self) -> None:
         self.reconciled = True
+        self._post_disconnect_hold = False
         from signalpilot.operator_audit import append_operator_audit
 
         append_operator_audit(
@@ -230,6 +246,19 @@ class ExecutionManager:
             actor="system",
             source="worker",
             detail="startup reconcile finished; new entries may proceed",
+        )
+
+    def mark_unreconciled(self, *, reason: str = "disconnect") -> None:
+        """Block new entries after a venue disconnect until reconcile finishes.
+
+        Protective exits, stop replacement, and site closes stay available.
+        """
+        self.reconciled = False
+        self._post_disconnect_hold = True
+        storage.append_risk_audit(
+            self.conn,
+            action="awaiting_reconcile",
+            detail=f"reason={reason}",
         )
 
     def start(self) -> None:
@@ -262,8 +291,19 @@ class ExecutionManager:
             limits=limits,
             entry_ref=entry_ref,
             follow_api=self._follow_api(),
-            max_portfolio_risk_pct=self.config.risk.max_portfolio_risk_pct,
+            max_portfolio_risk_pct=self._binding_portfolio_cap_pct(),
+            reduce_to_fit=self._reduce_to_fit_enabled(),
+            mode=self.config.mode.value,
+            market_type=str(self.config.exchange.market_type),
         )
+
+    def _binding_portfolio_cap_pct(self) -> float:
+        yaml_cap = float(self.config.risk.max_portfolio_risk_pct)
+        env_cap = float(self.sizer.settings.max_total_open_risk_pct)
+        return min(yaml_cap, env_cap)
+
+    def _reduce_to_fit_enabled(self) -> bool:
+        return bool(getattr(self.config.risk, "reduce_to_fit", False)) and self.config.mode.value == "paper"
 
     def on_breakeven(self, signal_id: str) -> bool:
         return self.sizer.mark_breakeven(signal_id)
@@ -359,9 +399,121 @@ class ExecutionManager:
     def handle_signal_opened(self, signal: NormalizedSignal) -> dict[str, Any]:
         """Size and place entry (+ protective legs after fill). No-op unless running."""
         signal = self._venue_signal(signal)
+        sticky = self._sticky_skip_block(signal)
+        if sticky is not None:
+            return sticky
         result = self._execute_signal_opened(signal)
         self._finalize_entry_attempt(signal, result)
         return result
+
+    def _sticky_skip_block(self, signal: NormalizedSignal) -> dict[str, Any] | None:
+        """Refuse automatic retries of sticky skips unless paper reconsideration applies."""
+        from signalpilot.execution.entry_reasons import (
+            is_risk_or_sizing_skip,
+            is_sticky_entry_skip,
+        )
+
+        existing = storage.get_processed(self.conn, signal.id)
+        if existing is None or not existing.skip_reason:
+            return None
+        if not is_sticky_entry_skip(existing.skip_reason):
+            return None
+        if existing.skipped_raw_hash and existing.skipped_raw_hash != signal.raw_hash():
+            return None
+        if is_risk_or_sizing_skip(existing.skip_reason) and self._risk_reconsider_allowed(signal):
+            snap = self._risk_reconsider_snapshot(signal.id)
+            self._store_risk_reconsider_snapshot(
+                signal.id, attempts=int(snap.get("attempts") or 0) + 1
+            )
+            return None
+        return {"ok": False, "reason": existing.skip_reason, "sticky_skip": True}
+
+    def _risk_reconsider_allowed(self, signal: NormalizedSignal) -> bool:
+        from signalpilot.execution.entry_reasons import MAX_RISK_RECONSIDER_ATTEMPTS
+
+        rc = getattr(self.config, "reconciler", None)
+        if not bool(getattr(rc, "reconsider_risk_skips", False)):
+            return False
+        if str(self.config.mode.value) != "paper":
+            return False
+        if self.state != ProcessState.running:
+            return False
+        if str(signal.status or "").lower() in ("closed", "cancelled", "expired"):
+            return False
+        from signalpilot.execution.close_mirror import is_site_closed
+
+        if is_site_closed(self.conn, signal.id):
+            return False
+        max_attempts = int(
+            getattr(rc, "reconsider_risk_skips_max_attempts", MAX_RISK_RECONSIDER_ATTEMPTS)
+            or MAX_RISK_RECONSIDER_ATTEMPTS
+        )
+        snap = self._risk_reconsider_snapshot(signal.id)
+        attempts = int(snap.get("attempts") or 0)
+        if attempts >= max_attempts:
+            return False
+        if not self._risk_reconsider_material_change(signal, snap):
+            return False
+        symbol = signal_to_ccxt_symbol(signal.symbol)
+        if not symbol or self._mark_price(symbol) is None:
+            return False
+        return True
+
+    def _risk_reconsider_key(self, signal_id: str) -> str:
+        return f"risk_reconsider:{signal_id}"
+
+    def _risk_reconsider_snapshot(self, signal_id: str) -> dict[str, Any]:
+        import json
+
+        raw = storage.get_meta(self.conn, self._risk_reconsider_key(signal_id))
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _store_risk_reconsider_snapshot(
+        self, signal_id: str, *, attempts: int | None = None
+    ) -> None:
+        import json
+
+        prev = self._risk_reconsider_snapshot(signal_id)
+        equity = None
+        try:
+            equity = float(self.adapter.fetch_balance_quote("USDT"))
+        except Exception:
+            equity = prev.get("equity")
+        payload = {
+            "attempts": int(prev.get("attempts") or 0) if attempts is None else int(attempts),
+            "equity": equity,
+            "book_risk": float(self.sizer.book.total_open_risk_usdt()),
+            "raw_hash": (storage.get_processed(self.conn, signal_id) or None)
+            and storage.get_processed(self.conn, signal_id).raw_hash,
+        }
+        storage.set_meta(self.conn, self._risk_reconsider_key(signal_id), json.dumps(payload))
+
+    def _risk_reconsider_material_change(
+        self, signal: NormalizedSignal, snap: dict[str, Any]
+    ) -> bool:
+        if not snap:
+            return True
+        if snap.get("raw_hash") and snap.get("raw_hash") != signal.raw_hash():
+            return True
+        try:
+            equity = float(self.adapter.fetch_balance_quote("USDT"))
+        except Exception:
+            return False
+        prev_eq = snap.get("equity")
+        if prev_eq is None:
+            return True
+        if abs(float(equity) - float(prev_eq)) > max(1e-6, 0.005 * abs(float(prev_eq))):
+            return True
+        prev_risk = snap.get("book_risk")
+        if prev_risk is None:
+            return True
+        return abs(float(self.sizer.book.total_open_risk_usdt()) - float(prev_risk)) > 1e-9
 
     def _finalize_entry_attempt(self, signal: NormalizedSignal, result: dict[str, Any]) -> None:
         """Settle the durable queue and remember a permanent reject.
@@ -421,28 +573,44 @@ class ExecutionManager:
         if is_transient_entry_reason(reason_text or None):
             if reason_text:
                 existing = storage.get_processed(self.conn, signal.id)
-                if existing is not None and existing.raw_hash:
-                    storage.upsert_processed(
-                        self.conn,
-                        signal_id=signal.id,
-                        status=existing.last_status,
-                        raw_hash=existing.raw_hash,
-                        skip_reason=reason_text,
-                    )
+                raw_hash = (
+                    existing.raw_hash
+                    if existing is not None and existing.raw_hash
+                    else signal.raw_hash()
+                )
+                storage.upsert_processed(
+                    self.conn,
+                    signal_id=signal.id,
+                    status=(existing.last_status if existing is not None else signal.status),
+                    raw_hash=raw_hash,
+                    skip_reason=reason_text,
+                    symbol=signal.symbol,
+                    side=signal.side,
+                )
             return
         storage.complete_queue_for_signal(self.conn, signal.id, status="rejected")
         if not reason_text:
             return
         existing = storage.get_processed(self.conn, signal.id)
-        if existing is None or not existing.raw_hash:
-            return
+        raw_hash = (
+            existing.raw_hash if existing is not None and existing.raw_hash else signal.raw_hash()
+        )
         storage.upsert_processed(
             self.conn,
             signal_id=signal.id,
-            status=existing.last_status,
-            raw_hash=existing.raw_hash,
+            status=(existing.last_status if existing is not None else signal.status) or signal.status,
+            raw_hash=raw_hash,
             skip_reason=reason_text,
+            symbol=signal.symbol,
+            side=signal.side,
         )
+        from signalpilot.execution.entry_reasons import is_risk_or_sizing_skip
+
+        if is_risk_or_sizing_skip(reason_text):
+            snap = self._risk_reconsider_snapshot(signal.id)
+            self._store_risk_reconsider_snapshot(
+                signal.id, attempts=int(snap.get("attempts") or 0)
+            )
 
     def _alert_entry_skipped(self, signal: NormalizedSignal, reason_text: str) -> None:
         if not self.config.notifications.trade_alerts:
@@ -467,14 +635,31 @@ class ExecutionManager:
         lang = alert_lang_for_config(self.config)
         if code is None and reason_text.replace("_", "").isalnum():
             code = reason_text
-        text = tpl.render_entry_skipped(
-            signal_id=signal.id,
-            symbol=sym,
-            side=side,
-            reason=reason_text,
-            reason_code=code,
-            lang=lang,
-        )
+        if tpl.is_local_risk_skip(code or reason_text):
+            snaps = []
+            try:
+                snaps = storage.list_decision_snapshots(self.conn, signal_id=signal.id, limit=1)
+            except Exception:  # noqa: BLE001
+                snaps = []
+            snap = dict(snaps[0]) if snaps else {
+                "signal_id": signal.id,
+                "symbol": sym,
+                "side": side,
+                "mode": self.config.mode.value,
+                "reason": reason_text,
+                "created_at": "",
+                "correlation_id": "",
+            }
+            text = tpl.render_risk_rejection(snap, audience="private", lang="fa")
+        else:
+            text = tpl.render_entry_skipped(
+                signal_id=signal.id,
+                symbol=sym,
+                side=side,
+                reason=reason_text,
+                reason_code=code,
+                lang=lang,
+            )
         try:
             alerts.alert("entry_skipped", signal.id, text, extra=extra)
         except Exception as exc:  # noqa: BLE001
@@ -523,8 +708,14 @@ class ExecutionManager:
             return {"ok": False, "reason": "not_running"}
         follow = self._follow_api()
         limit_at_signal = follow and str(self.config.entry.type).lower() == "limit"
-        if not self.reconciled and not follow:
+        if (not self.reconciled) and (
+            (not follow) or bool(getattr(self, "_post_disconnect_hold", False))
+        ):
             return {"ok": False, "reason": "awaiting_reconcile"}
+        if getattr(self.config.risk, "requires_review", False):
+            return {"ok": False, "reason": "requires_review"}
+        if self.sizer.book.block_new_entries:
+            return {"ok": False, "reason": self.sizer.book.block_reason or "unprotected_exposure"}
         if not self.emergency.allows_new_entries():
             if not follow or is_binding_emergency_reason(self.emergency.reason):
                 return {"ok": False, "reason": "emergency_block"}
@@ -623,6 +814,14 @@ class ExecutionManager:
                 self.conn,
                 "RISK_REJECTED",
                 {"signal_id": signal.id, "reason": sizing.reject_reason or "sizing_reject"},
+            )
+            self._persist_decision_snapshot(
+                signal,
+                sizing=sizing,
+                equity=equity,
+                outcome="rejected",
+                reason=sizing.reject_reason or "sizing_reject",
+                rejection_stage="sizing",
             )
             return {
                 "ok": False,
@@ -832,7 +1031,11 @@ class ExecutionManager:
                     qty_decimal=str(Decimal(str(sizing.quantity))),
                     price_decimal=str(Decimal(str(entry_ref))) if entry_ref else None,
                 )
-                self.sizer.close(signal.id)
+                if definite:
+                    self.sizer.close(signal.id)
+                else:
+                    # Timeout / unknown submission: keep the reservation until reconcile.
+                    self.sizer.book.mark_in_flight(signal.id)
                 from signalpilot.exchange.venue_error import parse_from_exception
 
                 info = parse_from_exception(exc)
@@ -902,6 +1105,14 @@ class ExecutionManager:
         self._symbol_by_signal[signal.id] = symbol
         self._strategy_by_signal[signal.id] = signal.strategy_id
         self.risk_guard.record_entry_accepted()
+        self._persist_decision_snapshot(
+            signal,
+            sizing=sizing,
+            equity=equity,
+            outcome="accepted",
+            reason=None,
+            rejection_stage=None,
+        )
         result: dict[str, Any] = {"ok": True, "order": order, "sizing": sizing}
 
         if filled > 0 or status == "closed":
@@ -1245,8 +1456,32 @@ class ExecutionManager:
                     info=info,
                 )
                 if ok:
-                    self._cancel_order_rows(sl_rows, symbol=symbol)
-                    out["stop"] = True
+                    old_cids = {str(r.get("client_order_id") or "") for r in sl_rows}
+                    new_rows = [
+                        o
+                        for o in storage.list_open_orders(self.conn)
+                        if o.get("signal_id") == signal_id
+                        and str(o.get("leg") or "").lower() == "sl"
+                        and str(o.get("client_order_id") or "") not in old_cids
+                    ]
+                    confirmed = bool(new_rows) and all(
+                        self._stop_exchange_confirmed(
+                            str(row.get("client_order_id") or ""),
+                            symbol=symbol,
+                        )
+                        for row in new_rows
+                    )
+                    if confirmed:
+                        self._cancel_order_rows(sl_rows, symbol=symbol)
+                        out["stop"] = True
+                        out["exchange_confirmed"] = True
+                    else:
+                        storage.append_risk_audit(
+                            self.conn,
+                            action="sl_replace_unconfirmed",
+                            detail=f"signal={signal_id} kept_old=1",
+                        )
+                        out["exchange_confirmed"] = False
         return out
 
     def handle_move_stop(self, signal: NormalizedSignal) -> dict[str, Any]:
@@ -1421,7 +1656,23 @@ class ExecutionManager:
             )
             return {"ok": False, "reason": "sl_verify_failed"}
 
-        cancel_ok = self._cancel_stops_verified(old_stops, symbol=symbol)
+        exchange_confirmed = self._stop_exchange_confirmed(
+            cid, symbol=symbol, placement=order if isinstance(order, dict) else None
+        )
+        if old_stops and not exchange_confirmed:
+            storage.append_risk_audit(
+                self.conn,
+                action="move_stop_unconfirmed",
+                detail=f"signal={signal.id} kept_old=1 cid={cid} locally_requested=1",
+            )
+            return {
+                "ok": False,
+                "reason": "sl_unconfirmed",
+                "exchange_confirmed": False,
+                "stop": new_sl,
+            }
+
+        cancel_ok = self._cancel_stops_verified(old_stops, symbol=symbol) if old_stops else True
         if not cancel_ok:
             storage.append_risk_audit(
                 self.conn,
@@ -1473,7 +1724,10 @@ class ExecutionManager:
         storage.append_risk_audit(
             self.conn,
             action="move_stop",
-            detail=f"signal={signal.id} old={current_sl} new={new_sl} be={to_be}",
+            detail=(
+                f"signal={signal.id} old={current_sl} new={new_sl} be={to_be} "
+                f"exchange_confirmed={1 if exchange_confirmed else 0}"
+            ),
         )
         self._trade_alert_sl_moved(
             signal_id=signal.id,
@@ -1511,23 +1765,23 @@ class ExecutionManager:
         symbol: str | None,
         probe_cid: str | None = None,
     ) -> bool:
-        if not self.adapter.supports_client_order_id():
-            return find_existing(self.conn, client_order_id) is not None
+        fetch = getattr(self.adapter, "fetch_order", None)
+        if not callable(fetch):
+            return False
         try:
-            remote = self.adapter.fetch_order(
+            remote = fetch(
                 "", symbol, client_order_id=client_order_id
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("move_stop fetch_order failed cid=%s: %s", client_order_id, exc)
             return False
         if remote is None:
-            # Paper / stub adapters often cannot resolve clientOid. If a probe of a
-            # known-live cid also returns None, trust the successful place + DB row.
+            # Blind adapters (fetch always None) may continue on the local row,
+            # but that is never labeled exchange-confirmed and must not cancel
+            # an existing venue stop.
             if probe_cid and probe_cid != client_order_id:
                 try:
-                    probe = self.adapter.fetch_order(
-                        "", symbol, client_order_id=probe_cid
-                    )
+                    probe = fetch("", symbol, client_order_id=probe_cid)
                 except Exception:  # noqa: BLE001
                     probe = None
                 if probe is not None:
@@ -1540,6 +1794,62 @@ class ExecutionManager:
                 return True
             return False
         return True
+
+    @staticmethod
+    def _exchange_stop_acked(payload: object) -> bool:
+        """True when a venue/adapter payload is a genuine live stop ack.
+
+        Accepts an exchange order id and/or an active stop status. Empty dicts,
+        canceled/rejected rows, and local-only placeholders do not count.
+        """
+        if not isinstance(payload, dict) or not payload:
+            return False
+        status = str(payload.get("status") or "").lower()
+        if status in ("canceled", "cancelled", "rejected", "expired"):
+            return False
+        if payload.get("isActive") is False and status not in (
+            "open",
+            "new",
+            "live",
+            "active",
+            "untriggered",
+        ):
+            return False
+        oid = payload.get("id") or payload.get("orderId") or payload.get("exchange_order_id")
+        live = status in ("open", "new", "live", "active", "untriggered")
+        if payload.get("isActive") is True or str(payload.get("isActive") or "").lower() in (
+            "true",
+            "1",
+        ):
+            live = True
+        if live:
+            return True
+        if oid:
+            return True
+        return False
+
+    def _stop_exchange_confirmed(
+        self,
+        client_order_id: str,
+        *,
+        symbol: str | None,
+        placement: object = None,
+    ) -> bool:
+        """True only when the venue reports the stop as live. Local rows do not count."""
+        fetch = getattr(self.adapter, "fetch_order", None)
+        if not callable(fetch) or not client_order_id:
+            return self._exchange_stop_acked(placement)
+        try:
+            remote = fetch("", symbol, client_order_id=client_order_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("stop confirm fetch failed cid=%s: %s", client_order_id, exc)
+            remote = None
+        if isinstance(remote, dict) and remote:
+            return self._exchange_stop_acked(remote)
+        # Lookup miss / empty mock body: a placement response with order id or
+        # active status is still a genuine exchange ack. Local remember_order
+        # rows without that ack stay unconfirmed.
+        return self._exchange_stop_acked(placement)
 
     def _cancel_stops_verified(
         self, rows: list[dict[str, Any]], *, symbol: str | None = None
@@ -1814,6 +2124,21 @@ class ExecutionManager:
             "action": "update",
             "tps_kept": True,
         }
+        remaining = signal.remaining_size
+        if remaining is not None and storage.is_position_open(pos):
+            qty = float(pos.get("qty") or 0.0)
+            frac = float(remaining)
+            if frac > 1.0:
+                target = frac
+            else:
+                target = qty * max(0.0, min(1.0, frac)) if frac < 1.0 - 1e-12 else qty
+            if qty > 0 and target + 1e-12 < qty:
+                reduce_pct = max(0.0, min(100.0, (1.0 - (target / qty)) * 100.0))
+                reduced = self.handle_reduce(signal, reduce_pct=reduce_pct)
+                out["partial_exit"] = reduced
+                if not reduced.get("ok"):
+                    out["ok"] = False
+                    out["reason"] = reduced.get("reason")
         if signal.sl is not None:
             move = self.handle_move_stop(signal)
             out["move_stop"] = move
@@ -2012,6 +2337,7 @@ class ExecutionManager:
 
         # Pending / unfilled (or nothing local): cancel any resting legs and record.
         self._cancel_signal_orders(signal.id, legs="all")
+        self.on_closed(signal.id)
         storage.mark_signal_locally_closed(self.conn, signal.id)
         self._symbol_by_signal.pop(signal.id, None)
         self._alert_site_cancel_or_expire(signal, symbol, kind="pending_cancelled")
@@ -2399,6 +2725,7 @@ class ExecutionManager:
         SL for the full size FIRST, then cancel the old SL (never a gap), and add
         TPs for the newly filled part only.
         """
+        self.sizer.book.mark_confirmed(signal_id)
         pos = storage.get_position(self.conn, signal_id)
         prev_qty = float(pos.get("qty") or 0.0) if storage.is_position_open(pos) else 0.0
         has_sl_row = any(
@@ -2575,40 +2902,227 @@ class ExecutionManager:
         pos.remaining_qty = filled
         return True
 
+    def _persist_decision_snapshot(
+        self,
+        signal: NormalizedSignal,
+        *,
+        sizing: SizingResult | None,
+        equity: float | None,
+        outcome: str,
+        reason: str | None,
+        rejection_stage: str | None,
+    ) -> None:
+        import json
+        import uuid
+
+        cap_pct = self._binding_portfolio_cap_pct()
+        snap = self.sizer.book.snapshot(equity=float(equity or 0.0), max_total_pct=cap_pct)
+        contributors = {
+            "open": snap.confirmed_open_risk_usdt,
+            "pending": snap.pending_risk_usdt,
+            "in_flight": snap.in_flight_usdt,
+            "signal_ids": sorted(self.sizer.book.signal_ids()),
+        }
+        try:
+            storage.insert_decision_snapshot(
+                self.conn,
+                correlation_id=uuid.uuid4().hex,
+                signal_id=signal.id,
+                symbol=signal.symbol,
+                side=signal.side,
+                mode=self.config.mode.value,
+                outcome=outcome,
+                reason=reason,
+                rejection_stage=rejection_stage,
+                policy_version=int(getattr(self.config.risk, "config_version", 1) or 1),
+                cap_source="max_portfolio_risk_pct"
+                if self.config.risk.max_portfolio_risk_pct
+                <= self.sizer.settings.max_total_open_risk_pct
+                else "SIGNALPILOT_MAX_TOTAL_OPEN_RISK_PCT",
+                equity_usdt=equity,
+                cap_pct=cap_pct,
+                budget_usdt=snap.budget_usdt,
+                open_risk_usdt=snap.confirmed_open_risk_usdt,
+                pending_risk_usdt=snap.pending_risk_usdt + snap.in_flight_usdt,
+                remaining_usdt=getattr(sizing, "remaining_usdt", None) or snap.available_usdt,
+                requested_risk_usdt=getattr(sizing, "requested_risk_usdt", None)
+                or getattr(sizing, "risk_usdt", None),
+                shortfall_usdt=getattr(sizing, "shortfall_usdt", None),
+                qty_before_rounding=getattr(sizing, "qty_before_rounding", None),
+                qty_after_rounding=getattr(sizing, "qty_after_rounding", None)
+                or getattr(sizing, "quantity", None),
+                state_freshness="ok" if equity and equity > 0 else "unverified",
+                contributors_json=json.dumps(contributors, separators=(",", ":")),
+            )
+        except Exception:
+            logger.exception("decision snapshot write failed")
+
+    def _live_risk_signal_ids(self) -> set[str]:
+        live: set[str] = set()
+        for pos in storage.list_open_positions(self.conn):
+            sid = str(pos.get("signal_id") or "")
+            if sid and storage.is_position_open(pos):
+                live.add(sid)
+        orders = (
+            storage.list_open_orders(self.conn)
+            if self.conn is None
+            else storage.list_inflight_orders(self.conn)
+        )
+        for order in orders:
+            sid = str(order.get("signal_id") or "")
+            if not sid:
+                continue
+            leg = str(order.get("leg") or "").lower()
+            status = str(order.get("status") or "").lower()
+            if leg.startswith("entry") or status in {"unknown", "submitting"}:
+                live.add(sid)
+        return live
+
+    def prune_stale_risk_reservations(self) -> list[str]:
+        """Release book rows not backed by a position, open order, or unknown submission."""
+        live = (
+            self._live_risk_signal_ids()
+            if hasattr(self, "_live_risk_signal_ids")
+            else ExecutionManager._live_risk_signal_ids(self)
+        )
+        return self.sizer.book.prune_stale(live)
+
     def rehydrate_risk_book(self) -> int:
         """Rebuild the in-memory open-risk book from SQLite after a restart.
 
-        Without this the total-open-risk cap starts at zero after every restart
-        even though positions / resting entries are still live on the venue.
+        Linear base units: adverse price is max(0, entry-stop) long / max(0, stop-entry)
+        short. Modeled costs and unprotected exposure are reserved separately.
+        Missing protection or stale price never credits 0 risk.
         """
         from signalpilot.risk.limits import OpenPosition
 
         added = 0
-        orders = storage.list_open_orders(self.conn)
-        stop_px: dict[str, float] = {}
+        blocked = False
+        block_reason = None
+        # Offline probes mock list_open_orders and pass conn=None; live rehydrate
+        # still includes submitting/unknown rows via list_inflight_orders.
+        if self.conn is None:
+            orders = storage.list_open_orders(self.conn)
+        else:
+            orders = storage.list_inflight_orders(self.conn)
+        # Dedupe by exchange id (fallback client id); keep the highest cumulative fill.
+        by_ex: dict[str, dict[str, Any]] = {}
         for o in orders:
-            if str(o.get("leg") or "").lower() == "sl" and o.get("price"):
-                stop_px[str(o.get("signal_id"))] = float(o["price"])
-        candidates: list[tuple[str, str | None, float, float | None]] = []
-        for pos in storage.list_open_positions(self.conn):
-            if storage.is_position_open(pos):
-                candidates.append(
-                    (str(pos["signal_id"]), pos.get("symbol"), float(pos["qty"]), pos.get("entry_price"))
-                )
+            key = str(o.get("exchange_order_id") or o.get("client_order_id") or "")
+            if not key:
+                continue
+            prev = by_ex.get(key)
+            if prev is None or float(o.get("filled") or 0.0) >= float(prev.get("filled") or 0.0):
+                by_ex[key] = o
+        orders = list(by_ex.values())
+
+        stops: dict[str, dict[str, Any]] = {}
+        pending_entry_qty: dict[str, float] = {}
+        pending_entry_px: dict[str, float] = {}
+        pending_symbol: dict[str, str] = {}
+        inflight_ids: set[str] = set()
         for o in orders:
-            if str(o.get("leg") or "").lower().startswith("entry"):
-                sid = str(o.get("signal_id") or "")
-                if sid and not any(c[0] == sid for c in candidates):
-                    candidates.append((sid, o.get("symbol"), float(o.get("qty") or 0.0), o.get("price")))
-        for sid, sym, qty, entry in candidates:
-            if not sid or qty <= 0 or sid in self.sizer.book:
+            sid = str(o.get("signal_id") or "")
+            if not sid:
+                continue
+            leg = str(o.get("leg") or "").lower()
+            status = str(o.get("status") or "").lower()
+            if status in {"unknown", "submitting"}:
+                inflight_ids.add(sid)
+            if leg in {"sl", "stop", "stop_loss"}:
+                stops[sid] = o
+            if leg.startswith("entry"):
+                qty = float(o.get("qty") or 0.0)
+                filled = float(o.get("filled") or 0.0)
+                remain = max(0.0, qty - filled)
+                pending_entry_qty[sid] = pending_entry_qty.get(sid, 0.0) + remain
+                if o.get("price"):
+                    pending_entry_px[sid] = float(o["price"])
+                if o.get("symbol"):
+                    pending_symbol[sid] = str(o["symbol"])
+
+        positions = {
+            str(p["signal_id"]): p
+            for p in storage.list_open_positions(self.conn)
+            if storage.is_position_open(p)
+        }
+        sids = set(positions) | set(pending_entry_qty) | inflight_ids
+        settings = getattr(self.sizer, "settings", None)
+        fee = float(getattr(settings, "round_trip_cost_pct", 0.0) or 0.0) / 100.0
+
+        for sid in sids:
+            if not sid or sid in self.sizer.book:
                 continue
             signal = self._load_signal(sid)
-            sl = stop_px.get(sid)
+            pos = positions.get(sid)
+            filled_qty = float(pos["qty"]) if pos else 0.0
+            residual = float(pending_entry_qty.get(sid) or 0.0)
+            qty = filled_qty + residual
+            if qty <= 0 and sid in inflight_ids:
+                qty = float(pending_entry_qty.get(sid) or 0.0) or 1e-12
+            if qty <= 0:
+                continue
+            side = str((pos or {}).get("side") or (signal.side if signal else "") or "")
+            entry = None
+            if pos and pos.get("entry_price"):
+                entry = float(pos["entry_price"])
+            elif sid in pending_entry_px:
+                entry = pending_entry_px[sid]
+            elif signal is not None and signal.entry:
+                entry = float(signal.entry)
+            sl_row = stops.get(sid)
+            sl = float(sl_row["price"]) if sl_row and sl_row.get("price") else None
             if sl is None and signal is not None:
                 sl = signal.initial_sl if signal.initial_sl is not None else signal.sl
-            ref = float(entry) if entry else (float(signal.entry) if signal and signal.entry else 0.0)
-            risk = abs(ref - float(sl)) * qty if sl and ref else 0.0
+            acked = bool(sl_row and sl_row.get("exchange_order_id"))
+            stop_qty = float(sl_row.get("qty") or 0.0) if sl_row else 0.0
+            has_stop_flag = bool(pos and pos.get("has_stop"))
+            stale_price = entry is None or not math.isfinite(entry) or entry <= 0
+            wrong_side = False
+            if sl is not None and entry and side in {"long", "short"}:
+                if side == "long" and sl >= entry:
+                    # BE is allowed only when confirmed; otherwise treat as unprotected credit.
+                    if abs(sl - entry) <= 1e-12 and acked and has_stop_flag:
+                        pass
+                    elif sl > entry:
+                        wrong_side = True
+                if side == "short" and sl <= entry:
+                    if abs(sl - entry) <= 1e-12 and acked and has_stop_flag:
+                        pass
+                    elif sl < entry:
+                        wrong_side = True
+            confirmed_be = (
+                sl is not None
+                and entry
+                and abs(float(sl) - float(entry)) <= 1e-9
+                and acked
+                and has_stop_flag
+                and (stop_qty <= 0 or abs(stop_qty - filled_qty) <= 1e-6 or filled_qty <= 0)
+            )
+            missing_protection = filled_qty > 0 and (
+                sl is None or not acked or wrong_side or not has_stop_flag
+            )
+            if confirmed_be:
+                adverse = 0.0
+            elif sl is not None and entry and not stale_price and not wrong_side:
+                if side == "short":
+                    adverse = max(0.0, float(sl) - float(entry))
+                else:
+                    adverse = max(0.0, float(entry) - float(sl))
+            else:
+                adverse = 0.0
+            cost = (float(entry) * qty * fee) if entry and not stale_price else 0.0
+            price_risk = adverse * qty
+            risk = price_risk + cost
+            if missing_protection or stale_price or (sl is None and filled_qty > 0):
+                # Conservative: full remaining notional, never 0.
+                conservative = (float(entry) * qty) if entry and entry > 0 else max(qty, 1.0)
+                risk = max(risk, conservative)
+                blocked = True
+                block_reason = "missing_protection" if missing_protection else "stale_price"
+            if risk <= 0:
+                risk = max((float(entry) * qty) if entry else qty, 1e-9)
+            kind = "confirmed" if filled_qty > 0 else ("in_flight" if sid in inflight_ids else "pending")
             self.sizer.book.add(
                 OpenPosition(
                     signal_id=sid,
@@ -2616,14 +3130,28 @@ class ExecutionManager:
                     initial_qty=qty,
                     remaining_qty=qty,
                     initial_risk_usdt=risk,
+                    kind=kind,
+                    breakeven=False,
                 )
             )
+            sym = (pos or {}).get("symbol") or pending_symbol.get(sid)
             if sym:
                 self._symbol_by_signal.setdefault(sid, str(sym))
             self._strategy_by_signal.setdefault(
                 sid, signal.strategy_id if signal is not None else None
             )
             added += 1
+        self.sizer.book.block_new_entries = blocked
+        self.sizer.book.block_reason = block_reason
+        if blocked:
+            logger.error("risk rehydrate blocked new entries reason=%s", block_reason)
+            alerts = getattr(self, "trade_alerts", None)
+            if alerts is not None:
+                try:
+                    alerts.alert("unprotected_exposure", "risk_book", str(block_reason))
+                except Exception:
+                    logger.warning("unprotected exposure alert failed")
+        ExecutionManager.prune_stale_risk_reservations(self)
         if added:
             logger.info(
                 "risk book rehydrated: %d trade(s), open risk %.4f USDT",
@@ -2716,8 +3244,14 @@ class ExecutionManager:
                     qty=stop_qty,
                     price=stop_px,
                 )
-                out["stop_ok"] = True
+                confirmed = self._stop_exchange_confirmed(
+                    cid, symbol=symbol, placement=order if isinstance(order, dict) else None
+                )
                 out["stop"] = order
+                out["exchange_confirmed"] = confirmed
+                out["stop_ok"] = confirmed
+                if not confirmed:
+                    out["stop_error"] = "sl_unconfirmed"
             except Exception as exc:
                 logger.error("SL placement failed signal=%s: %s", signal.id, exc)
                 out["stop_error"] = str(exc)
@@ -2800,7 +3334,7 @@ class ExecutionManager:
             sid = str(pos.get("signal_id") or "")
             if sid:
                 ids.add(sid)
-        for order in storage.list_open_orders(self.conn):
+        for order in storage.list_inflight_orders(self.conn):
             leg = str(order.get("leg") or "").lower()
             if leg != "entry" and not leg.startswith("entry"):
                 continue

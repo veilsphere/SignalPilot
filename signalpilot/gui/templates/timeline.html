@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg pro-surface">
+  <h1>{{ t("timeline_title") }}</h1>
+  <form class="row wrap" method="get" action="/system/signals/timeline">
+    <label>{{ t("col_symbol") }} <input name="symbol" value="{{ filters.symbol }}" class="ltr-num" dir="ltr" /></label>
+    <label>{{ t("label_mode") }} <input name="mode" value="{{ filters.mode }}" class="ltr-num" dir="ltr" /></label>
+    <label>{{ t("col_skip") }} <input name="reason" value="{{ filters.reason }}" /></label>
+    <label>{{ t("col_status") }} <input name="status" value="{{ filters.status }}" /></label>
+    <label>{{ t("timeline_since") }} <input name="since" value="{{ filters.since }}" class="ltr-num" dir="ltr" /></label>
+    <label>{{ t("timeline_until") }} <input name="until" value="{{ filters.until }}" class="ltr-num" dir="ltr" /></label>
+    <button class="btn" type="submit">{{ t("btn_refresh") }}</button>
+  </form>
+  <div class="table-wrap">
+    <table class="data-table" id="timeline-table">
+      <thead>
+        <tr>
+          <th>{{ t("col_signal") }}</th>
+          <th>{{ t("col_symbol") }}</th>
+          <th>{{ t("col_status") }}</th>
+          <th>{{ t("col_skip") }}</th>
+          <th>{{ t("timeline_steps") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for row in timeline_rows %}
+        <tr>
+          <td><a href="/system/signals/{{ row.signal_id }}/why"><code class="ltr-num" dir="ltr">{{ row.signal_id }}</code></a></td>
+          <td><bdi class="ltr-num" dir="ltr">{{ row.symbol }}</bdi></td>
+          <td>{{ row.status }}</td>
+          <td>{{ row.reason or "—" }}{% if row.local_risk_skip %} · {{ t("timeline_local_risk_skip") }}{% endif %}</td>
+          <td class="ltr-num" dir="ltr">
+            {% for step, state in row.steps.items() %}
+              <span data-step="{{ step }}" data-state="{{ state }}">{{ step }}:{{ state }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5">{{ t("empty_signals") }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

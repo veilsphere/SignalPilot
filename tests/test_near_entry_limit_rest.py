@@ -19,7 +19,8 @@ def _sig(**kwargs: object) -> NormalizedSignal:
         "entry": 7.414,
         "sl": 7.55,
         "initial_sl": 7.55,
-        "account_risk_pct": 0.2,
+        # Default min_risk_pct is 0.25; 0.2% is rejected as BELOW_MIN_RISK.
+        "account_risk_pct": 1.0,
         "tps": [TakeProfitLevel(price=7.2)],
         "status": "open",
         "created_at": datetime.now(UTC) - timedelta(hours=5),

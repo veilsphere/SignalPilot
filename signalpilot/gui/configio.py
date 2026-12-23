@@ -214,6 +214,17 @@ def risk_settings_are_risky(
     return False
 
 
+def preview_risk_form(cfg: AppConfig, **fields: object) -> dict[str, object]:
+    """Return requested vs effective risk without writing YAML."""
+    from signalpilot.gui.risk_ux import risk_editor_state, validate_risk_payload
+
+    err = validate_risk_payload(fields)
+    state = risk_editor_state(cfg)
+    state["error"] = err
+    state["requested_preview"] = dict(fields)
+    return state
+
+
 def apply_risk_form(
     cfg: AppConfig,
     *,

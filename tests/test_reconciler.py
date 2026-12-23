@@ -32,6 +32,7 @@ class FakeAdapter:
         self.ticker_last = 100.0
         self.position: dict[str, Any] = {"contracts": 1.0, "side": "long"}
         self.entries: list[str] = []
+        self.placed: list[dict[str, Any]] = []
 
     def load_markets(self) -> dict:
         return {}
@@ -43,7 +44,20 @@ class FakeAdapter:
         return self.position
 
     def create_order(self, *a: Any, **kw: Any) -> dict[str, Any]:
-        self.entries.append(kw.get("client_order_id") or "x")
+        cid = kw.get("client_order_id") or "x"
+        self.entries.append(cid)
+        self.placed.append(
+            {
+                "symbol": a[0] if a else kw.get("symbol"),
+                "side": a[1] if len(a) > 1 else kw.get("side"),
+                "type": a[2] if len(a) > 2 else kw.get("type"),
+                "amount": a[3] if len(a) > 3 else kw.get("amount"),
+                "price": a[4] if len(a) > 4 else kw.get("price"),
+                "client_order_id": cid,
+                "status": "open",
+                "filled": 0.0,
+            }
+        )
         return {"id": "1", "status": "open", "filled": 0.0}
 
     def set_leverage_and_margin(self, *a: Any, **kw: Any) -> None:
@@ -179,42 +193,77 @@ def test_missed_signal_skipped_when_entry_skip_already_alerted(stack) -> None:  
 def test_near_entry_wait_does_not_raise_missed_signal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Price-not-near is an entry skip/wait — reconciler must not call it a miss."""
+    """Far-from-entry is not a miss: limit rests passively; market waits.
+
+    Default follow_api + entry.type=limit (see test_near_entry_limit_rest) may
+    reserve one unfilled limit at signal entry. That is not a market chase, not
+    a duplicate reservation, and not a missed_signal. Market entries still wait
+    with no order when last is outside the near-entry band.
+    """
     monkeypatch.chdir(tmp_path)
-    conn = storage.connect(tmp_path / "near.db")
-    storage.init_schema(conn)
-    cfg = load_config(
-        overrides={
-            "mode": "paper",
-            "data_dir": str(tmp_path / "data"),
-            "signals": {"follow_api": True},
-            "entry": {"max_slippage_pct": 0.15, "max_adverse_r": 0.10},
-            "recovery": {"block_entries_until_reconciled": False},
-            "reconciler": {"enabled": True, "interval_seconds": 60, "reentry": True},
-            "notifications": {"enabled": True, "trade_alerts": True},
-        }
-    )
-    ad = FakeAdapter()
-    ad.ticker_last = 103.0  # adverse ~3% with R=5% → not near, not past TP1
-    mgr = ExecutionManager(cfg, ad, conn)
-    mgr.start()
-    mgr.mark_reconciled()
-    sent: list[str] = []
-    mgr.trade_alerts = TradeAlerts(lambda t: sent.append(t), lang=lambda: "en")
-    mtb = FakeMtb()
-    mtb.pages = [
-        SignalListPage(
-            items=[_sig(tps=[TakeProfitLevel(price=150.0)])],
-            raw_items=[],
-            has_more=False,
+
+    def _run(*, entry_type: str, db_name: str) -> tuple[FakeAdapter, list[str], Any]:
+        conn = storage.connect(tmp_path / db_name)
+        storage.init_schema(conn)
+        cfg = load_config(
+            overrides={
+                "mode": "paper",
+                "data_dir": str(tmp_path / f"data-{entry_type}"),
+                "signals": {"follow_api": True},
+                "entry": {
+                    "type": entry_type,
+                    "max_slippage_pct": 0.15,
+                    "max_adverse_r": 0.10,
+                },
+                "recovery": {"block_entries_until_reconciled": False},
+                "reconciler": {"enabled": True, "interval_seconds": 60, "reentry": True},
+                "notifications": {"enabled": True, "trade_alerts": True},
+            }
         )
+        ad = FakeAdapter()
+        ad.ticker_last = 103.0  # adverse ~3% with R=5% → not near, not past TP1
+        mgr = ExecutionManager(cfg, ad, conn)
+        mgr.start()
+        mgr.mark_reconciled()
+        sent: list[str] = []
+        mgr.trade_alerts = TradeAlerts(lambda t: sent.append(t), lang=lambda: "en")
+        mtb = FakeMtb()
+        mtb.pages = [
+            SignalListPage(
+                items=[_sig(tps=[TakeProfitLevel(price=150.0)])],
+                raw_items=[],
+                has_more=False,
+            )
+        ]
+        clock = {"t": 0.0}
+        rec = LifecycleReconciler(mgr, client=mtb, interval_s=60.0, clock=lambda: clock["t"])
+        clock["t"] += 61.0
+        rec.tick()
+        clock["t"] += 61.0
+        rec.tick()
+        return ad, sent, conn
+
+    ad_limit, sent_limit, conn_limit = _run(entry_type="limit", db_name="near-limit.db")
+    assert ad_limit.entries == ["mtblive1entry0"]
+    assert len(ad_limit.placed) == 1
+    placed = ad_limit.placed[0]
+    assert str(placed.get("type") or "").lower() == "limit"
+    assert float(placed.get("price") or 0.0) == 100.0
+    assert float(placed.get("filled") or 0.0) == 0.0
+    open_entries = [
+        o
+        for o in storage.list_open_orders(conn_limit)
+        if str(o.get("signal_id") or "") == "live1"
+        and str(o.get("leg") or "").lower().startswith("entry")
     ]
-    clock = {"t": 0.0}
-    rec = LifecycleReconciler(mgr, client=mtb, interval_s=60.0, clock=lambda: clock["t"])
-    clock["t"] += 61.0
-    rec.tick()
-    assert ad.entries == []
-    assert not any("missed" in t.lower() for t in sent)
+    assert len(open_entries) == 1
+    assert storage.list_open_positions(conn_limit) == []
+    assert not any("missed" in t.lower() for t in sent_limit)
+
+    ad_mkt, sent_mkt, conn_mkt = _run(entry_type="market", db_name="near-market.db")
+    assert ad_mkt.entries == []
+    assert storage.list_open_positions(conn_mkt) == []
+    assert not any("missed" in t.lower() for t in sent_mkt)
 
 
 def test_orphan_sweep_cancels_prefixed_reduce_only_on_flat_symbol(stack) -> None:  # type: ignore[no-untyped-def]

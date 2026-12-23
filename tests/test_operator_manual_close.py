@@ -28,7 +28,7 @@ def _sig(sid: str = "sig-close") -> NormalizedSignal:
         entry=100.0,
         sl=95.0,
         initial_sl=95.0,
-        account_risk_pct=0.2,
+        account_risk_pct=1.0,  # 0.2% is below default min_risk_pct=0.25
         tps=[TakeProfitLevel(price=105.0)],
         status="open",
         created_at=datetime.now(UTC),

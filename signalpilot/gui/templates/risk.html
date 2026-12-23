@@ -7,6 +7,34 @@
   {% set pro_help_key = "pro_help_risk" %}
   {% include "partials/pro_page_header.html" %}
 
+  {% set env_label = (risk_editor.environment if risk_editor is defined and risk_editor else cfg.mode.value) %}
+  <p class="sp-env-badge sp-env-{{ 'live' if cfg.mode.value == 'live' else 'paper' }}" data-env="{{ env_label }}">
+    {% if cfg.mode.value == 'live' %}LIVE{% elif cfg.mode.value in ('testnet', 'shadow') %}DEMO{% else %}PAPER{% endif %}
+  </p>
+  {% if risk_editor is defined and risk_editor %}
+  <aside class="card pro-form-panel" id="risk-editor-state">
+    <p>{{ t("risk_requested") }}: <bdi class="ltr-num" dir="ltr">{{ risk_editor.requested_risk_pct }}%</bdi>
+       · {{ t("risk_effective") }}: <bdi class="ltr-num" dir="ltr">{{ risk_editor.effective_risk_pct }}%</bdi></p>
+    <p class="muted small">{{ t("risk_config_source") }}:
+      {% for key, src in risk_editor.sources.items() %}
+        <span class="ltr-num" dir="ltr">{{ key }}={{ src }}</span>
+      {% endfor %}
+    </p>
+    <p>{{ t("risk_preview_next") }}:
+      <bdi class="ltr-num" dir="ltr">{{ "%.2f"|format(risk_editor.preview.risk_usdt) }} USDT</bdi>
+      @ <bdi class="ltr-num" dir="ltr">{{ risk_editor.preview.risk_pct }}%</bdi>
+    </p>
+    <ul class="small">
+      {% for key, val in risk_editor.binding_limits.items() %}
+      <li><span class="ltr-num" dir="ltr">{{ key }}={{ val }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if preview_only %}
+    <p class="muted">{{ t("risk_preview_only") }}</p>
+    {% endif %}
+  </aside>
+  {% endif %}
+
   {% if risk_guards %}
   <aside class="card pro-form-panel risk-guards-panel" aria-label="{{ t('risk_guards_active') }}">
     <h2 class="h3">{{ t("risk_guards_active") }}</h2>
@@ -150,7 +178,10 @@
       {{ t("risk_confirm_checkbox") }}
     </label>
 
-    <button class="btn primary" type="submit">{{ t("btn_save") }}</button>
+    <div class="row wrap">
+      <button class="btn secondary" type="submit" formaction="/risk/preview" formmethod="post">{{ t("risk_preview_btn") }}</button>
+      <button class="btn primary" type="submit">{{ t("risk_apply_btn") }}</button>
+    </div>
   </form>
 </section>
 {% endblock %}

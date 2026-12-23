@@ -1,4 +1,22 @@
-"""End-to-end replay of recorded MyTraderBot payloads through ExecutionManager."""
+"""End-to-end replay of recorded MyTraderBot payloads through ExecutionManager.
+
+Root cause of the market_type_mismatch replay failures (fixture drift, not mapper
+or gate bugs):
+
+- ``tests/fixtures/mtb_recorded_signals.jsonl`` is a historical capture. Every
+  row is stamped ``market_type: "spot"`` by upstream MTB classification at
+  record time.
+- ``normalize_signal`` copies that stamp unchanged (``spot`` stays ``spot``).
+- This harness configures ``exchange.market_type: usdt_swap`` (KuCoin futures
+  paper: scaled contracts, reduce-only). The production gate in
+  ``ExecutionManager.handle_signal_opened`` correctly refuses spot vs
+  usdt_swap.
+
+Positive lifecycle replay therefore uses an in-memory compatible view whose
+``market_type`` matches the configured exchange. The recorded jsonl is left
+untouched and is the incompatible negative fixture: those original stamps must
+still be rejected as ``market_type_mismatch``.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +38,8 @@ from signalpilot.signals.models import NormalizedSignal, normalize_signal
 from signalpilot.storage import db as storage
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mtb_recorded_signals.jsonl"
+# Matches ``_make_env`` exchange.market_type. Historical jsonl rows stay ``spot``.
+_REPLAY_MARKET_TYPE = "usdt_swap"
 
 # KuCoin usdt_swap-ish defaults. Tiny coins use a 1000× venue contract.
 _SCALED = {
@@ -75,7 +95,25 @@ def _load_payloads() -> list[dict[str, Any]]:
     return rows
 
 
-def _fresh_signal(payload: dict[str, Any]) -> NormalizedSignal:
+def _stamp_market_type(payload: dict[str, Any], market_type: str) -> dict[str, Any]:
+    """In-memory copy; never writes back to the recorded jsonl."""
+    raw = dict(payload)
+    raw["market_type"] = market_type
+    if isinstance(raw.get("raw"), dict):
+        nested = dict(raw["raw"])
+        nested["market_type"] = market_type
+        raw["raw"] = nested
+    return raw
+
+
+def _positive_replay_payloads() -> list[dict[str, Any]]:
+    """Compatible fixtures: recorded prices/ids with market_type matching the harness."""
+    return [_stamp_market_type(p, _REPLAY_MARKET_TYPE) for p in _load_payloads()]
+
+
+def _fresh_signal(
+    payload: dict[str, Any], *, align_market_type: bool = True
+) -> NormalizedSignal:
     raw = dict(payload)
     # Keep recorded prices/ids; only refresh timestamps so age gates do not bite.
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
@@ -86,6 +124,8 @@ def _fresh_signal(payload: dict[str, Any]) -> NormalizedSignal:
         nested["created_at"] = now
         nested["updated_at"] = now
         raw["raw"] = nested
+    if align_market_type:
+        raw = _stamp_market_type(raw, _REPLAY_MARKET_TYPE)
     sig = normalize_signal(raw)
     assert sig is not None
     return sig
@@ -285,6 +325,9 @@ def _make_env(tmp_path: Path) -> tuple[ExecutionManager, ReplayPaperBroker, Any]
                 "max_correlated_alts": 50,
                 "max_portfolio_risk_pct": 100.0,
                 "max_stop_distance_pct": 50.0,
+                # usdt_swap uses the swap-specific cap (default 15%); recorded
+                # WIF stops are ~16%. Keep the same 50% replay envelope.
+                "max_stop_distance_pct_usdt_swap": 50.0,
                 "losing_streak_limit": 500,
             },
             "safety": {
@@ -294,6 +337,7 @@ def _make_env(tmp_path: Path) -> tuple[ExecutionManager, ReplayPaperBroker, Any]
                 "entry_grace_seconds": 90.0,
                 "venue_stop_audit": True,
                 "stop_distance_max_pct": 50.0,
+                "stop_distance_max_pct_usdt_swap": 50.0,
             },
             "exits": {"honor_site_close": True, "close_confirm_polls": 1},
             "recovery": {"block_entries_until_reconciled": False},
@@ -304,7 +348,7 @@ def _make_env(tmp_path: Path) -> tuple[ExecutionManager, ReplayPaperBroker, Any]
     storage.init_schema(conn)
     broker = ReplayPaperBroker(starting_balance_usdt=50_000.0, max_slippage_pct=5.0)
     broker.connect()
-    payloads = _load_payloads()
+    payloads = _positive_replay_payloads()
     locals_ = {
         signal_to_ccxt_symbol(str(p.get("symbol") or "")) or str(p.get("symbol") or "")
         for p in payloads
@@ -457,7 +501,7 @@ def _lifecycle_one(
 
 def test_mtb_recorded_signals_replay_lifecycle(tmp_path: Path) -> None:
     mgr, broker, conn = _make_env(tmp_path)
-    payloads = _load_payloads()
+    payloads = _positive_replay_payloads()
     # Include a 1000× scaled symbol and a tiny-price coin explicitly.
     symbols = {str(p["symbol"]) for p in payloads}
     assert "BONK/USDT" in symbols
@@ -476,7 +520,7 @@ def test_mtb_recorded_signals_replay_lifecycle(tmp_path: Path) -> None:
 
 def test_mtb_replay_duplicate_and_restart_no_double_entry(tmp_path: Path) -> None:
     mgr, broker, conn = _make_env(tmp_path)
-    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    payload = next(p for p in _positive_replay_payloads() if p["symbol"] == "NEAR/USDT")
     sig = _fresh_signal(payload)
     _force_near_entry(broker, sig)
     assert mgr.handle_signal_opened(sig).get("ok") is True
@@ -521,12 +565,27 @@ def test_fixture_has_twenty_three_unique_ids() -> None:
         for p in payloads
     )
     assert tiny
+    # Historical capture: upstream classified every recorded row as spot.
+    assert {str(p.get("market_type") or "") for p in payloads} == {"spot"}
+
+
+def test_recorded_spot_payloads_rejected_on_usdt_swap(tmp_path: Path) -> None:
+    """Negative fixtures: original recorded spot stamps must hit the mismatch gate."""
+    mgr, broker, conn = _make_env(tmp_path)
+    for payload in _load_payloads():
+        sig = _fresh_signal(payload, align_market_type=False)
+        assert sig.market_type == "spot"
+        _force_near_entry(broker, sig)
+        opened = mgr.handle_signal_opened(sig)
+        assert opened == {"ok": False, "reason": "market_type_mismatch"}, (sig.id, opened)
+        assert storage.get_position(conn, sig.id) is None
+    conn.close()
 
 
 def test_updated_at_only_bump_stream_zero_actions_zero_alerts(tmp_path: Path) -> None:
     """MTB bumps updated_at every tracker pass — must not edit orders or alert."""
     mgr, broker, conn = _make_env(tmp_path)
-    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    payload = next(p for p in _positive_replay_payloads() if p["symbol"] == "NEAR/USDT")
     sig = _fresh_signal(payload)
     _force_near_entry(broker, sig)
     assert mgr.handle_signal_opened(sig).get("ok") is True
@@ -592,7 +651,7 @@ def test_updated_at_only_bump_stream_zero_actions_zero_alerts(tmp_path: Path) ->
 def test_be_move_then_be_stop_close_replay(tmp_path: Path) -> None:
     """BE revision: place-before-cancel, idle bump, loosen ignored, be_stop close."""
     mgr, broker, conn = _make_env(tmp_path)
-    payload = next(p for p in _load_payloads() if p["symbol"] == "NEAR/USDT")
+    payload = next(p for p in _positive_replay_payloads() if p["symbol"] == "NEAR/USDT")
     sig = _fresh_signal(payload)
     _force_near_entry(broker, sig)
     assert mgr.handle_signal_opened(sig).get("ok") is True

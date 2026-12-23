@@ -138,10 +138,15 @@ def test_invalid_equity_rejected(equity: float) -> None:
 # --- 2. fallbacks + clamp -----------------------------------------------------------
 
 
-@pytest.mark.parametrize("bad", [None, 0.0, -1.0, math.nan, math.inf])
-def test_missing_or_invalid_account_risk_uses_default(bad: float | None) -> None:
-    c = resolve_account_risk_pct(sig(account_risk_pct=bad), S())
+def test_missing_account_risk_uses_default() -> None:
+    c = resolve_account_risk_pct(sig(account_risk_pct=None), S())
     assert (c.pct, c.source) == (1.0, "default")
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf])
+def test_explicit_invalid_account_risk_is_rejected(bad: float) -> None:
+    c = resolve_account_risk_pct(sig(account_risk_pct=bad), S())
+    assert c.error == "invalid_account_risk"
 
 
 def test_default_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,7 +162,7 @@ def test_unparseable_payload_value_falls_back_and_stop_distance_is_not_account_r
     )
     assert n is not None and n.account_risk_pct is None  # risk_pct (stop dist) ignored
     c = resolve_account_risk_pct(n, S())
-    assert (c.pct, c.source) == (1.0, "default")
+    assert c.error == "invalid_account_risk"
 
 
 def test_normalize_reads_account_risk_and_initial_stop() -> None:
@@ -171,12 +176,40 @@ def test_normalize_reads_account_risk_and_initial_stop() -> None:
 
 
 @pytest.mark.parametrize(
-    ("val", "expect", "clamped"), [(5.0, 2.0, True), (0.1, 0.25, True), (1.5, 1.5, False)]
+    ("val", "expect", "clamped"), [(5.0, 2.0, True), (1.5, 1.5, False)]
 )
 def test_clamp_to_min_max(val: float, expect: float, clamped: bool) -> None:
     c = resolve_account_risk_pct(sig(account_risk_pct=val), S())
     assert (c.pct, c.clamped) == (expect, clamped)
     assert c.source == "signal"
+
+
+def test_signal_below_min_risk_is_rejected_not_bumped() -> None:
+    c = resolve_account_risk_pct(sig(account_risk_pct=0.1), S(min_risk_pct=0.25))
+    assert c.error == "BELOW_MIN_RISK"
+    assert c.pct == pytest.approx(0.1)
+    r = size_position(
+        sig(account_risk_pct=0.1),
+        equity=EQUITY,
+        config=CFG,
+        settings=S(min_risk_pct=0.25),
+    )
+    assert not r.ok and r.reject_reason == "BELOW_MIN_RISK"
+
+
+def test_ui_risk_pct_caps_regardless_of_follow_api() -> None:
+    cfg = SizingConfig(risk_pct=0.5)
+    settings = S(default_risk_pct=1.0, min_risk_pct=0.25, max_risk_pct=2.0)
+    for follow in (False, True):
+        r = size_position(
+            sig(account_risk_pct=1.5),
+            equity=EQUITY,
+            config=cfg,
+            settings=settings,
+            follow_api=follow,
+        )
+        assert r.ok, r
+        assert r.account_risk_pct == pytest.approx(0.5)
 
 
 def test_min_gt_max_is_a_config_error() -> None:
@@ -245,7 +278,7 @@ def test_total_open_risk_cap_blocks_entry_and_logs_reason(caplog: pytest.LogCapt
 
 
 def test_plan_entry_skip_logs_binding_cap(caplog: pytest.LogCaptureFixture) -> None:
-    p = _sizer(max_total_open_risk_pct=6.0)
+    p = PositionSizer(config=SizingConfig(risk_pct=2.0), settings=S(max_total_open_risk_pct=6.0))
     p.plan_entry(sig(id="a", account_risk_pct=1.0), equity=EQUITY, max_portfolio_risk_pct=2.0)
     with caplog.at_level(logging.WARNING, logger="signalpilot.risk.sizing"):
         blocked = p.plan_entry(
@@ -479,4 +512,4 @@ def test_follow_api_inconsistent_frac_pct_yields_no_inflated_risk() -> None:
     assert raw is not None and raw.account_risk_pct is None
     cfg = SizingConfig(risk_pct=0.5)
     c = resolve_account_risk_pct(raw, S(), follow_api=True, sizing=cfg)
-    assert c.pct == 0.5 and c.source == "default"
+    assert c.error == "account_risk_pct_frac_conflict"

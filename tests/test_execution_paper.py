@@ -234,6 +234,9 @@ def test_portfolio_cap_still_blocks_when_total_would_exceed(tmp_path: Path) -> N
                 "max_concurrent_positions": 5,
                 "max_positions_per_symbol": 2,
             },
+            # UI sizing.risk_pct is a hard per-trade ceiling (default 1.0). Raise it
+            # so the 1.5% signals in this case are not clamped before the 2.5% cap.
+            "sizing": {"risk_pct": 2.0},
         }
     )
     conn = storage.connect(tmp_path / "cap2.db")

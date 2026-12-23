@@ -249,7 +249,7 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
     ui_view = extra.get("ui_view")
     if ui_view is None:
         ui_view = _resolve_ui_view(request, cfg)
-    return {
+    out = {
         "request": request,
         "lang": lang,
         "dir": dir_for(lang),
@@ -269,6 +269,26 @@ def _ctx(request: Request, **extra: Any) -> dict[str, Any]:
         "symbol_icon_url": symbol_icon_url,
         **extra,
     }
+    if "header_indicators" not in out and cfg is not None:
+        try:
+            from signalpilot.gui.botctl import BotController as _Bot
+            from signalpilot.gui.risk_ux import header_indicators as _hdr
+
+            bot = extra.get("bot") or _Bot(request.app.state.data_dir).status()
+            glance = extra.get("glance")
+            conn = storage.connect(cfg.db_path)
+            try:
+                storage.init_schema(conn)
+                if glance is None:
+                    risk = storage.load_risk_state(conn)
+                    glance = operator_glance(conn, cfg=cfg, bot=bot, killed=risk.killed)
+                    out["glance"] = glance
+                out["header_indicators"] = _hdr(cfg=cfg, bot=bot, glance=glance, conn=conn)
+            finally:
+                conn.close()
+        except Exception:  # noqa: BLE001
+            out.setdefault("header_indicators", None)
+    return out
 
 
 def _format_error_text(error_raw: str | None, lang: str, request: Request) -> str | None:
@@ -303,6 +323,7 @@ POST_ONLY_FORM_TARGETS: dict[str, str] = {
     "/system/updates/apply": "/system/updates",
     "/system/telegram/save": "/system/telegram",
     "/system/telegram/test": "/system/telegram",
+    "/risk/preview": "/risk",
     "/system/positions/close": "/system/positions",
     "/system/unknown/review": "/system/unknown",
 }
@@ -460,6 +481,7 @@ def _status_payload(request: Request) -> dict[str, Any]:
         cfg=cfg,
     )
     win_rate = perf_view.win_rate
+    _risk_pack = _header_and_risk(request, cfg, bot, glance, balance)
     return {
         "cfg": cfg,
         "bot": bot,
@@ -481,7 +503,30 @@ def _status_payload(request: Request) -> dict[str, Any]:
         "win_rate": win_rate,
         "ticker_symbols": ("BTC/USDT", "ETH/USDT", "BNB/USDT"),
         "perf_view": perf_view,
+        "header_indicators": _risk_pack[0],
+        "risk_screen": _risk_pack[1],
+        "risk_breakdown": _risk_pack[2],
     }
+
+
+def _header_and_risk(
+    request: Request,
+    cfg: AppConfig,
+    bot: Any,
+    glance: dict[str, Any],
+    balance: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    from signalpilot.gui.risk_ux import header_indicators, risk_breakdown, risk_first_screen
+
+    conn = storage.connect(cfg.db_path)
+    try:
+        storage.init_schema(conn)
+        header = header_indicators(cfg=cfg, bot=bot, glance=glance, conn=conn)
+        screen = risk_first_screen(conn, cfg=cfg, glance=glance, balance=balance)
+        breakdown = risk_breakdown(conn)
+    finally:
+        conn.close()
+    return header, screen, breakdown
 
 
 def _simple_wizard_fields(request: Request, payload: dict[str, Any]) -> dict[str, Any]:
@@ -940,7 +985,13 @@ def risk_page(request: Request) -> Any:
     return templates.TemplateResponse(
         request,
         "risk.html",
-        _ctx(request, cfg=cfg, ui_view="pro", risk_guards=risk_guards_panel(cfg)),
+        _ctx(
+            request,
+            cfg=cfg,
+            ui_view="pro",
+            risk_guards=risk_guards_panel(cfg),
+            risk_editor=__import__("signalpilot.gui.risk_ux", fromlist=["risk_editor_state"]).risk_editor_state(cfg),
+        ),
     )
 
 

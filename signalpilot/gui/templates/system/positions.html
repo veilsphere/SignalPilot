@@ -97,7 +97,7 @@
     {% include "partials/pager.html" %}
   </div>
   {% else %}
-  <div id="positions-upnl-poller" hidden hx-get="/partials/positions-live-pnl" hx-trigger="load, every 10s" hx-swap="none" aria-hidden="true"></div>
+  <div id="positions-upnl-poller" hidden hx-get="/partials/positions-live-pnl" hx-trigger="load" data-visible-refresh="/partials/positions-live-pnl" data-refresh-interval="10" hx-swap="none" aria-hidden="true"></div>
   <div class="card table-card pro-table-panel">
     <div class="table-toolbar">
       <h2>{{ t("positions_tab_open") }}</h2>

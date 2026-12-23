@@ -1,0 +1,62 @@
+{% if risk_screen is defined and risk_screen %}
+{% set r = risk_screen %}
+<section class="card sp-card risk-first-screen" id="risk-first-screen" aria-labelledby="risk-first-title">
+  <div class="table-toolbar">
+    <h2 id="risk-first-title">{{ t("risk_screen_title") }}</h2>
+    <button type="button" class="btn sp-btn-sm" data-risk-drawer-toggle aria-expanded="false" aria-controls="risk-breakdown-drawer">
+      {{ t("risk_breakdown_open") }}
+    </button>
+    <a class="btn sp-btn-sm" href="/api/risk/export">{{ t("risk_export") }}</a>
+    <a class="btn sp-btn-sm" href="/system/signals/timeline">{{ t("nav_signal_timeline") }}</a>
+  </div>
+  <div class="sp-metrics risk-metrics">
+    <div class="sp-metric">
+      <small>{{ t("risk_used_cap") }}</small>
+      <strong class="ltr-num" dir="ltr">{{ "%.2f"|format(r.used_usdt) }} / {{ "%.2f"|format(r.cap_usdt) }} USDT</strong>
+      <span class="ltr-num" dir="ltr">{{ "%.2f"|format(r.used_pct) }}% / {{ "%.2f"|format(r.cap_pct) }}%</span>
+    </div>
+    <div class="sp-metric">
+      <small>{{ t("risk_remaining_budget") }}</small>
+      <strong class="ltr-num" dir="ltr">{{ "%.2f"|format(r.remaining_usdt) }} USDT</strong>
+      <span class="ltr-num" dir="ltr">{{ "%.2f"|format(r.remaining_pct) }}%</span>
+    </div>
+    <div class="sp-metric">
+      <small>{{ t("risk_pending_filled") }}</small>
+      <strong>
+        <span aria-hidden="true">⏳</span> {{ t("risk_pending") }} <bdi class="ltr-num" dir="ltr">{{ r.pending_exposure }}</bdi>
+        · <span aria-hidden="true">✓</span> {{ t("risk_filled") }} <bdi class="ltr-num" dir="ltr">{{ r.filled_exposure }}</bdi>
+      </strong>
+    </div>
+    <div class="sp-metric">
+      <small>{{ t("risk_unprotected") }}</small>
+      <strong class="{% if r.unprotected_count %}red{% endif %}">
+        {% if r.unprotected_count %}⚠{% else %}✓{% endif %}
+        <bdi class="ltr-num" dir="ltr">{{ r.unprotected_count }}</bdi>
+      </strong>
+    </div>
+    <div class="sp-metric">
+      <small>{{ t("risk_latest_decision") }}</small>
+      <strong>{{ r.latest_decision }} · {{ r.latest_reason }}</strong>
+      {% if r.latest_signal_id %}
+      <a href="/system/signals/{{ r.latest_signal_id }}/why">{{ t("why_rejected_link") }}</a>
+      {% endif %}
+    </div>
+  </div>
+  <aside id="risk-breakdown-drawer" class="risk-breakdown-drawer" hidden>
+    <h3>{{ t("risk_breakdown_title") }}</h3>
+    <ol class="risk-breakdown-list">
+      {% for row in risk_breakdown|default([]) %}
+      <li>
+        <a href="{{ row.href }}">
+          <bdi class="ltr-num" dir="ltr">{{ row.signal_id }}</bdi>
+          {{ row.symbol }}
+          <span class="ltr-num" dir="ltr">{{ "%.2f"|format(row.contribution_usdt) }} USDT</span>
+        </a>
+      </li>
+      {% else %}
+      <li class="muted">{{ t("risk_breakdown_empty") }}</li>
+      {% endfor %}
+    </ol>
+  </aside>
+</section>
+{% endif %}

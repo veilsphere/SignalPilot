@@ -177,18 +177,28 @@ class MtbClient:
         *,
         params: dict[str, Any] | None = None,
         max_retries_on_429: int = 3,
+        max_retries_transient: int = 2,
     ) -> Any:
         """Perform a rate-limited request. Never calls ``/lab/*``."""
         if "/lab/" in path:
             raise MtbClientError("Refusing to call /lab/* with subscriber client")
 
         attempt = 0
+        transient_attempt = 0
         while True:
             self._bucket.acquire()
             try:
                 response = self._client.request(method, path, params=params)
             except (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError) as exc:
-                raise MtbClientError(f"MyTraderBot request timeout: {exc.__class__.__name__}") from exc
+                transient_attempt += 1
+                if transient_attempt > max_retries_transient:
+                    raise MtbClientError(
+                        f"MyTraderBot request timeout: {exc.__class__.__name__}"
+                    ) from exc
+                wait = min(0.05 * transient_attempt, 1.0)
+                logger.warning("Transient MTB network error; retrying in %.2fs", wait)
+                time.sleep(wait)
+                continue
             try:
                 self._raise_for_status(response)
             except MtbRateLimitError as exc:
@@ -199,6 +209,18 @@ class MtbClient:
                 logger.warning("HTTP 429 from MyTraderBot; backing off %.1fs", wait)
                 time.sleep(wait)
                 continue
+            except MtbClientError as exc:
+                if exc.status_code is not None and exc.status_code >= 500:
+                    transient_attempt += 1
+                    if transient_attempt > max_retries_transient:
+                        raise
+                    wait = min(0.05 * transient_attempt, 1.0)
+                    logger.warning(
+                        "Transient MTB HTTP %s; retrying in %.2fs", exc.status_code, wait
+                    )
+                    time.sleep(wait)
+                    continue
+                raise
             if not response.content:
                 return None
             try:

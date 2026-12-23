@@ -165,6 +165,10 @@ class LifecycleReconciler:
             )
             self._mtb_alerted_down = False
 
+        prune = getattr(self.manager, "prune_stale_risk_reservations", None)
+        if callable(prune):
+            prune()
+
         cfg = self.manager.config
         mode = cfg.mode
 
@@ -206,8 +210,12 @@ class LifecycleReconciler:
                 # not a "missed" signal. Manager already owns that alert path.
                 continue
             if self.reentry_enabled and self.manager.state.value == "running":
+                if self._sticky_skip_blocks_reentry(venue_sig):
+                    continue
                 storage.ensure_signal_payload(self.conn, venue_sig)
                 result = self.manager.handle_signal_opened(venue_sig)
+                if result.get("sticky_skip"):
+                    continue
                 storage.append_risk_audit(
                     self.conn,
                     action="reconciler_reentry",
@@ -327,6 +335,25 @@ class LifecycleReconciler:
         out["venue_stop_audit"] = audit.checked
         out["actions"] += len(audit.repaired or [])
         return out
+
+    def _sticky_skip_blocks_reentry(self, signal: NormalizedSignal) -> bool:
+        from signalpilot.execution.entry_reasons import (
+            is_risk_or_sizing_skip,
+            is_sticky_entry_skip,
+        )
+
+        proc = storage.get_processed(self.conn, signal.id)
+        if proc is None or not proc.skip_reason:
+            return False
+        if not is_sticky_entry_skip(proc.skip_reason):
+            return False
+        if proc.skipped_raw_hash and proc.skipped_raw_hash != signal.raw_hash():
+            return False
+        if is_risk_or_sizing_skip(proc.skip_reason):
+            allowed = getattr(self.manager, "_risk_reconsider_allowed", None)
+            if callable(allowed) and allowed(signal):
+                return False
+        return True
 
     def _entry_skip_already_alerted(self, signal_id: str) -> bool:
         alerts = getattr(self.manager, "trade_alerts", None)

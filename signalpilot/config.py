@@ -126,6 +126,14 @@ class RiskConfig(BaseModel):
     # When true, YAML may exceed factory safe caps (logged WARNING every start).
     allow_unsafe_override: bool = False
     config_version: int = Field(default=1, ge=1)
+    # User hard ceiling per trade; never exceeded even when follow_api is off
+    # and the API requests a higher value. None → use env max / sizing.risk_pct.
+    hard_max_risk_pct: float | None = Field(default=None, gt=0.0, le=100.0)
+    # Paper-only opt-in to shrink qty to remaining portfolio budget. Independent
+    # of follow_api. Disallowed in live mode.
+    reduce_to_fit: bool = False
+    # Legacy conflict: block new entries, keep exits / reconcile.
+    requires_review: bool = False
 
 
 def _default_sides() -> list[Literal["long", "short"]]:
@@ -234,6 +242,10 @@ class ReconcilerConfig(BaseModel):
     stale_signal_seconds: int = Field(default=600, ge=60, le=86400)
     # Consecutive GET-by-id HTTP 404s (over >= 15 min) before one unreachable alert.
     persistent_404_alert_checks: int = Field(default=3, ge=1, le=50)
+    # Paper-only opt-in to reconsider a sticky risk/sizing skip after a material
+    # state change. Default OFF. Live / testnet ignore this and keep skips sticky.
+    reconsider_risk_skips: bool = False
+    reconsider_risk_skips_max_attempts: int = Field(default=3, ge=1, le=5)
 
 
 class SafetyConfig(BaseModel):
@@ -427,6 +439,18 @@ def load_config(
         cfg = AppConfig.model_validate(raw)
     except Exception as exc:  # pydantic ValidationError
         raise ConfigError(str(exc)) from exc
+    from signalpilot.risk.settings import detect_legacy_risk_conflict
+
+    conflicts = detect_legacy_risk_conflict(raw if isinstance(raw, dict) else {})
+    if conflicts and not cfg.risk.requires_review:
+        risk = cfg.risk.model_copy(update={"requires_review": True})
+        cfg = cfg.model_copy(update={"risk": risk})
+    if cfg.mode == Mode.live and cfg.risk.reduce_to_fit:
+        risk = cfg.risk.model_copy(update={"reduce_to_fit": False, "requires_review": True})
+        cfg = cfg.model_copy(update={"risk": risk})
+    if cfg.reconciler.reconsider_risk_skips and cfg.mode != Mode.paper:
+        rec = cfg.reconciler.model_copy(update={"reconsider_risk_skips": False})
+        cfg = cfg.model_copy(update={"reconciler": rec})
     from signalpilot.config_consistency import validate_config_or_raise
 
     validate_config_or_raise(cfg)

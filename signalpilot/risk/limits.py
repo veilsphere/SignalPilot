@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+import math
 import sqlite3
+import threading
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -47,6 +50,12 @@ class OpenPosition:
     remaining_qty: float
     initial_risk_usdt: float
     breakeven: bool = False
+    kind: str = "confirmed"  # confirmed | pending | in_flight
+    reservation_key: str | None = None
+    fence: int = 0
+    venue: str = ""
+    account: str = ""
+    mode: str = ""
 
     @property
     def open_risk_usdt(self) -> float:
@@ -56,11 +65,38 @@ class OpenPosition:
         return self.initial_risk_usdt * (self.remaining_qty / self.initial_qty)
 
 
+@dataclass(frozen=True)
+class RiskBudgetSnapshot:
+    equity: float
+    cap_pct: float
+    budget_usdt: float
+    confirmed_open_risk_usdt: float
+    pending_risk_usdt: float
+    in_flight_usdt: float
+    available_usdt: float
+    cap_source: str = "max_portfolio_risk_pct"
+
+
+@dataclass(frozen=True)
+class ReserveResult:
+    ok: bool
+    reason: str | None = None
+    reservation_key: str | None = None
+    fence: int = 0
+    remaining_usdt: float = 0.0
+    shortfall_usdt: float = 0.0
+    snapshot: RiskBudgetSnapshot | None = None
+
+
 class OpenRiskBook:
     """In-memory ledger of open trades used for the total-open-risk cap."""
 
     def __init__(self) -> None:
         self._positions: dict[str, OpenPosition] = {}
+        self._lock = threading.RLock()
+        self._fence = 0
+        self.block_new_entries: bool = False
+        self.block_reason: str | None = None
 
     def __contains__(self, signal_id: str) -> bool:
         return signal_id in self._positions
@@ -68,11 +104,47 @@ class OpenRiskBook:
     def get(self, signal_id: str) -> OpenPosition | None:
         return self._positions.get(signal_id)
 
+    def _sum_kind(self, *kinds: str) -> float:
+        wanted = set(kinds)
+        return sum(p.open_risk_usdt for p in self._positions.values() if p.kind in wanted)
+
+    def confirmed_open_risk_usdt(self) -> float:
+        return self._sum_kind("confirmed")
+
+    def pending_risk_usdt(self) -> float:
+        return self._sum_kind("pending")
+
+    def in_flight_risk_usdt(self) -> float:
+        return self._sum_kind("in_flight")
+
     def total_open_risk_usdt(self) -> float:
         return sum(p.open_risk_usdt for p in self._positions.values())
 
     def total_open_risk_pct(self, equity: float) -> float:
         return 0.0 if equity <= 0 else self.total_open_risk_usdt() / equity * 100.0
+
+    def snapshot(
+        self,
+        *,
+        equity: float,
+        max_total_pct: float,
+        cap_source: str = "max_portfolio_risk_pct",
+    ) -> RiskBudgetSnapshot:
+        confirmed = self.confirmed_open_risk_usdt()
+        pending = self.pending_risk_usdt()
+        inflight = self.in_flight_risk_usdt()
+        budget = 0.0 if equity <= 0 else equity * max_total_pct / 100.0
+        available = max(0.0, budget - confirmed - pending - inflight)
+        return RiskBudgetSnapshot(
+            equity=equity,
+            cap_pct=max_total_pct,
+            budget_usdt=budget,
+            confirmed_open_risk_usdt=confirmed,
+            pending_risk_usdt=pending,
+            in_flight_usdt=inflight,
+            available_usdt=available,
+            cap_source=cap_source,
+        )
 
     def would_exceed(self, *, new_risk_usdt: float, equity: float, max_total_pct: float) -> bool:
         """True if adding ``new_risk_usdt`` pushes summed open risk above the cap."""
@@ -83,7 +155,92 @@ class OpenRiskBook:
         return total > max_total_pct + 1e-9
 
     def add(self, position: OpenPosition) -> None:
-        self._positions[position.signal_id] = position
+        with self._lock:
+            self._positions[position.signal_id] = position
+
+    def reserve(
+        self,
+        position: OpenPosition,
+        *,
+        equity: float,
+        max_total_pct: float,
+        venue: str = "",
+        account: str = "",
+        mode: str = "",
+        cap_source: str = "max_portfolio_risk_pct",
+    ) -> ReserveResult:
+        """Short serialized reservation. Caller must not hold this across network I/O."""
+        with self._lock:
+            snap = self.snapshot(equity=equity, max_total_pct=max_total_pct, cap_source=cap_source)
+            if position.signal_id in self._positions:
+                return ReserveResult(
+                    ok=False,
+                    reason="already_open",
+                    remaining_usdt=snap.available_usdt,
+                    snapshot=snap,
+                )
+            requested = float(position.initial_risk_usdt or 0.0)
+            if requested > snap.available_usdt + 1e-9:
+                return ReserveResult(
+                    ok=False,
+                    reason=cap_source if cap_source else "max_portfolio_risk_pct",
+                    remaining_usdt=snap.available_usdt,
+                    shortfall_usdt=max(0.0, requested - snap.available_usdt),
+                    snapshot=snap,
+                )
+            self._fence += 1
+            key = position.reservation_key or f"{venue}:{account}:{mode}:{position.signal_id}:{uuid.uuid4().hex[:12]}"
+            position.reservation_key = key
+            position.fence = self._fence
+            position.venue = venue
+            position.account = account
+            position.mode = mode
+            if position.kind not in {"confirmed", "pending", "in_flight"}:
+                position.kind = "pending"
+            self._positions[position.signal_id] = position
+            # Post-reservation recheck against the same budget.
+            after = self.snapshot(equity=equity, max_total_pct=max_total_pct, cap_source=cap_source)
+            if after.available_usdt < -1e-9 or self.would_exceed(
+                new_risk_usdt=0.0, equity=equity, max_total_pct=max_total_pct
+            ):
+                self._positions.pop(position.signal_id, None)
+                return ReserveResult(
+                    ok=False,
+                    reason=cap_source,
+                    remaining_usdt=snap.available_usdt,
+                    shortfall_usdt=max(0.0, requested - snap.available_usdt),
+                    snapshot=snap,
+                )
+            return ReserveResult(
+                ok=True,
+                reservation_key=key,
+                fence=position.fence,
+                remaining_usdt=after.available_usdt,
+                snapshot=after,
+            )
+
+    def mark_in_flight(self, signal_id: str) -> None:
+        with self._lock:
+            pos = self._positions.get(signal_id)
+            if pos is not None:
+                pos.kind = "in_flight"
+
+    def mark_confirmed(self, signal_id: str) -> None:
+        with self._lock:
+            pos = self._positions.get(signal_id)
+            if pos is not None:
+                pos.kind = "confirmed"
+
+    def release_reservation(self, signal_id: str, *, fence: int | None = None) -> bool:
+        """Release a reservation if the fence still matches (stale releasers are ignored)."""
+        with self._lock:
+            pos = self._positions.get(signal_id)
+            if pos is None:
+                return False
+            if fence is not None and pos.fence and fence != pos.fence:
+                return False
+            del self._positions[signal_id]
+            return True
 
     def mark_breakeven(self, signal_id: str) -> bool:
         pos = self._positions.get(signal_id)
@@ -104,7 +261,18 @@ class OpenRiskBook:
         return taken
 
     def close(self, signal_id: str) -> None:
-        self._positions.pop(signal_id, None)
+        with self._lock:
+            self._positions.pop(signal_id, None)
+
+    def prune_stale(self, live_signal_ids: set[str]) -> list[str]:
+        """Drop reservations not backed by a live position, open order, or unknown submission."""
+        released: list[str] = []
+        with self._lock:
+            for sid in list(self._positions):
+                if sid not in live_signal_ids:
+                    del self._positions[sid]
+                    released.append(sid)
+        return released
 
     def open_count(self) -> int:
         return len(self._positions)
@@ -288,9 +456,24 @@ class RiskGuard:
         unrealized_pnl: float = 0.0,
         now: datetime | None = None,
         entry_ref: float | None = None,
+        equity_verified: bool = True,
+        equity_age_seconds: float | None = None,
+        max_equity_age_seconds: float | None = None,
     ) -> tuple[bool, str | None]:
         if self.state.killed:
             return False, f"killed:{self.state.reason.value if self.state.reason else 'unknown'}"
+        if getattr(self.config, "requires_review", False):
+            return False, "requires_review"
+        if not equity_verified:
+            return False, "unverified_equity"
+        if (
+            equity_age_seconds is not None
+            and max_equity_age_seconds is not None
+            and equity_age_seconds > max_equity_age_seconds
+        ):
+            return False, "stale_equity"
+        if equity is not None and (not math.isfinite(float(equity)) or float(equity) <= 0):
+            return False, "invalid_equity"
         # Soft portfolio pause (daily loss / losing streak).
         current = now or datetime.now(UTC)
         if current.tzinfo is None:
@@ -307,10 +490,19 @@ class RiskGuard:
         # plan_entry). Check the current total only — do not add new_risk_usdt again.
         incremental = 0.0 if already_reserved else new_risk_usdt
         if book is not None and equity and equity > 0 and (already_reserved or incremental > 0):
+            cap_pct = float(self.config.max_portfolio_risk_pct)
+            try:
+                from signalpilot.risk.settings import load_risk_settings
+
+                env_cap = float(load_risk_settings().max_total_open_risk_pct)
+                if env_cap < cap_pct:
+                    cap_pct = env_cap
+            except Exception:
+                pass
             if book.would_exceed(
                 new_risk_usdt=incremental,
                 equity=equity,
-                max_total_pct=self.config.max_portfolio_risk_pct,
+                max_total_pct=cap_pct,
             ):
                 return False, "max_portfolio_risk_pct"
 

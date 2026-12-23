@@ -331,6 +331,99 @@ def render_position_closed(
     return "\n".join(x for x in lines if x)
 
 
+_LOCAL_RISK_REASONS = frozenset(
+    {
+        "max_portfolio_risk_pct",
+        "max_total_open_risk",
+        "BELOW_MIN_RISK",
+        "BELOW_MIN_LOT",
+        "below_min_amount",
+        "unverified_equity",
+        "stale_equity",
+        "insufficient_free_margin",
+        "insufficient_available_margin",
+    }
+)
+
+
+def is_local_risk_skip(reason: str | None) -> bool:
+    code = (reason or "").strip()
+    if code.startswith("create_order:"):
+        return False
+    return code in _LOCAL_RISK_REASONS
+
+
+def risk_rejection_dedupe_key(
+    *,
+    account: str,
+    signal_id: str,
+    signal_version: object,
+    decision: str,
+) -> tuple[str, str, str, str]:
+    return (str(account), str(signal_id), str(signal_version or ""), str(decision))
+
+
+def _fmt_usdt(value: object) -> str:
+    try:
+        return f"{float(value):.2f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def render_risk_rejection(
+    snapshot: dict[str, Any],
+    *,
+    audience: str = "private",
+    lang: str = "fa",
+    dashboard_base: str = "",
+) -> str:
+    """Render a local risk skip from an immutable decision snapshot.
+
+    Private chats include USDT amounts. Public/group chats omit balances.
+    Never labels a local skip as an exchange rejection.
+    """
+    symbol = esc(snapshot.get("symbol") or "—")
+    side = esc(snapshot.get("side") or "—")
+    mode = esc(str(snapshot.get("mode") or "paper").upper())
+    if mode == "TESTNET":
+        mode = "DEMO"
+    elif mode not in {"LIVE", "PAPER", "DEMO", "SHADOW"}:
+        mode = esc(mode)
+    ts = esc(snapshot.get("created_at") or "")
+    corr = esc(snapshot.get("correlation_id") or "")
+    policy = esc(snapshot.get("cap_source") or snapshot.get("reason") or "")
+    sid = str(snapshot.get("signal_id") or "")
+    public = audience != "private"
+    title = "ورود انجام نشد" if lang == "fa" else _tg("tg_risk_entry_blocked", lang)
+    lines = [f"🟠 {esc(title)} | {symbol} • {side}"]
+    if public:
+        lines.append(esc(_tg("tg_risk_public_redacted", lang)))
+        lines.append(f"{esc(_tg('tg_risk_policy', lang))} {policy}")
+    else:
+        cap = _fmt_usdt(snapshot.get("budget_usdt"))
+        open_r = _fmt_usdt(snapshot.get("open_risk_usdt"))
+        pending = _fmt_usdt(snapshot.get("pending_risk_usdt"))
+        remaining = _fmt_usdt(snapshot.get("remaining_usdt"))
+        requested = _fmt_usdt(snapshot.get("requested_risk_usdt"))
+        shortfall = _fmt_usdt(snapshot.get("shortfall_usdt"))
+        lines.extend(
+            [
+                f"سقف ریسک حساب {esc(cap)} USDT",
+                f"ریسک باز {esc(open_r)} • رزرو سفارش‌ها {esc(pending)}",
+                f"ظرفیت باقی‌مانده {esc(remaining)} • نیاز سفارش {esc(requested)}",
+                f"کسری {esc(shortfall)} USDT | {policy}",
+            ]
+        )
+    lines.append(f"{mode} · {ts} · <code>{corr}</code>")
+    base = (dashboard_base or "").rstrip("/")
+    if sid:
+        href = f"{base}/system/signals/{sid}/why"
+        if "://" in href and "@" in href.split("://", 1)[-1].split("/", 1)[0]:
+            href = f"/system/signals/{sid}/why"
+        lines.append(f'<a href="{esc(href)}">{esc(_tg("tg_risk_why_link", lang))}</a>')
+    return "\n".join(lines)
+
+
 def render_entry_skipped(
     *,
     signal_id: str,

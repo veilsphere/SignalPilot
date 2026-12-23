@@ -710,6 +710,108 @@
     });
   }
 
+  function captureUiState() {
+    var active = document.activeElement;
+    return {
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+      focusId: active && active.id ? active.id : null,
+      values: qsa("input, select, textarea").map(function (el) {
+        return { id: el.id, name: el.name, value: el.value, checked: el.checked };
+      }),
+    };
+  }
+
+  function restoreUiState(state) {
+    if (!state) return;
+    window.scrollTo(state.scrollX, state.scrollY);
+    (state.values || []).forEach(function (item) {
+      var el = item.id ? document.getElementById(item.id) : null;
+      if (!el && item.name) el = qs('[name="' + item.name + '"]');
+      if (!el) return;
+      if (el.type === "checkbox" || el.type === "radio") el.checked = item.checked;
+      else if (document.activeElement !== el) el.value = item.value;
+    });
+    if (state.focusId) {
+      var focusEl = document.getElementById(state.focusId);
+      if (focusEl) focusEl.focus();
+    }
+  }
+
+  function initVisibleRefresh() {
+    var nodes = qsa("[data-visible-refresh]");
+    if (!nodes.length) return;
+    nodes.forEach(function (node) {
+      if (node.dataset.refreshBound === "1") return;
+      node.dataset.refreshBound = "1";
+      var base = parseInt(node.getAttribute("data-refresh-interval") || "15", 10) * 1000;
+      var delay = base;
+      var timer = null;
+      function schedule() {
+        if (timer) window.clearTimeout(timer);
+        var jitter = Math.floor(Math.random() * 400);
+        timer = window.setTimeout(tick, delay + jitter);
+      }
+      function tick() {
+        if (document.visibilityState === "visible") {
+          /* refresh only while the tab is visible */
+        } else {
+          schedule();
+          return;
+        }
+        var url = node.getAttribute("data-visible-refresh");
+        if (!url || url === "1") url = node.getAttribute("hx-get");
+        if (!url || !window.htmx) {
+          schedule();
+          return;
+        }
+        var state = node.getAttribute("data-preserve-ui") ? captureUiState() : null;
+        try {
+          var req = window.htmx.ajax("GET", url, { target: node, swap: node.getAttribute("hx-swap") || "innerHTML" });
+          var done = function () {
+            delay = base;
+            restoreUiState(state);
+            schedule();
+          };
+          var fail = function () {
+            delay = Math.min(delay * 2, 60000);
+            schedule();
+          };
+          if (req && typeof req.then === "function") req.then(done).catch(fail);
+          else {
+            node.addEventListener("htmx:afterSwap", done, { once: true });
+            node.addEventListener("htmx:responseError", fail, { once: true });
+          }
+        } catch (err) {
+          delay = Math.min(delay * 2, 60000);
+          schedule();
+        }
+      }
+      node._spRefreshNow = tick;
+      schedule();
+    });
+    qsa("[data-manual-refresh]").forEach(function (btn) {
+      if (btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", function () {
+        qsa("[data-visible-refresh]").forEach(function (node) {
+          if (typeof node._spRefreshNow === "function") node._spRefreshNow();
+        });
+      });
+    });
+    var drawerBtn = qs("[data-risk-drawer-toggle]");
+    var drawer = qs("#risk-breakdown-drawer");
+    if (drawerBtn && drawer && drawerBtn.dataset.bound !== "1") {
+      drawerBtn.dataset.bound = "1";
+      drawerBtn.addEventListener("click", function () {
+        var open = drawer.hasAttribute("hidden");
+        if (open) drawer.removeAttribute("hidden");
+        else drawer.setAttribute("hidden", "");
+        drawerBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+    }
+  }
+
   function enhance() {
     var root = document;
     initKillConfirm(root);
@@ -720,6 +822,7 @@
     initNavGroups(root);
     initNavDrawer();
     initRiskForm(root);
+    initVisibleRefresh();
   }
 
   function bootPage() {

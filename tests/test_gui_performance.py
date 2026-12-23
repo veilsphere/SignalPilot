@@ -122,7 +122,9 @@ def test_performance_page_empty_state(gui_client: TestClient, gui_root: Path) ->
     assert "data-pnl-value=" not in html
     assert 'data-has-history="0"' in html
     assert 'hx-get="/partials/session-pnl"' in html
-    assert "every 60s" in html
+    # Visible-only refresh: no hidden-tab hx-trigger polling string.
+    assert 'data-visible-refresh="1"' in html
+    assert 'data-refresh-interval="60"' in html
     assert "12.5000" not in html
     assert "10250" not in html
     assert t("perf_week_pnl", "en") not in html
@@ -149,7 +151,8 @@ def test_performance_page_renders_stored_values(gui_client: TestClient, gui_root
     assert 'data-has-history="1"' in html
     assert 'data-pnl-value="12.500000"' in html
     assert 'hx-get="/partials/session-pnl"' in html
-    assert "every 60s" in html
+    assert 'data-visible-refresh="1"' in html
+    assert 'data-refresh-interval="60"' in html
     assert t("perf_chart_help", "en") in html
     assert t("perf_meaning_tp_rate", "en") in html
     assert 'name="csrf_token"' in html
@@ -165,7 +168,8 @@ def test_session_pnl_partial_empty_and_with_data(gui_client: TestClient, gui_roo
     assert 'id="pnl-chart"' not in empty.text
     assert "data-pnl-value=" not in empty.text
     assert 'hx-get="/partials/session-pnl"' in empty.text
-    assert "every 60s" in empty.text
+    assert 'data-visible-refresh="1"' in empty.text
+    assert 'data-refresh-interval="60"' in empty.text
 
     _seed_history(gui_root)
     filled = gui_client.get("/partials/session-pnl")
@@ -173,7 +177,8 @@ def test_session_pnl_partial_empty_and_with_data(gui_client: TestClient, gui_roo
     assert 'id="pnl-chart"' in filled.text
     assert 'data-pnl-value="12.500000"' in filled.text
     assert t("perf_chart_empty", "en") not in filled.text
-    assert "every 60s" in filled.text
+    assert 'data-visible-refresh="1"' in filled.text
+    assert 'data-refresh-interval="60"' in filled.text
 
 
 def test_overview_uses_the_same_chart_partial(gui_client: TestClient, gui_root: Path) -> None:
@@ -186,7 +191,8 @@ def test_overview_uses_the_same_chart_partial(gui_client: TestClient, gui_root: 
     assert t("perf_chart_empty", "en") in html
     assert 'id="pnl-chart"' not in html
     assert 'hx-get="/partials/session-pnl"' in html
-    assert "every 60s" in html
+    assert 'data-visible-refresh="1"' in html
+    assert 'data-refresh-interval="60"' in html
 
 
 def test_performance_and_partial_unauth_redirect_to_login(gui_root: Path) -> None:

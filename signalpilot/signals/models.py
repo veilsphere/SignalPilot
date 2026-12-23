@@ -97,6 +97,7 @@ class NormalizedSignal(BaseModel):
     close_price: float | None = None
     tp_hits: int | None = None
     remaining_size: float | None = None
+    revision: int | None = None
     realized_r: float | None = None
     tp_management_mode: str | None = None
     site_stats: dict[str, Any] | None = None
@@ -797,6 +798,13 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         except (TypeError, ValueError):
             tp_hits = None
     remaining_size = _as_float(_pick(raw, "remaining_size", "remainingSize"))
+    revision_raw = _pick(raw, "revision", "version", "rev")
+    revision: int | None = None
+    if revision_raw is not None and revision_raw != "":
+        try:
+            revision = int(revision_raw)
+        except (TypeError, ValueError):
+            revision = None
     realized_r = _as_float(_pick(raw, "realized_r", "realizedR"))
     tp_management_mode = _parse_tp_management_mode(raw)
     # Documented contract also exposes tp_hits / remaining_size / realized_r.
@@ -885,6 +893,7 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         close_price=close_price,
         tp_hits=tp_hits,
         remaining_size=remaining_size,
+        revision=revision,
         realized_r=realized_r,
         tp_management_mode=tp_management_mode,
         site_stats=site_stats,

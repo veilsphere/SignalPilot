@@ -30,6 +30,7 @@ from signalpilot.gui.i18n import (
 from signalpilot.analytics.api import router as analytics_router
 from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS, router, safe_get_for_post_form
 from signalpilot.gui.symbol_deny_routes import router as symbol_deny_router
+from signalpilot.gui.risk_ux_routes import router as risk_ux_router
 from signalpilot.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ def create_app(
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
     app.include_router(router)
     app.include_router(symbol_deny_router)
+    app.include_router(risk_ux_router)
     app.include_router(analytics_router)
 
     def _redirect_post_only_405(request: Request) -> RedirectResponse | None:

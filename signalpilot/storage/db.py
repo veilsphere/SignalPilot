@@ -197,6 +197,38 @@ def init_schema(conn: sqlite3.Connection) -> None:
             ON exchange_order_events(client_order_id);
         CREATE INDEX IF NOT EXISTS idx_exchange_order_events_created
             ON exchange_order_events(created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS decision_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correlation_id TEXT,
+            signal_id TEXT,
+            symbol TEXT,
+            side TEXT,
+            mode TEXT,
+            outcome TEXT,
+            reason TEXT,
+            rejection_stage TEXT,
+            policy_version INTEGER,
+            cap_source TEXT,
+            equity_usdt REAL,
+            cap_pct REAL,
+            budget_usdt REAL,
+            open_risk_usdt REAL,
+            pending_risk_usdt REAL,
+            remaining_usdt REAL,
+            requested_risk_usdt REAL,
+            shortfall_usdt REAL,
+            qty_before_rounding REAL,
+            qty_after_rounding REAL,
+            state_freshness TEXT,
+            contributors_json TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_decision_snapshots_signal
+            ON decision_snapshots(signal_id);
+        CREATE INDEX IF NOT EXISTS idx_decision_snapshots_created
+            ON decision_snapshots(created_at DESC);
         """
     )
     conn.commit()
@@ -323,6 +355,42 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE risk_audit ADD COLUMN {col} TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_risk_audit_id ON risk_audit(id DESC)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS decision_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            correlation_id TEXT,
+            signal_id TEXT,
+            symbol TEXT,
+            side TEXT,
+            mode TEXT,
+            outcome TEXT,
+            reason TEXT,
+            rejection_stage TEXT,
+            policy_version INTEGER,
+            cap_source TEXT,
+            equity_usdt REAL,
+            cap_pct REAL,
+            budget_usdt REAL,
+            open_risk_usdt REAL,
+            pending_risk_usdt REAL,
+            remaining_usdt REAL,
+            requested_risk_usdt REAL,
+            shortfall_usdt REAL,
+            qty_before_rounding REAL,
+            qty_after_rounding REAL,
+            state_freshness TEXT,
+            contributors_json TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_decision_snapshots_signal ON decision_snapshots(signal_id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_decision_snapshots_created ON decision_snapshots(created_at DESC)"
     )
     conn.commit()
 
@@ -1047,6 +1115,15 @@ def list_open_orders(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(r) for r in cur.fetchall()]
 
 
+def list_inflight_orders(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Open, submitting, and unknown orders that still reserve risk until reconcile."""
+    cur = conn.execute(
+        "SELECT * FROM orders WHERE status IN "
+        "('open', 'partial', 'new', 'created', 'submitting', 'unknown')"
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
 def list_positions_by_signal(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     cur = conn.execute("SELECT * FROM positions")
     return {str(row["signal_id"]): dict(row) for row in cur.fetchall()}
@@ -1568,3 +1645,110 @@ def mark_feedback_sent(conn: sqlite3.Connection, row_id: int) -> None:
         (_utc_now_iso(), row_id),
     )
     conn.commit()
+
+
+_SNAPSHOT_SECRET_HINTS = (
+    "api_key",
+    "api_secret",
+    "secret",
+    "passphrase",
+    "password",
+    "token",
+    "private_key",
+)
+
+
+def _sanitize_snapshot_contributors(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    text = str(raw)
+    lowered = text.lower()
+    for hint in _SNAPSHOT_SECRET_HINTS:
+        if hint in lowered:
+            return "{}"
+    return text
+
+
+DECISION_SNAPSHOT_RETENTION = 5000
+
+
+def insert_decision_snapshot(conn: sqlite3.Connection, **fields: Any) -> int:
+    """Persist an immutable, sanitized risk-decision snapshot. Insert-only."""
+    now = _utc_now_iso()
+    contributors = _sanitize_snapshot_contributors(fields.get("contributors_json"))
+    conn.execute(
+        """
+        INSERT INTO decision_snapshots (
+            correlation_id, signal_id, symbol, side, mode, outcome, reason,
+            rejection_stage, policy_version, cap_source, equity_usdt, cap_pct,
+            budget_usdt, open_risk_usdt, pending_risk_usdt, remaining_usdt,
+            requested_risk_usdt, shortfall_usdt, qty_before_rounding,
+            qty_after_rounding, state_freshness, contributors_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            fields.get("correlation_id"),
+            fields.get("signal_id"),
+            fields.get("symbol"),
+            fields.get("side"),
+            fields.get("mode"),
+            fields.get("outcome"),
+            fields.get("reason"),
+            fields.get("rejection_stage"),
+            fields.get("policy_version"),
+            fields.get("cap_source"),
+            fields.get("equity_usdt"),
+            fields.get("cap_pct"),
+            fields.get("budget_usdt"),
+            fields.get("open_risk_usdt"),
+            fields.get("pending_risk_usdt"),
+            fields.get("remaining_usdt"),
+            fields.get("requested_risk_usdt"),
+            fields.get("shortfall_usdt"),
+            fields.get("qty_before_rounding"),
+            fields.get("qty_after_rounding"),
+            fields.get("state_freshness"),
+            contributors,
+            fields.get("created_at") or now,
+        ),
+    )
+    conn.commit()
+    prune_decision_snapshots(conn)
+    return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+
+def prune_decision_snapshots(
+    conn: sqlite3.Connection, *, keep: int = DECISION_SNAPSHOT_RETENTION
+) -> int:
+    keep_n = max(1, int(keep))
+    cur = conn.execute("SELECT COUNT(*) FROM decision_snapshots")
+    n = int(cur.fetchone()[0])
+    if n <= keep_n:
+        return 0
+    drop = n - keep_n
+    conn.execute(
+        """
+        DELETE FROM decision_snapshots WHERE id IN (
+            SELECT id FROM decision_snapshots ORDER BY id ASC LIMIT ?
+        )
+        """,
+        (drop,),
+    )
+    conn.commit()
+    return drop
+
+
+def list_decision_snapshots(
+    conn: sqlite3.Connection, *, signal_id: str | None = None, limit: int = 100
+) -> list[dict[str, Any]]:
+    if signal_id:
+        cur = conn.execute(
+            "SELECT * FROM decision_snapshots WHERE signal_id = ? ORDER BY id DESC LIMIT ?",
+            (signal_id, int(limit)),
+        )
+    else:
+        cur = conn.execute(
+            "SELECT * FROM decision_snapshots ORDER BY id DESC LIMIT ?",
+            (int(limit),),
+        )
+    return [dict(r) for r in cur.fetchall()]

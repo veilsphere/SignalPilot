@@ -84,6 +84,20 @@ class SignalPoller:
     def updated_since_watermark(self) -> str | None:
         return self._updated_since
 
+    def _stale_revision(self, signal: NormalizedSignal) -> bool:
+        if signal.revision is None:
+            return False
+        prev = storage.get_signal_revision(self.conn, signal.id)
+        return prev is not None and int(signal.revision) < int(prev)
+
+    def _remember_revision(self, signal: NormalizedSignal) -> None:
+        if signal.revision is None:
+            return
+        prev = storage.get_signal_revision(self.conn, signal.id)
+        if prev is None or int(signal.revision) >= int(prev):
+            if storage.get_processed(self.conn, signal.id) is not None:
+                storage.set_signal_revision(self.conn, signal.id, int(signal.revision))
+
     def _site_updated_iso(self, signal: NormalizedSignal) -> str | None:
         if signal.updated_at is None:
             return None
@@ -203,33 +217,10 @@ class SignalPoller:
         raw_hash = signal.raw_hash()
         site_updated = self._site_updated_iso(signal)
 
-        if signal.status not in ("closed", "cancelled", "expired") and self._recheck_not_due(
-            signal, raw_hash
-        ):
+        if self._stale_revision(signal):
             return events
 
-        prior_skip = storage.should_skip_unchanged(self.conn, signal.id, raw_hash)
-        if prior_skip:
-            from signalpilot.execution.follow_api import (
-                follow_api_enabled,
-                should_recheck_skip_under_follow_api,
-            )
-
-            follow = follow_api_enabled(self.app_config or self.filters)
-            if not (follow and should_recheck_skip_under_follow_api(prior_skip)):
-                storage.upsert_processed(
-                    self.conn,
-                    signal_id=signal.id,
-                    status=signal.status,
-                    raw_hash=raw_hash,
-                    skip_reason=prior_skip,
-                    symbol=signal.symbol,
-                    side=signal.side,
-                    site_updated_at=site_updated,
-                )
-                return events
-
-        # Closed / cancelled / expired rows skip open-trade filters but still emit updates.
+        # Terminal site statuses always emit, even after a stale-entry / risk skip.
         if signal.status in ("closed", "cancelled", "expired"):
             existing = storage.get_processed(self.conn, signal.id)
             is_new, content_changed = storage.upsert_processed(
@@ -253,7 +244,32 @@ class SignalPoller:
                 event = SignalEvent(kind=kind, signal=signal)
                 events.append(event)
                 self._emit(event)
+            self._remember_revision(signal)
             return events
+
+        if self._recheck_not_due(signal, raw_hash):
+            return events
+
+        prior_skip = storage.should_skip_unchanged(self.conn, signal.id, raw_hash)
+        if prior_skip:
+            from signalpilot.execution.follow_api import (
+                follow_api_enabled,
+                should_recheck_skip_under_follow_api,
+            )
+
+            follow = follow_api_enabled(self.app_config or self.filters)
+            if not (follow and should_recheck_skip_under_follow_api(prior_skip)):
+                storage.upsert_processed(
+                    self.conn,
+                    signal_id=signal.id,
+                    status=signal.status,
+                    raw_hash=raw_hash,
+                    skip_reason=prior_skip,
+                    symbol=signal.symbol,
+                    side=signal.side,
+                    site_updated_at=site_updated,
+                )
+                return events
 
         op_mode = self.app_config.mode if self.app_config is not None else None
         result = apply_filters(signal, self.filters, now=now, operator_mode=op_mode)
@@ -293,6 +309,7 @@ class SignalPoller:
                     reason=result.reason,
                 )
                 self._maybe_filter_skip_alert(signal, result.reason)
+            self._remember_revision(signal)
             return events
 
         local_pos = storage.get_position(self.conn, signal.id)
@@ -314,6 +331,7 @@ class SignalPoller:
                 side=signal.side,
                 site_updated_at=site_updated,
             )
+            self._remember_revision(signal)
             return events
 
         is_new, content_changed = storage.upsert_processed(
@@ -343,6 +361,7 @@ class SignalPoller:
             event = SignalEvent(kind="SignalUpdated", signal=signal)
             events.append(event)
             self._emit(event)
+        self._remember_revision(signal)
         return events
 
     def _fetch_pages(
@@ -367,18 +386,29 @@ class SignalPoller:
         if not pages:
             return [], True, None
 
-        signals: list[NormalizedSignal] = []
-        seen: set[str] = set()
+        by_id: dict[str, NormalizedSignal] = {}
+        order: list[str] = []
         server_time: str | None = None
         for page in pages:
             if page.server_time:
                 server_time = page.server_time
             for signal in page.items:
                 # Inclusive updated_since can re-deliver the watermark boundary.
-                if signal.id in seen:
+                prev = by_id.get(signal.id)
+                if prev is None:
+                    by_id[signal.id] = signal
+                    order.append(signal.id)
                     continue
-                seen.add(signal.id)
-                signals.append(signal)
+                prev_rev = prev.revision if prev.revision is not None else -1
+                new_rev = signal.revision if signal.revision is not None else -1
+                if new_rev > prev_rev:
+                    by_id[signal.id] = signal
+                elif new_rev == prev_rev:
+                    prev_ts = prev.updated_at
+                    new_ts = signal.updated_at
+                    if new_ts is not None and (prev_ts is None or new_ts >= prev_ts):
+                        by_id[signal.id] = signal
+        signals = [by_id[sid] for sid in order]
 
         last: SignalListPage = pages[-1]
         completed = not last.has_more
@@ -551,7 +581,7 @@ class SignalPoller:
                 )
             )
 
-        if self.incremental:
+        if self.incremental and completed:
             self._persist_watermark_from_seen(signals)
 
         if self.poll_regime:

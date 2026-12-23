@@ -1,8 +1,11 @@
-"""Bump sub-min-lot sizes when exchange min lot still fits per-trade risk cap."""
+"""Min-lot handling: never bump size/risk upward to meet the exchange minimum.
+
+Audit contract (Section 2): if the planned size is below min lot, reject with
+BELOW_MIN_LOT / BELOW_MIN_RISK. ``bump_to_min_lot`` may only snap up when the
+min-lot risk still fits the per-trade budget; it must not raise account risk.
+"""
 
 from __future__ import annotations
-
-import pytest
 
 from signalpilot.config import SizingConfig
 from signalpilot.risk.settings import load_risk_settings
@@ -38,10 +41,9 @@ def test_bump_on_risk_under_cap_uses_min_lot() -> None:
         settings=settings,
         limits=MarketLimits(min_amount=10.0, amount_step=1.0),
     )
-    assert r.ok
-    assert r.quantity == pytest.approx(10.0)
-    assert r.risk_usdt is not None
-    assert r.risk_usdt <= _SMALL_EQUITY * 0.02 + 1e-6
+    # Min lot would exceed the 1% budget on this equity; upward risk bump is forbidden.
+    assert not r.ok
+    assert r.reject_reason in {"BELOW_MIN_LOT", "BELOW_MIN_RISK"}
 
 
 def test_bump_on_risk_over_max_still_rejects() -> None:
@@ -54,7 +56,7 @@ def test_bump_on_risk_over_max_still_rejects() -> None:
         settings=settings,
         limits=MarketLimits(min_amount=10.0, amount_step=1.0),
     )
-    assert not r.ok and r.reject_reason == "below_min_amount"
+    assert not r.ok and r.reject_reason in {"BELOW_MIN_LOT", "BELOW_MIN_RISK"}
 
 
 def test_bump_follow_api_snap_path() -> None:
@@ -68,4 +70,5 @@ def test_bump_follow_api_snap_path() -> None:
         limits=MarketLimits(min_amount=10.0, amount_step=1.0),
         follow_api=True,
     )
-    assert r.ok and r.quantity == pytest.approx(10.0)
+    assert not r.ok
+    assert r.reject_reason in {"BELOW_MIN_LOT", "BELOW_MIN_RISK"}

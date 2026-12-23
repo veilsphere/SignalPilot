@@ -136,6 +136,7 @@ class TelegramNotifier:
     ) -> None:
         self.token = token
         self.allowed_chat_ids = set(allowed_chat_ids or [])
+        self._risk_reject_seen: set[tuple[str, str, str, str]] = set()
         self.context_provider = context_provider
         self.execution_control = execution_control
         self._lang_persist = lang_persist
@@ -204,6 +205,38 @@ class TelegramNotifier:
                     conn.close()
         except Exception:  # noqa: BLE001
             logger.exception("telegram audit failed")
+
+    def render_risk_rejection_for_chat(
+        self,
+        snapshot: dict[str, Any],
+        *,
+        chat_id: int,
+        account: str = "",
+        signal_version: object = "",
+        dashboard_base: str = "",
+    ) -> str | None:
+        from signalpilot.notify.templates import (
+            render_risk_rejection,
+            risk_rejection_dedupe_key,
+        )
+
+        audience = "private" if int(chat_id) > 0 else "public"
+        key = risk_rejection_dedupe_key(
+            account=account or str(chat_id),
+            signal_id=str(snapshot.get("signal_id") or ""),
+            signal_version=signal_version or snapshot.get("policy_version") or "",
+            decision=str(snapshot.get("reason") or snapshot.get("outcome") or ""),
+        )
+        if key in self._risk_reject_seen:
+            return None
+        self._risk_reject_seen.add(key)
+        lang = "fa" if audience == "private" else self._lang(chat_id)
+        return render_risk_rejection(
+            snapshot,
+            audience=audience,
+            lang=lang,
+            dashboard_base=dashboard_base,
+        )
 
     def is_allowed(self, chat_id: int) -> bool:
         if chat_id <= 0:

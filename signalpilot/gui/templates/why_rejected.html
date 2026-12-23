@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg pro-surface" data-readonly="1">
+  <h1>{{ t("why_rejected_title") }}</h1>
+  <p class="muted">{{ t("why_rejected_readonly") }}</p>
+  {% if snapshot %}
+  <dl class="risk-why-grid">
+    <div><dt>{{ t("col_signal") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.signal_id }}</dd></div>
+    <div><dt>{{ t("col_symbol") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.symbol }}</dd></div>
+    <div><dt>{{ t("col_side") }}</dt><dd>{{ snapshot.side }}</dd></div>
+    <div><dt>{{ t("label_mode") }}</dt><dd>{{ snapshot.mode }}</dd></div>
+    <div><dt>{{ t("risk_latest_decision") }}</dt><dd>{{ snapshot.outcome }} · {{ snapshot.reason }}</dd></div>
+    <div><dt>{{ t("why_correlation") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.correlation_id }}</dd></div>
+    <div><dt>{{ t("risk_used_cap") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.open_risk_usdt }} / {{ snapshot.budget_usdt }} USDT</dd></div>
+    <div><dt>{{ t("risk_remaining_budget") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.remaining_usdt }} USDT</dd></div>
+    <div><dt>{{ t("why_requested") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.requested_risk_usdt }} USDT</dd></div>
+    <div><dt>{{ t("why_shortfall") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.shortfall_usdt }} USDT</dd></div>
+    <div><dt>{{ t("why_policy") }}</dt><dd>{{ snapshot.cap_source }}</dd></div>
+    <div><dt>{{ t("why_created") }}</dt><dd class="ltr-num" dir="ltr">{{ snapshot.created_at }}</dd></div>
+  </dl>
+  {% else %}
+  <p>{{ t("why_rejected_missing") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

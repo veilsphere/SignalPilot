@@ -191,11 +191,23 @@ def test_revision_keeps_tps_follows_tighter_sl_rejects_wider(
     conn = storage.connect(tmp_path / "r.db")
     storage.init_schema(conn)
     ad = FakeAdapter()
+    placed: dict[str, dict] = {}
+
+    def fetch_order(oid, symbol=None, *, client_order_id=None):  # type: ignore[no-untyped-def]
+        ad.calls.append(("fetch_order", {"cid": client_order_id}))
+        cid = str(client_order_id or "")
+        if cid in placed:
+            return dict(placed[cid])
+        return None
 
     def place_protective_stop(symbol, side, amount, stop_price, **kw):  # type: ignore[no-untyped-def]
         ad.calls.append(("stop", {"price": stop_price, "amount": amount}))
-        return {"id": "new-sl", "status": "open"}
+        cid = str(kw.get("client_order_id") or "new-sl")
+        row = {"id": "new-sl", "status": "open", "clientOrderId": cid, "price": stop_price}
+        placed[cid] = row
+        return row
 
+    ad.fetch_order = fetch_order  # type: ignore[method-assign]
     ad.place_protective_stop = place_protective_stop  # type: ignore[method-assign]
     mgr = ExecutionManager(cfg, ad, conn)
     mgr.start()

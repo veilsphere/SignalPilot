@@ -27,7 +27,7 @@ def _sig(**kwargs: object) -> NormalizedSignal:
         "entry": 100.0,
         "sl": 95.0,
         "initial_sl": 95.0,
-        "account_risk_pct": 0.2,
+        "account_risk_pct": 0.5,
         "tps": [TakeProfitLevel(price=105.0)],
         "status": "open",
         "created_at": datetime.now(UTC),
@@ -494,14 +494,23 @@ def test_follow_api_clamps_api_risk_to_portfolio_cap(tmp_path: Path) -> None:
         settings=settings,
         leverage=1,
     )
-    # 5% API risk on 10k with a 5% stop would be too large vs a 2% portfolio cap;
-    # size should shrink to fit while per-trade risk stays at the API value.
+    # 5% API risk on 10k with a 5% stop is too large vs a 2% portfolio cap.
+    # Default policy is strict reject; REDUCE_TO_FIT is a separate paper opt-in.
     big = _sig(id="clamp-live", account_risk_pct=5.0, entry=100.0, sl=95.0, initial_sl=95.0)
     result = sizer.plan_entry(
         big, equity=10_000.0, follow_api=True, max_portfolio_risk_pct=2.0
     )
-    assert result.ok is True, result
-    assert result.risk_clamped is True
-    assert result.account_risk_pct == 5.0
-    assert result.risk_usdt is not None
-    assert result.risk_usdt / 10_000.0 * 100.0 <= 2.0 + 1e-6
+    assert result.ok is False, result
+    assert result.reject_reason in {"max_portfolio_risk_pct", "max_total_open_risk"}
+    fitted = sizer.plan_entry(
+        big,
+        equity=10_000.0,
+        follow_api=True,
+        max_portfolio_risk_pct=2.0,
+        reduce_to_fit=True,
+        mode="paper",
+    )
+    assert fitted.ok is True, fitted
+    assert fitted.risk_clamped is True
+    assert fitted.risk_usdt is not None
+    assert fitted.risk_usdt / 10_000.0 * 100.0 <= 2.0 + 1e-6

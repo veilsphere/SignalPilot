@@ -1,0 +1,30 @@
+{% if header_indicators is defined and header_indicators %}
+{% set h = header_indicators %}
+<div class="sp-header-indicators" role="status" aria-label="{{ t('header_indicators_aria') }}">
+  <span class="sp-env-badge sp-env-{{ h.environment_kind }}{% if h.environment == 'LIVE' %} is-live{% endif %}" data-env="{{ h.environment }}">
+    <span aria-hidden="true">{% if h.environment == 'LIVE' %}●{% else %}○{% endif %}</span>
+    {{ h.environment }}
+  </span>
+  <span class="sp-ind"><span class="muted">{{ t("header_broker") }}</span> <bdi class="ltr-num" dir="ltr">{{ h.broker }}</bdi></span>
+  <span class="sp-ind"><span class="muted">{{ t("header_account") }}</span> <bdi class="ltr-num" dir="ltr">{{ h.account_alias }}</bdi></span>
+  <span class="sp-ind"><span class="muted">{{ t("header_last_sync") }}</span>
+    <bdi class="ltr-num" dir="ltr">{% if h.last_sync_age_s is none %}—{% else %}{{ h.last_sync_age_s }}s{% endif %}</bdi>
+  </span>
+  <span class="sp-ind"><span class="muted">{{ t("header_engine") }}</span>
+    {% if h.engine_status == 'running' %}▶ {{ t("bot_running") }}{% else %}■ {{ t("bot_stopped") }}{% endif %}
+  </span>
+  <span class="sp-ind"><span class="muted">{{ t("header_entry_pause") }}</span>
+    {% if h.entry_pause %}⏸ {{ t("header_paused") }}{% else %}▶ {{ t("header_entries_live") }}{% endif %}
+  </span>
+  <span class="sp-ind"><span class="muted">{{ t("header_protection") }}</span>
+    {% if h.protection_ok %}✓ {{ t("header_protected") }}{% else %}⚠ {{ t("header_unprotected") }} <bdi class="ltr-num" dir="ltr">{{ h.unprotected_count }}</bdi>{% endif %}
+  </span>
+  <span class="sp-ind sp-ind-feed" data-feed-healthy="{{ '1' if h.signal_feed_healthy else '0' }}">
+    {% if h.signal_feed_healthy %}✓{% else %}⚠{% endif %} {{ t("header_signal_feed_healthy") }}
+  </span>
+  <span class="sp-ind sp-ind-orders" data-orders-allowed="{{ '1' if h.orders_allowed else '0' }}">
+    {% if h.orders_allowed %}✓{% else %}■{% endif %} {{ t("header_orders_allowed") }}
+  </span>
+  <button type="button" class="btn sp-btn-sm" data-manual-refresh>{{ t("btn_refresh") }}</button>
+</div>
+{% endif %}

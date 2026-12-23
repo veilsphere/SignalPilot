@@ -215,6 +215,54 @@ def apply_safe_risk_defaults(
     if "mode" not in sizing:
         sizing["mode"] = "risk_pct"
 
+    # Never silently expand risk. REDUCE_TO_FIT stays off unless explicitly set.
+    if "reduce_to_fit" not in risk:
+        risk["reduce_to_fit"] = False
+        note("risk.reduce_to_fit: <missing> -> False")
+    elif bool(risk.get("reduce_to_fit")) and str(out.get("mode") or "paper").lower() == "live":
+        risk["reduce_to_fit"] = False
+        risk["requires_review"] = True
+        note("risk.reduce_to_fit: live mode cannot enable REDUCE_TO_FIT -> False")
+
+    if "hard_max_risk_pct" not in risk:
+        # Inherit the existing per-trade ceiling; never raise it. sizing.risk_pct
+        # is the default request, not the user hard ceiling.
+        inherited = None
+        try:
+            val = float(risk["max_risk_pct"]) if risk.get("max_risk_pct") is not None else None
+        except (TypeError, ValueError):
+            val = None
+        if val is not None and val > 0:
+            inherited = val
+        if inherited is None:
+            inherited = 2.0
+        risk["hard_max_risk_pct"] = inherited
+        note(f"risk.hard_max_risk_pct: <missing> -> {inherited!r}")
+    elif clamp_loose:
+        try:
+            hard_now = float(risk["hard_max_risk_pct"])
+        except (TypeError, ValueError):
+            hard_now = float(SAFE_RISK_PCT)
+            risk["hard_max_risk_pct"] = hard_now
+            note(f"risk.hard_max_risk_pct: malformed -> {hard_now!r}")
+        # Tightening only: if sizing.risk_pct is stricter, keep hard ceiling as-is
+        # (user ceiling). Never raise hard_max to match a looser sizing.risk_pct.
+
+    from signalpilot.risk.settings import detect_legacy_risk_conflict, migrate_risk_settings_diff
+
+    probe = {"mode": out.get("mode"), "risk": risk, "sizing": sizing}
+    conflicts = detect_legacy_risk_conflict(probe)
+    if conflicts:
+        risk["requires_review"] = True
+        note("risk.requires_review: legacy conflict -> True (" + ",".join(conflicts) + ")")
+    diff = migrate_risk_settings_diff(
+        {"config_version": risk.get("config_version", 1), **{k: risk.get(k) for k in risk}},
+        {"config_version": risk.get("config_version", 1), **{k: risk.get(k) for k in risk}},
+    )
+    if diff.get("expands_risk"):
+        risk["requires_review"] = True
+        note("risk.requires_review: migration would expand risk")
+
     out["risk"] = risk
     out["sizing"] = sizing
     out["signals"] = signals

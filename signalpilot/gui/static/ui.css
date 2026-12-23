@@ -37,7 +37,14 @@
 /* ---------- Base typography ---------- */
 body { font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
 h1, h2, h3 { line-height: 1.3; }
-.tabular-nums, bdi[dir="ltr"] { font-variant-numeric: tabular-nums; }
+.tabular-nums, bdi[dir="ltr"], .ltr-num { font-variant-numeric: tabular-nums; }
+.ltr-num, [dir="ltr"].ltr-num { direction: ltr; unicode-bidi: isolate; }
+.sp-header-indicators { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px; }
+.sp-env-badge { font-weight: 800; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; }
+.sp-env-paper { background: #dbeafe; color: #1e3a8a; }
+.sp-env-live, .sp-env-badge.is-live { background: #fee2e2; color: #991b1b; }
+.risk-breakdown-drawer { margin-top: 12px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 10px; }
+.risk-why-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 code.sp-id {
   font-family: var(--mono);

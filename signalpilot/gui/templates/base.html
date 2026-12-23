@@ -133,7 +133,9 @@
             class="tickers sp-tickers{% if ui_view != 'simple' %} sp-pro-tickers{% endif %}"
             dir="ltr"
             hx-get="/partials/tickers"
-            hx-trigger="load, every 20s"
+            hx-trigger="load"
+            data-visible-refresh="/partials/tickers"
+            data-refresh-interval="20"
             hx-swap="innerHTML"
             aria-label="{{ t('overview_ticker_unavailable') }}"
           >
@@ -185,6 +187,7 @@
             {% endif %}
           </div>
         </header>
+        {% include "partials/header_indicators.html" %}
         {% include "partials/operator_bar.html" %}
       </div>
       <main id="main" class="main sp-main" tabindex="-1">

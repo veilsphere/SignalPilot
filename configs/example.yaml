@@ -141,6 +141,8 @@ reconciler:
   reentry: true           # self-heal missed entries when price is near and gates pass
   stale_signal_seconds: 600  # GET /ext/signals/{id} for held rows not seen this long
   persistent_404_alert_checks: 3  # held-signal 404 streak (>=15m) → one unreachable alert
+  reconsider_risk_skips: false    # paper-only; default OFF. Never retries sticky risk skips unless enabled
+  reconsider_risk_skips_max_attempts: 3
 
 exits:
   # Mirror MyTraderBot closes on the exchange: cancel entries, reduce-only
