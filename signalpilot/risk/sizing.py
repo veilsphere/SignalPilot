@@ -119,6 +119,18 @@ def _follow_api_per_trade_ceiling(
     return ceiling
 
 
+_ACCOUNT_RISK_PCT_KEYS = ("account_risk_pct", "accountRiskPct")
+_ACCOUNT_RISK_FRAC_KEYS = ("account_risk_frac", "accountRiskFrac")
+
+
+def _raw_declared_risk(raw: dict, keys: tuple[str, ...]) -> tuple[bool, object]:
+    """JSON null is undeclared. Any other present value is an explicit declaration."""
+    for key in keys:
+        if key in raw and raw[key] is not None:
+            return True, raw[key]
+    return False, None
+
+
 def resolve_account_risk_pct(
     signal: NormalizedSignal,
     settings: RiskSizingSettings,
@@ -136,16 +148,16 @@ def resolve_account_risk_pct(
     raw: float | None
     source: RiskSource
     raw_payload = signal.raw if isinstance(getattr(signal, "raw", None), dict) else {}
-    pct_key_present = any(k in raw_payload for k in ("account_risk_pct", "accountRiskPct"))
-    frac_key_present = any(k in raw_payload for k in ("account_risk_frac", "accountRiskFrac"))
-    pct_provided = signal.account_risk_pct is not None or pct_key_present
-    frac_provided = signal.account_risk_frac is not None or frac_key_present
-    pct_value: object = signal.account_risk_pct
-    frac_value: object = signal.account_risk_frac
-    if pct_key_present and pct_value is None:
-        pct_value = raw_payload.get("account_risk_pct", raw_payload.get("accountRiskPct"))
-    if frac_key_present and frac_value is None:
-        frac_value = raw_payload.get("account_risk_frac", raw_payload.get("accountRiskFrac"))
+    pct_declared, pct_raw = _raw_declared_risk(raw_payload, _ACCOUNT_RISK_PCT_KEYS)
+    frac_declared, frac_raw = _raw_declared_risk(raw_payload, _ACCOUNT_RISK_FRAC_KEYS)
+    pct_provided = signal.account_risk_pct is not None or pct_declared
+    frac_provided = signal.account_risk_frac is not None or frac_declared
+    pct_value: object = (
+        signal.account_risk_pct if signal.account_risk_pct is not None else pct_raw
+    )
+    frac_value: object = (
+        signal.account_risk_frac if signal.account_risk_frac is not None else frac_raw
+    )
     resolved, resolve_err = resolve_percent_or_fraction(
         pct=pct_value,
         frac=frac_value,

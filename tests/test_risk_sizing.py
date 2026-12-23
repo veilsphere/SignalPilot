@@ -513,3 +513,132 @@ def test_follow_api_inconsistent_frac_pct_yields_no_inflated_risk() -> None:
     cfg = SizingConfig(risk_pct=0.5)
     c = resolve_account_risk_pct(raw, S(), follow_api=True, sizing=cfg)
     assert c.error == "account_risk_pct_frac_conflict"
+
+
+# --- JSON null account risk is undeclared (MTB /ext/signals sends nulls) ----------
+
+
+_NULL_RISK_SPELLINGS = (
+    {"account_risk_pct": None, "account_risk_frac": None},
+    {"accountRiskPct": None, "accountRiskFrac": None},
+    {"account_risk_pct": None, "accountRiskFrac": None},
+    {"accountRiskPct": None, "account_risk_frac": None},
+)
+
+
+def _normalized_risk_payload(**risk_fields: object) -> NormalizedSignal:
+    payload: dict[str, object] = {
+        "id": "null-risk",
+        "side": "long",
+        "entry": 100.0,
+        "sl": 98.0,
+        "status": "open",
+    }
+    payload.update(risk_fields)
+    n = normalize_signal(payload)
+    assert n is not None
+    return n
+
+
+@pytest.mark.parametrize("follow_api", [False, True])
+@pytest.mark.parametrize("risk_fields", _NULL_RISK_SPELLINGS)
+def test_null_account_risk_keys_use_default(
+    follow_api: bool, risk_fields: dict[str, object]
+) -> None:
+    n = _normalized_risk_payload(**risk_fields)
+    assert n.account_risk_pct is None and n.account_risk_frac is None
+    c = resolve_account_risk_pct(n, S(), follow_api=follow_api)
+    assert c.error is None
+    assert (c.pct, c.source) == (1.0, "default")
+
+
+@pytest.mark.parametrize("follow_api", [False, True])
+def test_null_account_risk_default_is_still_clamped(follow_api: bool) -> None:
+    n = _normalized_risk_payload(account_risk_pct=None, account_risk_frac=None)
+    settings = S(default_risk_pct=1.0, max_risk_pct=0.5, hard_max_risk_pct=0.5)
+    sizing = SizingConfig(risk_pct=0.5) if follow_api else None
+    c = resolve_account_risk_pct(n, settings, follow_api=follow_api, sizing=sizing)
+    assert c.error is None
+    assert (c.pct, c.source, c.clamped) == (0.5, "default", True)
+
+
+@pytest.mark.parametrize("follow_api", [False, True])
+@pytest.mark.parametrize(
+    "risk_fields",
+    [
+        {"account_risk_pct": None, "account_risk_frac": 0.005},
+        {"accountRiskPct": None, "accountRiskFrac": 0.005},
+        {"account_risk_pct": 0.5, "account_risk_frac": None},
+        {"accountRiskPct": 0.5, "accountRiskFrac": None},
+        {"account_risk_pct": None, "accountRiskFrac": 0.005},
+        {"accountRiskPct": 0.5, "account_risk_frac": None},
+    ],
+)
+def test_null_one_risk_field_uses_the_valid_other(
+    follow_api: bool, risk_fields: dict[str, object]
+) -> None:
+    n = _normalized_risk_payload(**risk_fields)
+    c = resolve_account_risk_pct(n, S(), follow_api=follow_api)
+    assert c.error is None
+    assert c.source == "signal"
+    assert c.pct == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("follow_api", [False, True])
+@pytest.mark.parametrize(
+    ("risk_fields", "error"),
+    [
+        ({"account_risk_pct": 0}, "invalid_account_risk"),
+        ({"account_risk_pct": 0.0}, "invalid_account_risk"),
+        ({"accountRiskPct": 0}, "invalid_account_risk"),
+        ({"account_risk_frac": 0}, "invalid_account_risk"),
+        ({"account_risk_pct": -1.0}, "invalid_account_risk"),
+        ({"accountRiskPct": -0.5}, "invalid_account_risk"),
+        ({"account_risk_frac": -0.01}, "invalid_account_risk"),
+        ({"account_risk_pct": math.nan}, "invalid_account_risk"),
+        ({"account_risk_pct": math.inf}, "invalid_account_risk"),
+        ({"accountRiskPct": math.nan}, "invalid_account_risk"),
+        ({"account_risk_frac": math.inf}, "invalid_account_risk"),
+        ({"account_risk_pct": "abc"}, "invalid_account_risk"),
+        ({"accountRiskPct": "nope"}, "invalid_account_risk"),
+        ({"account_risk_frac": "bad"}, "invalid_account_risk"),
+        ({"account_risk_pct": ""}, "invalid_account_risk"),
+        ({"accountRiskPct": ""}, "invalid_account_risk"),
+        ({"account_risk_frac": ""}, "invalid_account_risk"),
+        ({"account_risk_pct": 0.5, "account_risk_frac": 0.004}, "account_risk_pct_frac_conflict"),
+        ({"accountRiskPct": 0.5, "accountRiskFrac": 0.004}, "account_risk_pct_frac_conflict"),
+    ],
+)
+def test_explicit_invalid_raw_account_risk_still_rejected(
+    follow_api: bool, risk_fields: dict[str, object], error: str
+) -> None:
+    n = _normalized_risk_payload(**risk_fields)
+    c = resolve_account_risk_pct(n, S(), follow_api=follow_api)
+    assert c.error == error
+
+
+def test_ext_payload_null_account_risk_resolves_to_default() -> None:
+    n = normalize_signal(
+        {
+            "id": "ext-null-risk",
+            "strategy_id": None,
+            "side": "short",
+            "entry": 90.6,
+            "sl": 91.95,
+            "tps": [{"id": "tp1", "price": 87.0, "portion": 1.0}],
+            "account_risk_pct": None,
+            "account_risk_frac": None,
+            "risk_pct": 1.49,
+            "status": "open",
+        }
+    )
+    assert n is not None
+    assert n.strategy_id is None
+    assert n.side == "short"
+    assert n.account_risk_pct is None and n.account_risk_frac is None
+    assert n.risk_pct == pytest.approx(1.49)
+    for follow_api in (False, True):
+        c = resolve_account_risk_pct(n, S(), follow_api=follow_api)
+        assert c.error is None
+        assert (c.pct, c.source) == (1.0, "default")
+
