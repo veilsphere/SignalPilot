@@ -90,14 +90,16 @@ def _footer(signal_id: str) -> str:
 def _header(
     emoji: str,
     title: str,
-    symbol: str,
+    symbol: str | None = None,
     side: str | None = None,
     *,
     lang: str = "en",
 ) -> str:
-    sym = esc(symbol or "—")
     badge = side_badge(side, lang=lang) if side else ""
-    head = f"{emoji} <b>{esc(title)}</b>  {sym}"
+    head = f"{emoji} <b>{esc(title)}</b>"
+    if symbol is not None:
+        sym = esc(symbol or "—")
+        head = f"{head}  {sym}"
     if badge:
         head = f"{head}  {badge}"
     return head

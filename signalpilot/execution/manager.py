@@ -284,6 +284,7 @@ class ExecutionManager:
         equity: float,
         limits: MarketLimits | None = None,
         entry_ref: float | None = None,
+        leverage: int | None = None,
     ) -> SizingResult:
         return self.sizer.plan_entry(
             signal,
@@ -295,6 +296,7 @@ class ExecutionManager:
             reduce_to_fit=self._reduce_to_fit_enabled(),
             mode=self.config.mode.value,
             market_type=str(self.config.exchange.market_type),
+            leverage=leverage,
         )
 
     def _binding_portfolio_cap_pct(self) -> float:
@@ -802,9 +804,36 @@ class ExecutionManager:
 
         equity = equity_pre
 
+        # Resolve API/config leverage BEFORE sizing, liquidation, and margin checks so
+        # margin_usdt, margin>equity, free-margin fit, and pre-trade checks all use the
+        # true execution leverage without mutating shared sizer state across signals.
+        try:
+            exec_lev, lev_src = resolve_execution_leverage(
+                signal,
+                config_leverage=int(self.config.leverage),
+                follow_api=self._follow_api(),
+                exchange_market_type=str(self.config.exchange.market_type),
+            )
+        except Exception as exc:
+            return {"ok": False, "reason": f"leverage:{exc}"}
+        logger.info(
+            "leverage resolved signal=%s lev=%s source=%s follow_api=%s mode=%s",
+            signal.id,
+            exec_lev,
+            lev_src,
+            self._follow_api(),
+            getattr(signal, "leverage_mode", None),
+        )
+
         limits = self._limits_for(symbol)
         entry_ref = entry_ref_pre
-        sizing = self.plan_entry(signal, equity=equity, limits=limits, entry_ref=entry_ref)
+        sizing = self.plan_entry(
+            signal,
+            equity=equity,
+            limits=limits,
+            entry_ref=entry_ref,
+            leverage=int(exec_lev),
+        )
         if not sizing.ok or sizing.quantity is None:
             # Already reserved in the book from a prior successful entry.
             # Do not record a skip or reject the queue for a trade that is open.
@@ -862,32 +891,37 @@ class ExecutionManager:
                     "reason": snapped.reject_reason or "below_min_amount",
                     "sizing": sizing,
                 }
-            sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped.amount})
-
-        # Resolve API/config leverage BEFORE liquidation / margin checks so
-        # floating suggested_leverage and min_liq_distance_pct are honored.
-        try:
-            exec_lev, lev_src = resolve_execution_leverage(
-                signal,
-                config_leverage=int(self.config.leverage),
-                follow_api=self._follow_api(),
-                exchange_market_type=str(self.config.exchange.market_type),
-            )
-        except Exception as exc:
-            self.sizer.close(signal.id)
-            return {"ok": False, "reason": f"leverage:{exc}"}
-        try:
-            self.sizer.leverage = int(exec_lev)
-        except Exception:  # noqa: BLE001
-            pass
-        logger.info(
-            "leverage resolved signal=%s lev=%s source=%s follow_api=%s mode=%s",
-            signal.id,
-            exec_lev,
-            lev_src,
-            self._follow_api(),
-            getattr(signal, "leverage_mode", None),
-        )
+            orig_qty = float(sizing.quantity)
+            snapped_qty = float(snapped.amount)
+            if orig_qty > 0 and abs(snapped_qty - orig_qty) > 1e-12:
+                ratio = snapped_qty / orig_qty
+                new_notional = (
+                    sizing.notional_usdt * ratio
+                    if sizing.notional_usdt is not None
+                    else (snapped_qty * sizing.entry if sizing.entry is not None else None)
+                )
+                new_margin = (
+                    sizing.margin_usdt * ratio
+                    if sizing.margin_usdt is not None
+                    else (new_notional / max(1, int(exec_lev)) if new_notional is not None else None)
+                )
+                new_risk = sizing.risk_usdt * ratio if sizing.risk_usdt is not None else None
+                sizing = SizingResult(
+                    **{
+                        **sizing.__dict__,
+                        "quantity": snapped_qty,
+                        "notional_usdt": new_notional,
+                        "margin_usdt": new_margin,
+                        "risk_usdt": new_risk,
+                    }
+                )
+                book_pos = self.sizer.book.get(signal.id)
+                if book_pos is not None and new_risk is not None:
+                    book_pos.initial_qty = snapped_qty
+                    book_pos.remaining_qty = snapped_qty
+                    book_pos.initial_risk_usdt = new_risk
+            else:
+                sizing = SizingResult(**{**sizing.__dict__, "quantity": snapped_qty})
 
         from signalpilot.risk.liquidation import entry_blocked_by_liquidation
 

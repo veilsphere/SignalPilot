@@ -102,7 +102,7 @@ def check_pre_trade(
     cap = equity * safety.max_total_notional_x_equity
     if open_notional + notional > cap + 1e-9:
         return "max_total_notional"
-    lev = max(1, int(config.leverage))
+    lev = max(1, int(sizing.leverage or config.leverage))
     margin_need = notional / lev * 1.05
     from signalpilot.risk.settings import load_risk_settings
 

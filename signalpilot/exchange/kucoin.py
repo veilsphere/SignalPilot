@@ -484,7 +484,7 @@ class KuCoinAdapter:
         lots_f = float(lots_snapped)
         if lots_f == int(lots_f):
             return str(int(lots_f))
-        return format_increment(lots_f, lot_inc) if lots_f is not None else format(lots_f, "f")
+        return format_increment(lots_snapped, lot_inc)
 
     def get_position_mode(self) -> KuCoinPositionMode:
         if self.market_type != "usdt_swap":

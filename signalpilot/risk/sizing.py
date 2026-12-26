@@ -487,13 +487,15 @@ class PositionSizer:
         max_equity_age_seconds: float | None = None,
         available_margin: float | None = None,
         initial_margin_rate: float | None = None,
+        leverage: int | None = None,
     ) -> SizingResult:
+        eff_leverage = max(1, int(leverage)) if leverage is not None else self.leverage
         cap_pct_log = self._binding_total_open_cap_pct(max_portfolio_risk_pct)
         if signal.id in self.book:
             res = _reject(
                 "already_open",
                 strategy_id=signal.strategy_id,
-                leverage=self.leverage,
+                leverage=eff_leverage,
             )
             self._log_skip(signal, res, equity, cap_pct=cap_pct_log)
             return res
@@ -505,7 +507,7 @@ class PositionSizer:
             entry_ref=entry_ref,
             settings=self.settings,
             limits=limits,
-            leverage=self.leverage,
+            leverage=eff_leverage,
             follow_api=follow_api,
             equity_verified=equity_verified,
             equity_age_seconds=equity_age_seconds,
