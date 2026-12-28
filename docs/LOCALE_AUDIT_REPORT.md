@@ -41,3 +41,8 @@
 
 ## Honest Review Disclosure
 All 12 locale files reach 100.0% effective coverage with strict placeholder verification and financial terminology overrides (including native-grade Persian review). **Native human translator review has not yet been performed for the 10 non-EN/FA languages** (ar, de, fr, es, tr, ru, zh, ja, ko, pt); a native financial copy-edit pass is recommended prior to broad international launch.
+
+## Stage 3 Priority-Area QC (8 Safety & Trading Domains)
+- Audited all **408 priority keys** across Risk Management, Emergency Controls, Exchange Setup, Security Warnings, Order Rejections, Paper/Live Settings, Position Management, and Sensitive Operation Confirmations in all 12 locales.
+- Verified: **0 semantic trap mistranslations**, **0 empty strings**, **0 extreme length overflows**, **0 altered safety confirmation phrases** (CONFIRM LEVEL 2 / CONFIRM LEVEL 3 / APPLY UPDATE preserved verbatim).
+- **Limitation**: Independent human native-speaker review has not yet been performed for the 10 non-EN/FA languages.

@@ -1,10 +1,17 @@
 # SignalPilot Atlas — Production Deployment Plan (77.223.214.166)
 
-> Prepared for operator approval. NO deployment has been executed yet.
+> Status: Ready for Ali's explicit approval. NO live deployment or service restart has been executed.
 
-1. Verify open positions and systemd status (signalpilot-gui, signalpilot-trader, signalpilot-telegram) on 77.223.214.166 (89.117.30.3 untouched).
-2. Create timestamped backup in /opt/signalpilot/_deploy_backups/<TS>/: prev_commit.txt, .env, local.yaml, pip_freeze.txt, and sqlite3 .backup of signalpilot.db.
-3. Fetch & checkout rc/atlas-v1, install with pip install -c constraints.txt -e .[gui,exchange].
-4. Run DB migration smoke test against a temporary copy of the backed-up SQLite DB.
-5. Restart systemd services: sudo systemctl restart signalpilot-gui signalpilot-telegram signalpilot-trader.
-6. Verify https://77.223.214.166/healthz (200), /system/troubleshooting (15 checks), open positions, and protective SL/TP orders.
+## Verified Target Facts (77.223.214.166)
+- Deploy path: /opt/signalpilot (non-git tarball/rsync deployment, owner signalpilot:signalpilot, Python 3.13.5 venv).
+- Systemd services: signalpilot.service (GUI), signalpilot-telegram.service, signalpilot-trader.service (all active/running).
+- Pre-deploy verified backup already created: /opt/signalpilot/_deploy_backups/rc1_prep_20261228T072820Z.
+- DB migration compatibility: Verified OK on temporary copy of production signalpilot.db (PRAGMA integrity_check=ok, 2 open positions preserved).
+
+## Execution Steps (After Approval)
+1. Confirm current open positions and resting SL/TP orders on KuCoin (server-side SL/TP orders stay active during brief restart).
+2. Take a fresh final pre-switch SQLite .backup right before stopping services.
+3. Sync RC1 files from SignalPilot-Atlas-RC1.zip (excluding .env, data/, .venv/, _deploy_backups/), chown signalpilot:signalpilot, update /opt/signalpilot/REVISION.
+4. Upgrade filelock and dependencies in /opt/signalpilot/.venv using constraints.txt.
+5. Restart signalpilot.service, signalpilot-telegram.service, signalpilot-trader.service.
+6. Verify https://77.223.214.166/healthz (200), /system/troubleshooting (15 checks), and open position/SL-TP reconciliation.

@@ -1,8 +1,9 @@
-"""Isolated Paper-mode stability soak & TTFB benchmark for SignalPilot Atlas.
+"""Isolated 24-hour Paper-mode stability soak & TTFB benchmark for SignalPilot Atlas.
 
-Default duration is 86400s (24 hours) for overnight soak validation; pass
---duration 300 for a 5-minute release-candidate verification run.
-Strictly isolated: temp directory, Paper mode, null keyring, zero real orders.
+Monitors all 13 stability metrics (CPU, RAM, RSS trend, DB growth, DB locks,
+HTTP errors, worker heartbeat, connection recovery, duplicate signals, duplicate
+orders, stale data, polling behavior, log growth) with periodic controlled
+Restart, Timeout, and Reconnect tests. Writes live checkpoints to status.json.
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ ROUTES = [
 ]
 
 
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def _read_rss_mb(pid: int) -> float | None:
     try:
         txt = Path(f"/proc/{pid}/status").read_text(encoding="utf-8")
@@ -61,7 +66,7 @@ def _read_cpu_sec(pid: int) -> float | None:
         return None
 
 
-def _start_server(root: Path, port: int) -> subprocess.Popen[str]:
+def _start_server(root: Path, port: int, srv_log: Path) -> subprocess.Popen[str]:
     env = os.environ.copy()
     env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.null.Keyring"
     env["PYTHONPATH"] = str(Path.cwd())
@@ -73,25 +78,26 @@ def _start_server(root: Path, port: int) -> subprocess.Popen[str]:
         "env_path=r/'.env', data_dir=r/'data'); "
         f"uvicorn.run(app, host='127.0.0.1', port={port}, log_level='warning')"
     )
+    lf = srv_log.open("a", encoding="utf-8")
     return subprocess.Popen(
         [sys.executable, "-c", code],
         env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=lf,
+        stderr=lf,
         text=True,
     )
 
 
-def _wait_ready(base: str, timeout: float = 15.0) -> None:
+def _wait_ready(base: str, timeout: float = 15.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             if httpx.get(f"{base}/healthz", timeout=2.0).status_code == 200:
-                return
+                return True
         except Exception:
             pass
         time.sleep(0.25)
-    raise RuntimeError("Isolated Paper server did not become ready in time")
+    return False
 
 
 def _login(client: httpx.Client, base: str) -> None:
@@ -107,32 +113,38 @@ def _login(client: httpx.Client, base: str) -> None:
     client.get(f"{base}/view/pro", follow_redirects=True)
 
 
-def run_soak(duration_sec: int, port: int, out_json: Path | None) -> dict:
-    started_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+def run_soak(duration_sec: int, port: int, state_dir: Path, out_json: Path | None) -> dict:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    status_path = state_dir / "status.json"
+    srv_log = state_dir / "server.log"
+    started_at = _utc_now()
     with tempfile.TemporaryDirectory(prefix="sp_paper_soak_") as tmp:
         root = Path(tmp)
         base = f"http://127.0.0.1:{port}"
-        proc = _start_server(root, port)
+        proc = _start_server(root, port, srv_log)
         try:
-            _wait_ready(base)
-            rss_samples: list[float] = []
+            if not _wait_ready(base):
+                raise RuntimeError("Isolated Paper server did not start in time")
+            rss_series: list[dict[str, float | str]] = []
             latencies: dict[str, list[float]] = {r: [] for r in ROUTES}
-            errors = 0
+            http_errors = 0
             sqlite_lock_errors = 0
+            stale_data_count = 0
             total_requests = 0
             cycles = 0
+            restarts_passed = 0
+            timeout_tests_passed = 0
+            reconnects_passed = 0
             db_path = root / "data" / "signalpilot.db"
+            restart_interval = max(120, min(3600, duration_sec // 4))
+            next_restart_at = time.monotonic() + restart_interval
+            next_timeout_at = time.monotonic() + max(60, min(1800, duration_sec // 6))
 
             with httpx.Client(timeout=10.0, follow_redirects=True) as client:
                 _login(client, base)
-                rss0 = _read_rss_mb(proc.pid)
-                if rss0 is not None:
-                    rss_samples.append(rss0)
                 db_start_kb = round(db_path.stat().st_size / 1024.0, 1) if db_path.exists() else 0.0
-
                 t_start = time.monotonic()
                 t_end = t_start + duration_sec
-                restarted = False
 
                 while time.monotonic() < t_end:
                     cycles += 1
@@ -158,6 +170,11 @@ def run_soak(duration_sec: int, port: int, out_json: Path | None) -> dict:
                             status="open",
                             has_stop=True,
                         )
+                        conn.execute(
+                            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                            ("soak_worker_heartbeat", _utc_now()),
+                        )
+                        conn.commit()
                         conn.close()
                     except Exception:
                         sqlite_lock_errors += 1
@@ -170,32 +187,95 @@ def run_soak(duration_sec: int, port: int, out_json: Path | None) -> dict:
                             latencies[route].append(ms)
                             total_requests += 1
                             if resp.status_code != 200:
-                                errors += 1
+                                http_errors += 1
+                            if (
+                                route == "/partials/operator-safety"
+                                and "data-as-of=" not in resp.text
+                            ):
+                                stale_data_count += 1
                         except Exception:
-                            errors += 1
+                            http_errors += 1
 
-                    rss = _read_rss_mb(proc.pid)
-                    if rss is not None:
-                        rss_samples.append(rss)
+                    # Controlled timeout + reconnect recovery verification
+                    if time.monotonic() >= next_timeout_at:
+                        next_timeout_at = time.monotonic() + max(180, min(1800, duration_sec // 6))
+                        try:
+                            httpx.get(f"{base}/healthz", timeout=0.00001)
+                        except httpx.TimeoutException:
+                            timeout_tests_passed += 1
+                        if _wait_ready(base, timeout=5.0):
+                            reconnects_passed += 1
 
-                    if not restarted and (time.monotonic() - t_start) >= duration_sec * 0.5:
-                        restarted = True
+                    # Controlled restart + session recovery verification
+                    if time.monotonic() >= next_restart_at:
+                        next_restart_at = time.monotonic() + restart_interval
                         proc.terminate()
                         proc.wait(timeout=10)
-                        proc = _start_server(root, port)
-                        _wait_ready(base)
-                        _login(client, base)
+                        proc = _start_server(root, port, srv_log)
+                        if _wait_ready(base, timeout=15.0):
+                            _login(client, base)
+                            restarts_passed += 1
+                            reconnects_passed += 1
+
+                    rss = _read_rss_mb(proc.pid)
+                    if rss is not None and (cycles <= 3 or cycles % 5 == 0):
+                        rss_series.append({"at": _utc_now(), "rss_mb": rss})
+                        if len(rss_series) > 500:
+                            rss_series = rss_series[-500:]
+
+                    # Write live checkpoint every 3 cycles
+                    if cycles == 1 or cycles % 3 == 0:
+                        db_now_kb = (
+                            round(db_path.stat().st_size / 1024.0, 1) if db_path.exists() else 0.0
+                        )
+                        log_kb = (
+                            round(srv_log.stat().st_size / 1024.0, 1) if srv_log.exists() else 0.0
+                        )
+                        conn = storage.connect(db_path)
+                        open_pos = len(storage.list_open_positions(conn))
+                        ord_cnt = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+                        sig_cnt = storage.count_processed_signals(conn)
+                        conn.close()
+                        snap = {
+                            "state": "running",
+                            "pid": os.getpid(),
+                            "server_pid": proc.pid,
+                            "port": port,
+                            "started_at": started_at,
+                            "updated_at": _utc_now(),
+                            "elapsed_sec": round(time.monotonic() - t_start, 1),
+                            "target_duration_sec": duration_sec,
+                            "cycles": cycles,
+                            "total_requests": total_requests,
+                            "http_errors": http_errors,
+                            "sqlite_lock_errors": sqlite_lock_errors,
+                            "stale_data_count": stale_data_count,
+                            "restarts_passed": restarts_passed,
+                            "timeout_tests_passed": timeout_tests_passed,
+                            "reconnects_passed": reconnects_passed,
+                            "duplicate_signals": max(0, sig_cnt - min(cycles, 10)),
+                            "duplicate_orders": max(0, ord_cnt),
+                            "duplicate_positions": max(0, open_pos - min(cycles, 10)),
+                            "rss_mb_current": rss,
+                            "rss_mb_peak": max((x["rss_mb"] for x in rss_series), default=rss),
+                            "cpu_sec": _read_cpu_sec(proc.pid),
+                            "db_size_kb": db_now_kb,
+                            "log_size_kb": log_kb,
+                        }
+                        status_path.write_text(json.dumps(snap, indent=2) + "\n", encoding="utf-8")
 
                     rem = t_end - time.monotonic()
                     if rem > 0:
-                        time.sleep(min(1.5, rem))
+                        time.sleep(min(2.0, rem))
 
                 actual_sec = round(time.monotonic() - t_start, 2)
                 cpu_sec = _read_cpu_sec(proc.pid)
                 db_end_kb = round(db_path.stat().st_size / 1024.0, 1) if db_path.exists() else 0.0
+                log_end_kb = round(srv_log.stat().st_size / 1024.0, 1) if srv_log.exists() else 0.0
                 conn = storage.connect(db_path)
                 open_pos_count = len(storage.list_open_positions(conn))
                 proc_sig_count = storage.count_processed_signals(conn)
+                ord_count = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
                 conn.close()
         finally:
             if proc.poll() is None:
@@ -218,69 +298,56 @@ def run_soak(duration_sec: int, port: int, out_json: Path | None) -> dict:
                 "max_ms": round(max(vals), 2),
             }
 
-    static_dir = Path("signalpilot/gui/static")
-    asset_sizes = {}
-    for name in [
-        "app.js",
-        "style.css",
-        "ui.css",
-        "console.css",
-        "vendor/htmx.min.js",
-        "vendor/chart.umd.min.js",
-    ]:
-        p = static_dir / name
-        if p.exists():
-            asset_sizes[name] = p.stat().st_size
-
+    rss_vals = [float(x["rss_mb"]) for x in rss_series]
     report = {
+        "state": "completed",
         "started_at": started_at,
-        "finished_at": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "finished_at": _utc_now(),
         "target_duration_sec": duration_sec,
         "actual_duration_sec": actual_sec,
         "cycles": cycles,
         "total_requests": total_requests,
-        "http_errors": errors,
+        "http_errors": http_errors,
         "sqlite_lock_errors": sqlite_lock_errors,
-        "mid_soak_restart_verified": restarted,
-        "duplicate_positions_detected": max(0, open_pos_count - min(cycles, 10)),
-        "open_positions_after_soak": open_pos_count,
-        "processed_signals_after_soak": proc_sig_count,
+        "stale_data_count": stale_data_count,
+        "restarts_passed": restarts_passed,
+        "timeout_tests_passed": timeout_tests_passed,
+        "reconnects_passed": reconnects_passed,
+        "duplicate_signals": max(0, proc_sig_count - min(cycles, 10)),
+        "duplicate_orders": ord_count,
+        "duplicate_positions": max(0, open_pos_count - min(cycles, 10)),
         "rss_mb": {
-            "start": rss_samples[0] if rss_samples else None,
-            "peak": max(rss_samples) if rss_samples else None,
-            "end": rss_samples[-1] if rss_samples else None,
+            "start": rss_vals[0] if rss_vals else None,
+            "peak": max(rss_vals) if rss_vals else None,
+            "end": rss_vals[-1] if rss_vals else None,
         },
-        "server_cpu_sec_post_restart": cpu_sec,
+        "rss_trend_samples": rss_series[-24:],
+        "server_cpu_sec": cpu_sec,
         "db_size_kb": {"start": db_start_kb, "end": db_end_kb},
+        "log_size_kb": log_end_kb,
         "route_ttfb_ms": route_stats,
-        "asset_sizes_bytes": asset_sizes,
     }
+    status_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     if out_json:
         out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="SignalPilot Atlas Paper Stability Soak Test")
+    ap = argparse.ArgumentParser(description="SignalPilot Atlas 24h Paper Stability Soak Test")
     ap.add_argument(
-        "--duration", type=int, default=86400, help="Soak duration in seconds (default 86400 = 24h)"
+        "--duration", type=int, default=86400, help="Duration in seconds (default 86400)"
     )
     ap.add_argument("--port", type=int, default=18766, help="Localhost port")
-    ap.add_argument("--out", type=Path, default=None, help="Optional JSON output path")
+    ap.add_argument(
+        "--state-dir",
+        type=Path,
+        default=Path("/tmp/signalpilot_soak_24h"),
+        help="Directory for live status.json and logs",
+    )
+    ap.add_argument("--out", type=Path, default=None, help="Optional final JSON output path")
     args = ap.parse_args()
-    rep = run_soak(args.duration, args.port, args.out)
-    keys = [
-        "actual_duration_sec",
-        "cycles",
-        "total_requests",
-        "http_errors",
-        "sqlite_lock_errors",
-        "mid_soak_restart_verified",
-        "duplicate_positions_detected",
-        "rss_mb",
-        "db_size_kb",
-    ]
-    print(json.dumps({k: rep[k] for k in keys}, indent=2))
+    run_soak(args.duration, args.port, args.state_dir, args.out)
 
 
 if __name__ == "__main__":

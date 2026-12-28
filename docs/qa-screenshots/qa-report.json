@@ -1,5 +1,5 @@
 {
-  "tested_at": "2026-12-28T07:04:32.169Z",
+  "tested_at": "2026-12-28T07:24:57.211Z",
   "browsers": {
     "chromium": {
       "tested": true,
@@ -7,22 +7,22 @@
       "note": "System Chromium via Playwright"
     },
     "firefox": {
-      "tested": false,
-      "version": "159.0 (system)",
-      "note": "Playwright-patched Firefox binary not installed in cache; system /usr/bin/firefox does not expose Playwright Juggler protocol"
+      "tested": true,
+      "version": "159.0",
+      "note": "Playwright Firefox 159.0"
     },
     "webkit": {
       "tested": false,
-      "version": null,
-      "note": "Not installed on Arch Linux host"
+      "version": "27.2 (downloaded)",
+      "note": "Launch blocked on Arch Linux due to missing Ubuntu-ABI shared libraries (libicu74, libxml2) required by Playwright WebKit build"
     }
   },
   "visits": [
     {
-      "label": "login-en-dark-1440",
+      "label": "chromium:login-desktop",
       "url": "/login",
       "status": 200,
-      "loadMs": 228,
+      "loadMs": 233,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -30,19 +30,27 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 0,
-      "a11y": {
-        "skipLink": false,
-        "mainLandmark": true,
-        "h1Count": 2
-      }
+      "brokenImgs": []
     },
     {
-      "label": "dashboard-pro-en-dark-1440",
+      "label": "chromium:login-mobile",
+      "url": "/login",
+      "status": 200,
+      "loadMs": 64,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:02-dashboard-pro-desktop",
       "url": "/",
       "status": 200,
-      "loadMs": 81,
+      "loadMs": 88,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -50,19 +58,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "risk-en-dark-1440",
-      "url": "/risk",
+      "label": "chromium:02-dashboard-pro-mobile",
+      "url": "/",
       "status": 200,
-      "loadMs": 128,
+      "loadMs": 105,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -70,19 +72,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "positions-en-dark-1440",
-      "url": "/system/positions",
+      "label": "chromium:03-dashboard-simple-desktop",
+      "url": "/",
       "status": 200,
-      "loadMs": 211,
+      "loadMs": 145,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -90,19 +86,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 24,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "orders-en-dark-1440",
-      "url": "/system/orders",
+      "label": "chromium:03-dashboard-simple-mobile",
+      "url": "/",
       "status": 200,
-      "loadMs": 133,
+      "loadMs": 77,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -110,19 +100,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 28,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "signals-en-dark-1440",
+      "label": "chromium:04-signals-desktop",
       "url": "/system/signals",
       "status": 200,
-      "loadMs": 157,
+      "loadMs": 68,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -130,19 +114,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "performance-en-dark-1440",
-      "url": "/system/performance",
+      "label": "chromium:04-signals-mobile",
+      "url": "/system/signals",
       "status": 200,
-      "loadMs": 173,
+      "loadMs": 98,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -150,19 +128,13 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "emergency-en-dark-1440",
-      "url": "/system/emergency",
+      "label": "chromium:05-positions-desktop",
+      "url": "/system/positions",
       "status": 200,
-      "loadMs": 119,
+      "loadMs": 143,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -170,117 +142,11 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "health-en-dark-1440",
-      "url": "/system/health",
-      "status": 200,
-      "loadMs": 91,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "troubleshooting-en-dark-1440",
-      "url": "/system/troubleshooting",
-      "status": 200,
-      "loadMs": 232,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "guardian-en-dark-1440",
-      "url": "/system/guardian",
-      "status": 200,
-      "loadMs": 140,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "audit-en-dark-1440",
-      "url": "/system/audit",
-      "status": 200,
-      "loadMs": 181,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 31,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "setup-en-dark-1440",
-      "url": "/setup",
-      "status": 200,
-      "loadMs": 163,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "filters-en-dark-1440",
-      "url": "/filters",
+      "label": "chromium:05-positions-mobile",
+      "url": "/system/positions",
       "status": 200,
       "loadMs": 120,
       "jsErrors": [],
@@ -290,19 +156,293 @@
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "locale-en-1440",
+      "label": "chromium:06-orders-desktop",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 134,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:06-orders-mobile",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 79,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:07-performance-desktop",
+      "url": "/system/performance",
+      "status": 200,
+      "loadMs": 113,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:07-performance-mobile",
+      "url": "/system/performance",
+      "status": 200,
+      "loadMs": 89,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:08-risk-desktop",
+      "url": "/risk",
+      "status": 200,
+      "loadMs": 215,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:08-risk-mobile",
+      "url": "/risk",
+      "status": 200,
+      "loadMs": 124,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:09-guardian-desktop",
+      "url": "/system/guardian",
+      "status": 200,
+      "loadMs": 125,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:09-guardian-mobile",
+      "url": "/system/guardian",
+      "status": 200,
+      "loadMs": 106,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:10-troubleshooting-desktop",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 162,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:10-troubleshooting-mobile",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 157,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:11-exchange-setup-desktop",
+      "url": "/setup",
+      "status": 200,
+      "loadMs": 120,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:11-exchange-setup-mobile",
+      "url": "/setup",
+      "status": 200,
+      "loadMs": 87,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:12-telegram-desktop",
+      "url": "/system/telegram",
+      "status": 200,
+      "loadMs": 82,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:12-telegram-mobile",
+      "url": "/system/telegram",
+      "status": 200,
+      "loadMs": 103,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:13-system-health-desktop",
+      "url": "/system/health",
+      "status": 200,
+      "loadMs": 151,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:13-system-health-mobile",
+      "url": "/system/health",
+      "status": 200,
+      "loadMs": 76,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:14-emergency-desktop",
+      "url": "/system/emergency",
+      "status": 200,
+      "loadMs": 88,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:14-emergency-mobile",
+      "url": "/system/emergency",
+      "status": 200,
+      "loadMs": 123,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:15-settings-desktop",
+      "url": "/mode",
+      "status": 200,
+      "loadMs": 115,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:15-settings-mobile",
+      "url": "/mode",
+      "status": 200,
+      "loadMs": 85,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "chromium:lang-en",
       "url": "/",
       "status": 200,
-      "loadMs": 80,
+      "loadMs": 71,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -311,18 +451,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-fa-1440",
+      "label": "chromium:lang-fa",
       "url": "/",
       "status": 200,
-      "loadMs": 79,
+      "loadMs": 136,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "rtl",
@@ -331,18 +466,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "rtl"
     },
     {
-      "label": "locale-ar-1440",
+      "label": "chromium:lang-ar",
       "url": "/",
       "status": 200,
-      "loadMs": 97,
+      "loadMs": 88,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "rtl",
@@ -351,18 +481,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "rtl"
     },
     {
-      "label": "locale-de-1440",
+      "label": "chromium:lang-de",
       "url": "/",
       "status": 200,
-      "loadMs": 93,
+      "loadMs": 91,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -371,18 +496,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-fr-1440",
+      "label": "chromium:lang-fr",
       "url": "/",
       "status": 200,
-      "loadMs": 121,
+      "loadMs": 67,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -391,18 +511,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-es-1440",
+      "label": "chromium:lang-es",
       "url": "/",
       "status": 200,
-      "loadMs": 71,
+      "loadMs": 79,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -411,18 +526,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-tr-1440",
+      "label": "chromium:lang-tr",
       "url": "/",
       "status": 200,
-      "loadMs": 77,
+      "loadMs": 118,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -431,18 +541,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-ru-1440",
+      "label": "chromium:lang-ru",
       "url": "/",
       "status": 200,
-      "loadMs": 110,
+      "loadMs": 97,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -451,18 +556,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-zh-1440",
+      "label": "chromium:lang-zh",
       "url": "/",
       "status": 200,
-      "loadMs": 82,
+      "loadMs": 104,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -471,18 +571,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-ja-1440",
+      "label": "chromium:lang-ja",
       "url": "/",
       "status": 200,
-      "loadMs": 111,
+      "loadMs": 129,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -491,18 +586,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-ko-1440",
+      "label": "chromium:lang-ko",
       "url": "/",
       "status": 200,
-      "loadMs": 94,
+      "loadMs": 132,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -511,18 +601,13 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "locale-pt-1440",
+      "label": "chromium:lang-pt",
       "url": "/",
       "status": 200,
-      "loadMs": 89,
+      "loadMs": 117,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "ltr",
@@ -531,176 +616,11 @@
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "expected_dir": "ltr"
     },
     {
-      "label": "troubleshooting-fa-dark-1440",
+      "label": "chromium:fa-light-360",
       "url": "/system/troubleshooting",
-      "status": 200,
-      "loadMs": 94,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "dark",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "dashboard-pro-ar-light-1440",
-      "url": "/",
-      "status": 200,
-      "loadMs": 78,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "ar",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "signals-en-light-1440",
-      "url": "/system/signals",
-      "status": 200,
-      "loadMs": 110,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "dashboard-simple-fa-light-1440",
-      "url": "/",
-      "status": 200,
-      "loadMs": 132,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 8,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "viewport-360x800",
-      "url": "/system/troubleshooting",
-      "status": 200,
-      "loadMs": 77,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "viewport-390x844",
-      "url": "/",
-      "status": 200,
-      "loadMs": 104,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "viewport-430x932",
-      "url": "/",
-      "status": 200,
-      "loadMs": 151,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "viewport-768x1024",
-      "url": "/",
-      "status": 200,
-      "loadMs": 130,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "viewport-1024x768",
-      "url": "/",
       "status": 200,
       "loadMs": 86,
       "jsErrors": [],
@@ -710,19 +630,13 @@
       "theme": "light",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "viewport-1440x900",
-      "url": "/",
+      "label": "chromium:fa-light-768",
+      "url": "/system/troubleshooting",
       "status": 200,
-      "loadMs": 132,
+      "loadMs": 103,
       "jsErrors": [],
       "cspErrors": [],
       "dir": "rtl",
@@ -730,214 +644,648 @@
       "theme": "light",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "viewport-1920x1080",
-      "url": "/",
+      "label": "firefox:login-desktop",
+      "url": "/login",
       "status": 200,
-      "loadMs": 123,
+      "loadMs": 350,
       "jsErrors": [],
       "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light",
-      "overflow": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    },
-    {
-      "label": "orders-fa-dark-390",
-      "url": "/system/orders",
-      "status": 200,
-      "loadMs": 77,
-      "jsErrors": [],
-      "cspErrors": [],
-      "dir": "rtl",
-      "lang": "fa",
+      "dir": "ltr",
+      "lang": "en",
       "theme": "dark",
       "overflow": 0,
       "dups": [],
-      "brokenImgs": [],
-      "navLinks": 28,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
+      "brokenImgs": []
     },
     {
-      "label": "troubleshooting-fa-dark-390",
-      "url": "/system/troubleshooting",
+      "label": "firefox:login-mobile",
+      "url": "/login",
+      "status": 200,
+      "loadMs": 68,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:02-dashboard-pro-desktop",
+      "url": "/",
+      "status": 200,
+      "loadMs": 235,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:02-dashboard-pro-mobile",
+      "url": "/",
+      "status": 200,
+      "loadMs": 263,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:03-dashboard-simple-desktop",
+      "url": "/",
+      "status": 200,
+      "loadMs": 109,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:03-dashboard-simple-mobile",
+      "url": "/",
+      "status": 200,
+      "loadMs": 129,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:04-signals-desktop",
+      "url": "/system/signals",
+      "status": 200,
+      "loadMs": 126,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:04-signals-mobile",
+      "url": "/system/signals",
+      "status": 200,
+      "loadMs": 146,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:05-positions-desktop",
+      "url": "/system/positions",
       "status": 200,
       "loadMs": 117,
       "jsErrors": [],
       "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:05-positions-mobile",
+      "url": "/system/positions",
+      "status": 200,
+      "loadMs": 154,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:06-orders-desktop",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 113,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:06-orders-mobile",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 141,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:07-performance-desktop",
+      "url": "/system/performance",
+      "status": 200,
+      "loadMs": 131,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:07-performance-mobile",
+      "url": "/system/performance",
+      "status": 200,
+      "loadMs": 86,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:08-risk-desktop",
+      "url": "/risk",
+      "status": 200,
+      "loadMs": 74,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:08-risk-mobile",
+      "url": "/risk",
+      "status": 200,
+      "loadMs": 135,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:09-guardian-desktop",
+      "url": "/system/guardian",
+      "status": 200,
+      "loadMs": 106,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:09-guardian-mobile",
+      "url": "/system/guardian",
+      "status": 200,
+      "loadMs": 126,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:10-troubleshooting-desktop",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 118,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:10-troubleshooting-mobile",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 144,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:11-exchange-setup-desktop",
+      "url": "/setup",
+      "status": 200,
+      "loadMs": 67,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:11-exchange-setup-mobile",
+      "url": "/setup",
+      "status": 200,
+      "loadMs": 124,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:12-telegram-desktop",
+      "url": "/system/telegram",
+      "status": 200,
+      "loadMs": 147,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:12-telegram-mobile",
+      "url": "/system/telegram",
+      "status": 200,
+      "loadMs": 132,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:13-system-health-desktop",
+      "url": "/system/health",
+      "status": 200,
+      "loadMs": 139,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:13-system-health-mobile",
+      "url": "/system/health",
+      "status": 200,
+      "loadMs": 159,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:14-emergency-desktop",
+      "url": "/system/emergency",
+      "status": 200,
+      "loadMs": 93,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:14-emergency-mobile",
+      "url": "/system/emergency",
+      "status": 200,
+      "loadMs": 127,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:15-settings-desktop",
+      "url": "/mode",
+      "status": 200,
+      "loadMs": 158,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:15-settings-mobile",
+      "url": "/mode",
+      "status": 200,
+      "loadMs": 132,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": []
+    },
+    {
+      "label": "firefox:lang-en",
+      "url": "/",
+      "status": 200,
+      "loadMs": 135,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
+    },
+    {
+      "label": "firefox:lang-fa",
+      "url": "/",
+      "status": 200,
+      "loadMs": 141,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
       "lang": "fa",
       "theme": "dark",
       "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "navLinks": 22,
-      "a11y": {
-        "skipLink": true,
-        "mainLandmark": true,
-        "h1Count": 1
-      }
-    }
-  ],
-  "locales_verified": [
-    {
-      "locale": "en",
-      "dir": "ltr",
-      "expected_dir": "ltr",
-      "overflow": 0,
-      "errors": 0
+      "expected_dir": "rtl"
     },
     {
-      "locale": "fa",
+      "label": "firefox:lang-ar",
+      "url": "/",
+      "status": 200,
+      "loadMs": 163,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
-      "expected_dir": "rtl",
+      "lang": "ar",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "rtl"
     },
     {
-      "locale": "ar",
-      "dir": "rtl",
-      "expected_dir": "rtl",
-      "overflow": 0,
-      "errors": 0
-    },
-    {
-      "locale": "de",
+      "label": "firefox:lang-de",
+      "url": "/",
+      "status": 200,
+      "loadMs": 108,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "de",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "fr",
+      "label": "firefox:lang-fr",
+      "url": "/",
+      "status": 200,
+      "loadMs": 108,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "fr",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "es",
+      "label": "firefox:lang-es",
+      "url": "/",
+      "status": 200,
+      "loadMs": 128,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "es",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "tr",
+      "label": "firefox:lang-tr",
+      "url": "/",
+      "status": 200,
+      "loadMs": 188,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "tr",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "ru",
+      "label": "firefox:lang-ru",
+      "url": "/",
+      "status": 200,
+      "loadMs": 119,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "ru",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "zh",
+      "label": "firefox:lang-zh",
+      "url": "/",
+      "status": 200,
+      "loadMs": 112,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "zh",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "ja",
+      "label": "firefox:lang-ja",
+      "url": "/",
+      "status": 200,
+      "loadMs": 140,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "ja",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "ko",
+      "label": "firefox:lang-ko",
+      "url": "/",
+      "status": 200,
+      "loadMs": 145,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "ko",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
     },
     {
-      "locale": "pt",
+      "label": "firefox:lang-pt",
+      "url": "/",
+      "status": 200,
+      "loadMs": 153,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "expected_dir": "ltr",
+      "lang": "pt",
+      "theme": "dark",
       "overflow": 0,
-      "errors": 0
-    }
-  ],
-  "viewports_verified": [
+      "dups": [],
+      "brokenImgs": [],
+      "expected_dir": "ltr"
+    },
     {
-      "width": 360,
-      "height": 800,
+      "label": "firefox:fa-light-360",
       "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 162,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
       "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": []
     },
     {
-      "width": 390,
-      "height": 844,
-      "url": "/",
+      "label": "firefox:fa-light-768",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 109,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
       "overflow": 0,
-      "errors": 0
-    },
-    {
-      "width": 430,
-      "height": 932,
-      "url": "/",
-      "overflow": 0,
-      "errors": 0
-    },
-    {
-      "width": 768,
-      "height": 1024,
-      "url": "/",
-      "overflow": 0,
-      "errors": 0
-    },
-    {
-      "width": 1024,
-      "height": 768,
-      "url": "/",
-      "overflow": 0,
-      "errors": 0
-    },
-    {
-      "width": 1440,
-      "height": 900,
-      "url": "/",
-      "overflow": 0,
-      "errors": 0
-    },
-    {
-      "width": 1920,
-      "height": 1080,
-      "url": "/",
-      "overflow": 0,
-      "errors": 0
+      "dups": [],
+      "brokenImgs": []
     }
   ],
+  "matrix_counts": {
+    "planned_browsers": 3,
+    "completed_browsers": 2,
+    "uncompleted_browsers": 1,
+    "completed_visits": 88,
+    "uncompleted_webkit_visits": 44
+  },
   "summary": {
-    "total_visits": 39,
+    "total_visits": 88,
+    "chromium_visits": 44,
+    "firefox_visits": 44,
     "non_200": 0,
     "js_errors": 0,
     "csp_errors": 0,
