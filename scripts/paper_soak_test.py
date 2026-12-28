@@ -69,7 +69,8 @@ def _start_server(root: Path, port: int) -> subprocess.Popen[str]:
         "from pathlib import Path; import uvicorn; "
         "from signalpilot.gui.app import create_app; "
         f"r = Path({str(root)!r}); "
-        "app = create_app(root=r, config_path=r/'local.yaml', env_path=r/'.env', data_dir=r/'data'); "
+        "app = create_app(root=r, config_path=r/'local.yaml', "
+        "env_path=r/'.env', data_dir=r/'data'); "
         f"uvicorn.run(app, host='127.0.0.1', port={port}, log_level='warning')"
     )
     return subprocess.Popen(
