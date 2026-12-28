@@ -1,9 +1,19 @@
 {% from "partials/fmt.html" import tok, side_badge, state_badge with context %}
 <div class="pro-overview pro-surface" data-pnl="{{ pnl }}">
-{% include "partials/risk_first_screen.html" %}
 {% include "partials/overview_hero.html" %}
 {% include "partials/overview_incidents.html" %}
+{% include "partials/risk_first_screen.html" %}
 {% include "partials/overview_metrics.html" %}
+<div class="atlas-analysis-grid pro-overview-wide">
+  <section class="card pro-panel perf-chart-card" aria-labelledby="overview-chart-title">
+    <header class="atlas-card-heading">
+      <h2 id="overview-chart-title">{{ t("equity_chart") }}</h2>
+      <a class="btn sp-btn-sm" href="/system/performance">{{ t("nav_reports") }}</a>
+    </header>
+    {% with chart_embedded=true %}{% include "partials/session_pnl_chart.html" %}{% endwith %}
+  </section>
+  {% include "partials/overview_status_cards.html" %}
+</div>
 
 {% if killed %}
 <div class="pro-summary-strip">
@@ -47,7 +57,7 @@
           <td data-label="{{ t('col_entry') }}" class="tabular-nums" data-sort-value="{{ p.entry_price }}"><bdi dir="ltr">{{ p.entry_price|num }}</bdi></td>
           <td class="sp-cell-actions">
             <form method="post" action="/system/positions/close" class="stack-sm sp-danger-form"
-                  onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
+
                   data-confirm="{{ t('btn_close_position_confirm') }}">
               <input type="hidden" name="csrf_token" value="{{ csrf }}" />
               <input type="hidden" name="signal_id" value="{{ p.signal_id }}" />
@@ -67,7 +77,6 @@
   {% endif %}
 </div>
 
-{% include "partials/overview_status_cards.html" %}
 {% if pro_steps is defined and pro_steps and (pro_steps|selectattr("done")|list|length) < (pro_steps|length) %}
 {% include "partials/overview_quickstart.html" %}
 {% endif %}

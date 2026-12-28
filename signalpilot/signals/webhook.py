@@ -17,7 +17,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from signalpilot.signals.events import SignalEvent, SignalEventKind
-from signalpilot.signals.models import NormalizedSignal, normalize_signal, sort_signals_for_processing
+from signalpilot.signals.models import (
+    NormalizedSignal,
+    normalize_signal,
+    sort_signals_for_processing,
+)
 
 logger = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from signalpilot.exchange.kucoin import _unify_kucoin_symbol
@@ -107,7 +107,7 @@ def _iso_to_ms(iso: str | None) -> int | None:
             text = text[:-1] + "+00:00"
         dt = datetime.fromisoformat(text)
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         return int(dt.timestamp() * 1000)
     except Exception:  # noqa: BLE001
         return None
@@ -117,7 +117,7 @@ def _ms_to_iso(ms: int | None) -> str | None:
     if ms is None:
         return None
     try:
-        return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).isoformat()
+        return datetime.fromtimestamp(ms / 1000.0, tz=UTC).isoformat()
     except Exception:  # noqa: BLE001
         return None
 
@@ -161,7 +161,7 @@ def sync_exchange_pnl(
 ) -> dict[str, Any]:
     """Pull history-positions from the exchange, upsert, then match to signals."""
     ensure_table(conn)
-    synced_at = (now or datetime.now(timezone.utc)).isoformat()
+    synced_at = (now or datetime.now(UTC)).isoformat()
     inserted = 0
     try:
         page_id = 1
@@ -353,7 +353,7 @@ def pnl_by_signal(conn: sqlite3.Connection, ids: list[str]) -> dict[str, dict[st
 
 
 def _week_start_utc(now: datetime) -> datetime:
-    utc = now.astimezone(timezone.utc)
+    utc = now.astimezone(UTC)
     monday = utc - timedelta(days=utc.weekday())
     return monday.replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -388,7 +388,7 @@ def realized_summary(
         return _empty_summary(synced=False)
     meta = _meta_get(conn)
     synced = bool(meta.get("last_sync_at"))
-    now_dt = now or datetime.now(timezone.utc)
+    now_dt = now or datetime.now(UTC)
     week_start = _week_start_utc(now_dt)
     week_start_ms = int(week_start.timestamp() * 1000)
     try:
@@ -409,7 +409,7 @@ def realized_summary(
     week_pnl = 0.0
     week_n = 0
     day_pnl = 0.0
-    today_start = now_dt.astimezone(timezone.utc).replace(
+    today_start = now_dt.astimezone(UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
     today_ms = int(today_start.timestamp() * 1000)
@@ -442,7 +442,7 @@ def realized_summary(
         cum += pnl
         series.append({"t_iso": _ms_to_iso(ct), "cum_pnl": cum})
 
-        close_dt = datetime.fromtimestamp(ct / 1000.0, tz=timezone.utc)
+        close_dt = datetime.fromtimestamp(ct / 1000.0, tz=UTC)
         hour_key = close_dt.replace(minute=0, second=0, microsecond=0).isoformat()
         day_key = close_dt.strftime("%Y-%m-%d")
         hb = hourly_buckets.setdefault(hour_key, {"hour_iso": hour_key, "n": 0, "pnl": 0.0})
@@ -459,13 +459,13 @@ def realized_summary(
         elif pnl < 0:
             db["losses"] += 1
 
-    hourly_cutoff = now_dt.astimezone(timezone.utc) - timedelta(hours=24)
+    hourly_cutoff = now_dt.astimezone(UTC) - timedelta(hours=24)
     hourly = []
     for k, v in sorted(hourly_buckets.items()):
         try:
             hdt = datetime.fromisoformat(k)
             if hdt.tzinfo is None:
-                hdt = hdt.replace(tzinfo=timezone.utc)
+                hdt = hdt.replace(tzinfo=UTC)
             if hdt >= hourly_cutoff:
                 hourly.append(v)
         except Exception:  # noqa: BLE001
@@ -473,7 +473,7 @@ def realized_summary(
 
     daily: list[dict[str, Any]] = []
     for i in range(6, -1, -1):
-        day = (now_dt.astimezone(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d")
+        day = (now_dt.astimezone(UTC) - timedelta(days=i)).strftime("%Y-%m-%d")
         daily.append(
             daily_buckets.get(
                 day,

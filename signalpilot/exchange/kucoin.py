@@ -11,7 +11,6 @@ Futures prod: https://api-futures.kucoin.com
 from __future__ import annotations
 
 import base64
-from decimal import Decimal, InvalidOperation
 import hashlib
 import hmac
 import json
@@ -19,6 +18,7 @@ import logging
 import math
 import time
 import uuid
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 import httpx
@@ -30,7 +30,6 @@ from signalpilot.exchange.adapter import (
     OrderSide,
     OrderType,
     PrecisionResult,
-    SandboxUnsupportedError,
 )
 from signalpilot.exchange.kucoin_capabilities import (
     KuCoinAccountMode,
@@ -38,12 +37,6 @@ from signalpilot.exchange.kucoin_capabilities import (
     KuCoinRuntimeCaps,
 )
 from signalpilot.exchange.kucoin_rate import KuCoinRateLimiter
-from signalpilot.exchange.venue_error import (
-    build_exchange_error,
-    parse_api_error,
-    parse_http_error,
-    should_retry_order_lookup,
-)
 from signalpilot.exchange.precision import (
     format_increment,
     increment_decimals,
@@ -52,7 +45,12 @@ from signalpilot.exchange.precision import (
     snap_price_for_market,
     snap_to_increment,
 )
-from signalpilot.risk.sizing import floor_to_step
+from signalpilot.exchange.venue_error import (
+    build_exchange_error,
+    parse_api_error,
+    parse_http_error,
+    should_retry_order_lookup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -724,7 +722,7 @@ class KuCoinAdapter:
     def fetch_ticker(self, symbol: str) -> dict[str, Any]:
         ks = kucoin_symbol(symbol, futures=self.market_type == "usdt_swap")
         if self.market_type == "spot":
-            data = self._request("GET", f"/api/v1/market/orderbook/level1", params={"symbol": ks})
+            data = self._request("GET", "/api/v1/market/orderbook/level1", params={"symbol": ks})
         else:
             data = self._request("GET", "/api/v1/ticker", params={"symbol": ks})
         return {"symbol": symbol, "last": float((data or {}).get("price") or 0)}

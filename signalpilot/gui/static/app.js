@@ -81,19 +81,8 @@
 
   var pnlChart = null;
 
-  function readPnlSamples() {
-    try {
-      return JSON.parse(sessionStorage.getItem("sp_pnl_samples") || "[]");
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function writePnlSamples(samples) {
-    try {
-      sessionStorage.setItem("sp_pnl_samples", JSON.stringify(samples.slice(-60)));
-    } catch (e) { /* ignore quota */ }
-  }
+  // A05: Clear any legacy unscoped sessionStorage PnL samples so accounts/modes never mix.
+  try { sessionStorage.removeItem("sp_pnl_samples"); } catch (_e) {}
 
   function cssVar(name, fallback) {
     var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -101,16 +90,33 @@
   }
 
   function formatSampleTime(ms) {
+    var d = new Date(ms);
+    if (isNaN(d.getTime())) return "";
     try {
-      return new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Europe/Berlin",
+      var locale = (document.documentElement && document.documentElement.lang) || undefined;
+      return new Intl.DateTimeFormat(locale, {
+        month: "short",
+        day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
         hour12: false
-      }).format(new Date(ms));
+      }).format(d);
     } catch (e) {
-      var iso = new Date(ms).toISOString();
-      return iso.slice(11, 16);
+      return d.toISOString().slice(11, 16) + "Z";
+    }
+  }
+
+  function localizeUtcTimestamps(root) {
+    var scope = (root && root.querySelectorAll) ? root : document;
+    var nodes = scope.querySelectorAll("time[data-utc-ts]");
+    for (var i = 0; i < nodes.length; i++) {
+      var raw = nodes[i].getAttribute("data-utc-ts");
+      if (!raw) continue;
+      var ms = Date.parse(raw);
+      if (!isNaN(ms)) {
+        nodes[i].textContent = formatSampleTime(ms);
+        nodes[i].setAttribute("title", raw);
+      }
     }
   }
 
@@ -129,7 +135,7 @@
   }
 
   function readExchangeSeries(node) {
-    if (!node) return null;
+    if (!node || typeof node.getAttribute !== "function") return null;
     var raw = node.getAttribute("data-series");
     if (!raw) return null;
     try {
@@ -161,8 +167,7 @@
     if (exchangeSeries) {
       samples = exchangeSeries;
       labels = samples.map(function (s) {
-        if (s.label) return s.label.replace("T", " ");
-        return formatSampleTime(s.t);
+        return formatSampleTime(s.t) || (s.label ? s.label.replace("T", " ") : "");
       });
       data = samples.map(function (s) { return s.v; });
     } else {
@@ -175,19 +180,12 @@
         }
         return;
       }
-      samples = readPnlSamples().filter(function (s) {
-        return s && typeof s.v === "number" && !isNaN(s.v) && typeof s.t === "number";
-      });
-      var now = Date.now();
-      var last = samples.length ? samples[samples.length - 1] : null;
-      if (!last || last.v !== pnl || now - last.t >= 2000) {
-        samples.push({ t: now, v: pnl });
-        writePnlSamples(samples);
-        samples = readPnlSamples();
-      }
-      if (!samples.length) return;
-      labels = samples.map(function (s) { return formatSampleTime(s.t); });
-      data = samples.map(function (s) { return s.v; });
+      var asOfRaw = canvas.getAttribute("data-as-of") || "";
+      var asOfMs = asOfRaw ? Date.parse(asOfRaw) : Date.now();
+      if (isNaN(asOfMs)) asOfMs = Date.now();
+      samples = [{ t: asOfMs, v: pnl }];
+      labels = [formatSampleTime(asOfMs)];
+      data = [pnl];
     }
     var color = cssVar("--sp-green", cssVar("--accent", "#0c8a6e"));
     var muted = cssVar("--muted", "#526174");
@@ -710,32 +708,46 @@
     });
   }
 
-  function captureUiState() {
+  // Preserve presentation state only. Hidden action targets (signal_id, CSRF,
+  // confirmation tokens) and passwords/secrets must always come from fresh HTML.
+  function captureUiState(root) {
     var active = document.activeElement;
+    var drawer = qs("#risk-breakdown-drawer", root);
     return {
       scrollX: window.scrollX,
       scrollY: window.scrollY,
-      focusId: active && active.id ? active.id : null,
-      values: qsa("input, select, textarea").map(function (el) {
-        return { id: el.id, name: el.name, value: el.value, checked: el.checked };
+      focusId: active && root.contains(active) && active.id ? active.id : null,
+      focusTable: active && root.contains(active) && active.matches(".table-filter[data-table]") ? active.dataset.table : null,
+      drawerOpen: !!drawer && !drawer.hidden,
+      filters: qsa(".table-filter[data-table]", root).map(function (el) {
+        return { table: el.dataset.table, value: el.value };
       }),
     };
   }
 
-  function restoreUiState(state) {
-    if (!state) return;
-    window.scrollTo(state.scrollX, state.scrollY);
-    (state.values || []).forEach(function (item) {
-      var el = item.id ? document.getElementById(item.id) : null;
-      if (!el && item.name) el = qs('[name="' + item.name + '"]');
-      if (!el) return;
-      if (el.type === "checkbox" || el.type === "radio") el.checked = item.checked;
-      else if (document.activeElement !== el) el.value = item.value;
+  function restoreUiState(root, state) {
+    if (!state || !root.isConnected) return;
+    var focusEl = null;
+    qsa(".table-filter[data-table]", root).forEach(function (el) {
+      (state.filters || []).forEach(function (item) {
+        if (el.dataset.table !== item.table) return;
+        el.value = item.value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      if (state.focusTable === el.dataset.table) focusEl = el;
     });
-    if (state.focusId) {
-      var focusEl = document.getElementById(state.focusId);
-      if (focusEl) focusEl.focus();
+    var drawer = qs("#risk-breakdown-drawer", root);
+    var button = qs("[data-risk-drawer-toggle]", root);
+    if (drawer && button) {
+      drawer.hidden = !state.drawerOpen;
+      button.setAttribute("aria-expanded", state.drawerOpen ? "true" : "false");
     }
+    if (!focusEl && state.focusId) {
+      var candidate = document.getElementById(state.focusId);
+      if (candidate && root.contains(candidate)) focusEl = candidate;
+    }
+    if (focusEl) focusEl.focus({ preventScroll: true });
+    window.scrollTo(state.scrollX, state.scrollY);
   }
 
   function initVisibleRefresh() {
@@ -747,12 +759,16 @@
       var base = parseInt(node.getAttribute("data-refresh-interval") || "15", 10) * 1000;
       var delay = base;
       var timer = null;
+      var inFlight = false;
       function schedule() {
+        if (!node.isConnected) return;
         if (timer) window.clearTimeout(timer);
         var jitter = Math.floor(Math.random() * 400);
         timer = window.setTimeout(tick, delay + jitter);
       }
       function tick() {
+        if (!node.isConnected || inFlight) return;
+        if (timer) window.clearTimeout(timer);
         if (document.visibilityState === "visible") {
           /* refresh only while the tab is visible */
         } else {
@@ -765,15 +781,18 @@
           schedule();
           return;
         }
-        var state = node.getAttribute("data-preserve-ui") ? captureUiState() : null;
+        var state = node.getAttribute("data-preserve-ui") ? captureUiState(node) : null;
+        inFlight = true;
         try {
           var req = window.htmx.ajax("GET", url, { target: node, swap: node.getAttribute("hx-swap") || "innerHTML" });
           var done = function () {
             delay = base;
-            restoreUiState(state);
+            inFlight = false;
+            restoreUiState(node, state);
             schedule();
           };
           var fail = function () {
+            inFlight = false;
             delay = Math.min(delay * 2, 60000);
             schedule();
           };
@@ -783,6 +802,7 @@
             node.addEventListener("htmx:responseError", fail, { once: true });
           }
         } catch (err) {
+          inFlight = false;
           delay = Math.min(delay * 2, 60000);
           schedule();
         }
@@ -845,8 +865,73 @@
     initWizard(ev.target);
     initSimpleDashboard(ev.target);
     initRiskForm(ev.target);
+    initVisibleRefresh();
     if (ev.target && (ev.target.id === "status-root" || ev.target.id === "session-pnl-chart" || qs("#pnl-chart", ev.target) || qs("#session-pnl-chart", ev.target))) {
       initChart(ev.target);
     }
   });
+
+  // A06 / A07: CSP-clean delegated language switch, confirm dialogs, and setup venue tips
+  document.addEventListener("change", function (ev) {
+    var sel = ev.target && ev.target.closest ? ev.target.closest("[data-lang-select]") : null;
+    if (!sel) return;
+    var code = encodeURIComponent(sel.value || "");
+    if (!code) return;
+    if (sel.getAttribute("data-lang-select") === "post") {
+      var form = sel.closest("form[data-lang-form]");
+      if (form) {
+        form.setAttribute("action", "/lang/" + code);
+        form.submit();
+        return;
+      }
+    }
+    window.location.assign("/lang/" + code);
+  });
+
+  document.addEventListener("submit", function (ev) {
+    var form = ev.target && ev.target.matches && ev.target.matches("form[data-confirm]") ? ev.target : null;
+    if (!form) return;
+    var msg = form.getAttribute("data-confirm");
+    if (msg && !window.confirm(msg)) {
+      ev.preventDefault();
+    }
+  });
+
+  function initSetupVenueTips() {
+    var cfgEl = document.getElementById("setup-venue-config");
+    var sel = document.getElementById("exchange");
+    var market = document.getElementById("market_type");
+    if (!cfgEl || !sel || !market || cfgEl.dataset.bound === "1") return;
+    cfgEl.dataset.bound = "1";
+    var notes = {};
+    try { notes = JSON.parse(cfgEl.getAttribute("data-venue-tips") || "{}"); } catch (_e) { notes = {}; }
+    var box = document.getElementById("venue-tip");
+    var revEx = document.getElementById("review-exchange");
+    var revMkt = document.getElementById("review-market");
+    var kucoinSpot = cfgEl.getAttribute("data-kucoin-spot-tip") || "";
+    var kucoinSwap = cfgEl.getAttribute("data-kucoin-swap-tip") || "";
+    function syncReview() {
+      if (revEx) revEx.textContent = sel.value;
+      if (revMkt) revMkt.textContent = market.value;
+    }
+    function syncTip() {
+      var text = notes[sel.value] || "";
+      if (sel.value === "kucoin") {
+        text = market.value === "usdt_swap" ? kucoinSwap : kucoinSpot;
+      }
+      if (box) { box.textContent = text; box.hidden = !text; }
+    }
+    sel.addEventListener("change", function () { syncTip(); syncReview(); });
+    market.addEventListener("change", function () { syncTip(); syncReview(); });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initSetupVenueTips);
+  } else {
+    initSetupVenueTips();
+  }
+
+
+  document.addEventListener("DOMContentLoaded", function () { localizeUtcTimestamps(document); });
+  document.addEventListener("htmx:afterSwap", function (ev) { localizeUtcTimestamps(ev.target || document); });
+
 })();

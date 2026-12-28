@@ -190,9 +190,12 @@ def test_overview_uses_the_same_chart_partial(gui_client: TestClient, gui_root: 
     assert t("equity_chart", "en") in html
     assert t("perf_chart_empty", "en") in html
     assert 'id="pnl-chart"' not in html
-    assert 'hx-get="/partials/session-pnl"' in html
-    assert 'data-visible-refresh="1"' in html
-    assert 'data-refresh-interval="60"' in html
+    # Overview parent already refreshes every 5 s; independent chart polling
+    # would duplicate network requests and timers on every parent swap.
+    assert 'hx-get="/partials/status"' in html
+    assert 'data-refresh-interval="5"' in html
+    assert 'hx-get="/partials/session-pnl"' not in html
+    assert html.count('id="session-pnl-chart"') == 1
 
 
 def test_performance_and_partial_unauth_redirect_to_login(gui_root: Path) -> None:

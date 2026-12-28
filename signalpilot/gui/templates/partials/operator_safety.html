@@ -1,0 +1,11 @@
+<div id="operator-safety-root"
+     class="sp-operator-safety-root"
+     data-visible-refresh="/partials/operator-safety"
+     data-refresh-interval="20"
+     data-preserve-ui="1"
+     hx-swap="outerHTML"
+     hx-sync="this:replace"
+     {% if header_indicators is defined and header_indicators %}data-as-of="{{ header_indicators.as_of }}" data-account-scope="{{ header_indicators.account_scope }}" data-status-reliable="{{ '1' if header_indicators.status_reliable else '0' }}"{% endif %}>
+  {% include "partials/header_indicators.html" %}
+  {% include "partials/operator_bar.html" %}
+</div>

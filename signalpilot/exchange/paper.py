@@ -292,7 +292,7 @@ class PaperBroker:
                 if race_qty > 0:
                     tick = self.account.tickers.get(order["symbol"])
                     px = float(order.get("price") or 0) or (
-                        tick["last"] if tick else float((params.get("signal_price") or 0))
+                        tick["last"] if tick else float(params.get("signal_price") or 0)
                     )
                     if px > 0:
                         self._apply_fill(order, race_qty, px)

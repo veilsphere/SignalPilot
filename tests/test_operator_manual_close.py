@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -13,11 +14,14 @@ from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.execution.operator_close import close_open_signal
 from signalpilot.gui.app import create_app
-from signalpilot.notify.telegram import CALLBACK_CLOSE_ASK_PREFIX, CALLBACK_CONFIRM_PREFIX, TelegramNotifier
+from signalpilot.notify.telegram import (
+    CALLBACK_CLOSE_ASK_PREFIX,
+    CALLBACK_CONFIRM_PREFIX,
+    TelegramNotifier,
+)
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.storage import db as storage
 from tests.gui_login_helpers import csrf_from_html, ensure_gui_password_and_login
-from datetime import UTC, datetime
 
 
 def _sig(sid: str = "sig-close") -> NormalizedSignal:
@@ -123,9 +127,9 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
 def test_gui_close_requires_csrf_and_closes_position(
     tmp_path: Path, gui_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from signalpilot.gui import routes as gui_routes
     from signalpilot.gui.botctl import BotStatus
     from signalpilot.gui.configio import load_app_config
-    from signalpilot.gui import routes as gui_routes
 
     monkeypatch.setattr(
         "signalpilot.gui.botctl.BotController.status",

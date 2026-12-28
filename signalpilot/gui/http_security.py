@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
@@ -90,10 +91,11 @@ def build_security_headers() -> dict[str, str]:
         "base-uri 'self'; "
         "form-action 'self'; "
         "frame-ancestors 'none'; "
+        "object-src 'none'; "
         "img-src 'self' data:; "
         "font-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+        "script-src 'self'; "
         "connect-src 'self'"
     )
     return {

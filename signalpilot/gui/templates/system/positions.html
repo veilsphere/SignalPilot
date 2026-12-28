@@ -102,7 +102,7 @@
     <div class="table-toolbar">
       <h2>{{ t("positions_tab_open") }}</h2>
       <form method="post" action="/system/positions/stop-all"
-            onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
+
             data-confirm="{{ t('btn_stop_all_confirm') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf }}" />
         <input type="hidden" name="next" value="/system/positions" />
@@ -142,7 +142,7 @@
             </td>
             <td class="sp-cell-actions">
               <form method="post" action="/system/positions/close" class="stack-sm sp-danger-form"
-                    onsubmit="return window.confirm(this.getAttribute('data-confirm'));"
+
                     data-confirm="{{ t('btn_close_position_confirm') }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf }}" />
                 <input type="hidden" name="signal_id" value="{{ p.signal_id }}" />

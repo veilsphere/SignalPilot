@@ -9,15 +9,15 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from signalpilot.gui.app import create_app
-from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui import public_tickers as pt
+from signalpilot.gui.app import create_app
 from signalpilot.gui.public_tickers import (
     _KUCOIN_ALL,
     fetch_header_tickers,
     format_change,
     format_last,
 )
+from tests.gui_login_helpers import ensure_gui_password_and_login
 
 
 @pytest.fixture(autouse=True)

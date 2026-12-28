@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -446,9 +443,8 @@ def test_reconcile_unknown_resolves(tmp_path: Path) -> None:
 
 
 def test_10_manual_sl_removal_on_exchange(tmp_path: Path) -> None:
-  from signalpilot.execution.guardian import detect_manual_sl_removal
-  from signalpilot.execution.states import PositionState
   from signalpilot.exchange.paper import PaperBroker
+  from signalpilot.execution.guardian import detect_manual_sl_removal
   from signalpilot.execution.idempotency import make_client_order_id
 
   conn = storage.connect(tmp_path / "10.db")
@@ -507,10 +503,10 @@ def test_10_manual_sl_removal_on_exchange(tmp_path: Path) -> None:
 
 def test_14_crash_before_persist_no_double_submit(tmp_path: Path) -> None:
   from signalpilot.config import load_config
+  from signalpilot.exchange.paper import PaperBroker
   from signalpilot.execution.crash_recovery import recover_crash_before_persist
   from signalpilot.execution.idempotency import make_client_order_id
   from signalpilot.execution.states import OrderState
-  from signalpilot.exchange.paper import PaperBroker
 
   cfg = load_config(overrides={"mode": "paper", "entry": {"type": "limit"}, "recovery": {"block_entries_until_reconciled": False}})
   conn = storage.connect(tmp_path / "14.db")

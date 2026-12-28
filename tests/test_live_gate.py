@@ -6,7 +6,6 @@ import time
 from pathlib import Path
 
 import pytest
-
 from typer.testing import CliRunner
 
 from signalpilot.cli import app

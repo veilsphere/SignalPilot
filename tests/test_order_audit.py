@@ -9,8 +9,10 @@ import httpx
 import pytest
 import respx
 
+from signalpilot.config import AppConfig, Mode, ProcessState
 from signalpilot.exchange.adapter import ExchangeError
 from signalpilot.exchange.kucoin import KUCOIN_FUTURES_URL, KUCOIN_SPOT_URL, KuCoinAdapter
+from signalpilot.exchange.paper import PaperBroker
 from signalpilot.exchange.venue_error import (
     build_exchange_error,
     parse_from_text,
@@ -18,18 +20,14 @@ from signalpilot.exchange.venue_error import (
 )
 from signalpilot.execution.idempotency import make_client_order_id
 from signalpilot.execution.manager import ExecutionManager
-from signalpilot.config import ProcessState
 from signalpilot.execution.order_audit import (
     latest_order_event_for_client,
-    list_order_events_for_client,
     record_order_event,
 )
 from signalpilot.execution.venue_reject import is_definite_venue_reject
 from signalpilot.gui.orders_view import reason_keys
-from signalpilot.storage import db as storage
-from signalpilot.config import AppConfig, Mode
-from signalpilot.exchange.paper import PaperBroker
 from signalpilot.signals.models import NormalizedSignal
+from signalpilot.storage import db as storage
 
 
 def test_venue_error_parses_api_code_and_definite_reject() -> None:

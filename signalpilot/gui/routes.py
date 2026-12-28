@@ -5,21 +5,28 @@ from __future__ import annotations
 import html
 import logging
 import time
-from pathlib import Path
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from signalpilot import __version__
 from signalpilot.analytics.exchange_pnl import venue_positions_by_display
 from signalpilot.config import AppConfig, Mode
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
-from signalpilot.envfile import load_env_file, read_env_map
+from signalpilot.envfile import load_env_file
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES, get_capabilities
 from signalpilot.exchange.factory import create_adapter
 from signalpilot.execution.operator_close import close_open_signal
+from signalpilot.gui.account_feed import (
+    build_signal_cards,
+    build_signals_inbox_page,
+    format_feed_timestamp,
+    skip_reason_i18n_key,
+)
 from signalpilot.gui.auth import (
     GUI_USERNAME,
     LIVE_CONFIRM_PHRASE,
@@ -38,21 +45,9 @@ from signalpilot.gui.auth import (
     verify_username,
 )
 from signalpilot.gui.botctl import BotController
-from signalpilot.gui.static_assets import asset_url
-from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
-from signalpilot.gui.account_feed import (
-    build_signal_cards,
-    build_signals_inbox_page,
-    format_feed_timestamp,
-    skip_reason_i18n_key,
-)
-from signalpilot.gui.orders_view import build_orders_page
-from signalpilot.gui.performance_view import build_performance_view
-from signalpilot.gui.regime_view import build_regime_view
 from signalpilot.gui.configio import (
     apply_filters_form,
     apply_risk_form,
-    risk_settings_are_risky,
     is_simple_setup_complete,
     list_to_csv,
     load_app_config,
@@ -61,6 +56,7 @@ from signalpilot.gui.configio import (
     merge_setup_into_config,
     merge_telegram_notifications,
     parse_csv_list,
+    risk_settings_are_risky,
     save_app_config,
     save_secrets_from_form,
     save_telegram_token_from_form,
@@ -68,6 +64,11 @@ from signalpilot.gui.configio import (
     trading_keys_ready,
 )
 from signalpilot.gui.connection import probe_connections
+from signalpilot.gui.history_view import (
+    closed_positions_page,
+    queue_signal_counts,
+    transitions_page,
+)
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     LANG_COOKIE,
@@ -80,13 +81,24 @@ from signalpilot.gui.i18n import (
     t,
 )
 from signalpilot.gui.operator_context import db_conn_for_cfg, operator_glance
-from signalpilot.operator_audit import (
-    CATEGORIES,
-    PAGE_SIZE,
-    append_operator_audit,
-    list_operator_audit,
+from signalpilot.gui.orders_view import build_orders_page
+from signalpilot.gui.overview_data import (
+    balance_summary,
+    beginner_stats,
+    connection_summaries,
+    pro_quickstart_steps,
+    probe_cached,
+    setup_checklist_steps,
+    simple_result_tiles,
+    venue_setup_tip_key,
+    watch_symbols,
 )
+from signalpilot.gui.performance_view import build_performance_view
+from signalpilot.gui.presets import apply_preset, list_preset_ids
 from signalpilot.gui.public_tickers import fetch_header_tickers, format_change, format_last
+from signalpilot.gui.regime_view import build_regime_view
+from signalpilot.gui.static_assets import asset_url
+from signalpilot.gui.symbol_icons import icon_url as symbol_icon_url
 from signalpilot.gui.telegram_view import (
     build_telegram_page_state,
     validate_chat_id,
@@ -94,35 +106,19 @@ from signalpilot.gui.telegram_view import (
     validate_poll_seconds,
     validate_telegram_token,
 )
-from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
-from signalpilot import __version__
-from signalpilot.gui.overview_data import (
-    balance_summary,
-    beginner_stats,
-    connection_summaries,
-    probe_cached,
-    pro_quickstart_steps,
-    setup_checklist_steps,
-    simple_result_tiles,
-    venue_setup_tip_key,
-    watch_symbols,
-)
-from signalpilot.gui.presets import apply_preset, list_preset_ids
-from signalpilot.gui.history_view import (
-    closed_positions_page,
-    queue_signal_counts,
-    transitions_page,
-)
 from signalpilot.gui.ui_format import fmt_num, fmt_signed
+from signalpilot.gui.updates import UPDATE_APPLY_PHRASE, apply_fast_forward, check_for_updates
+from signalpilot.operator_audit import (
+    CATEGORIES,
+    PAGE_SIZE,
+    append_operator_audit,
+    list_operator_audit,
+)
 from signalpilot.risk.limits import KillReason, RiskGuard
 from signalpilot.secrets import (
+    Secrets,
     SecretsError,
     load_secrets,
-    ENV_EXCHANGE_API_KEY,
-    ENV_EXCHANGE_API_SECRET,
-    ENV_EXCHANGE_PASSPHRASE,
-    ENV_MTB_API_KEY,
-    Secrets,
 )
 from signalpilot.storage import db as storage
 
@@ -523,7 +519,7 @@ def _header_and_risk(
         storage.init_schema(conn)
         header = header_indicators(cfg=cfg, bot=bot, glance=glance, conn=conn)
         screen = risk_first_screen(conn, cfg=cfg, glance=glance, balance=balance)
-        breakdown = risk_breakdown(conn)
+        breakdown = risk_breakdown(conn, cfg=cfg)
     finally:
         conn.close()
     return header, screen, breakdown
@@ -614,6 +610,10 @@ def _safe_return_path(request: Request) -> str:
         from urllib.parse import urlparse
 
         parsed = urlparse(referer)
+        req_host = (request.url.netloc or "").lower()
+        ref_host = (parsed.netloc or "").lower()
+        if req_host and ref_host and ref_host != req_host:
+            return "/"
         dest = parsed.path or "/"
         if parsed.query:
             dest = f"{dest}?{parsed.query}"
@@ -631,13 +631,14 @@ def _safe_return_path(request: Request) -> str:
     return dest
 
 
-@router.get("/lang/{code}")
-def set_lang(request: Request, code: str) -> RedirectResponse:
+def _resolve_lang_code(code: str) -> str:
     primary = code.split("-", 1)[0].lower()
     if is_supported(primary) or primary.startswith("zh"):
-        lang = normalize_lang(code)
-    else:
-        lang = DEFAULT_LANG
+        return normalize_lang(code)
+    return DEFAULT_LANG
+
+
+def _lang_cookie_response(request: Request, lang: str) -> RedirectResponse:
     resp = RedirectResponse(_safe_return_path(request), status_code=303)
     resp.set_cookie(
         LANG_COOKIE,
@@ -646,6 +647,29 @@ def set_lang(request: Request, code: str) -> RedirectResponse:
         httponly=False,
         samesite="lax",
     )
+    return resp
+
+
+@router.get("/lang/{code}")
+def set_lang(request: Request, code: str) -> RedirectResponse:
+    """Guest-safe language switcher: sets cookie and redirects safely, never mutates server state."""
+    return _lang_cookie_response(request, _resolve_lang_code(code))
+
+
+@router.post("/lang/{code}")
+def set_lang_persist(
+    request: Request,
+    code: str,
+    csrf_token: str = Form(""),
+) -> Response:
+    """Authenticated language switcher: validates CSRF and persists operator Telegram language."""
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    if not validate_csrf(request, csrf_token):
+        return Response("Invalid CSRF token", status_code=403)
+    lang = _resolve_lang_code(code)
+    resp = _lang_cookie_response(request, lang)
     data_dir = getattr(request.app.state, "data_dir", None)
     if data_dir is not None:
         try:
@@ -829,6 +853,19 @@ def status_partial(request: Request) -> Any:
     return templates.TemplateResponse(
         request,
         "partials/status_body.html",
+        _ctx(request, **_status_payload(request)),
+    )
+
+
+@router.get("/partials/operator-safety", response_class=HTMLResponse, response_model=None)
+def operator_safety_partial(request: Request) -> Any:
+    """Authenticated read-only operator safety & header indicators partial (A02/A03/A08)."""
+    denied = _need_auth(request)
+    if denied:
+        return denied
+    return templates.TemplateResponse(
+        request,
+        "partials/operator_safety.html",
         _ctx(request, **_status_payload(request)),
     )
 

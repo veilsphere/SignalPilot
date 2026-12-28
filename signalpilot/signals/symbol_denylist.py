@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+
 def _signal_to_ccxt_symbol(symbol: str | None) -> str | None:
     # Lazy import: execution.manager -> risk.sizing -> signals.models ->
     # signals.filters -> this module.

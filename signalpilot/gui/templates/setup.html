@@ -95,30 +95,5 @@
     </form>
   </div>
 </section>
-<script>
-  const notes = {{ venue_tip_texts | tojson }};
-  const sel = document.getElementById("exchange");
-  const box = document.getElementById("venue-tip");
-  const market = document.getElementById("market_type");
-  const revEx = document.getElementById("review-exchange");
-  const revMkt = document.getElementById("review-market");
-  function syncReview() {
-    if (revEx) revEx.textContent = sel.value;
-    if (revMkt) revMkt.textContent = market.value;
-  }
-  const kucoinSpot = {{ kucoin_spot_tip | tojson }};
-  const kucoinSwap = {{ kucoin_swap_tip | tojson }};
-  function syncTip() {
-    let text = notes[sel.value] || "";
-    if (sel.value === "kucoin") {
-      text = market.value === "usdt_swap" ? kucoinSwap : kucoinSpot;
-    }
-    if (box) {
-      box.textContent = text;
-      box.hidden = !text;
-    }
-  }
-  sel.addEventListener("change", () => { syncTip(); syncReview(); });
-  market.addEventListener("change", () => { syncTip(); syncReview(); });
-</script>
+<div id="setup-venue-config" hidden data-venue-tips="{{ venue_tip_texts | tojson | e }}" data-kucoin-spot-tip="{{ kucoin_spot_tip | e }}" data-kucoin-swap-tip="{{ kucoin_swap_tip | e }}"></div>
 {% endblock %}

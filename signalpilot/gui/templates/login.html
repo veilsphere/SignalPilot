@@ -1,34 +1,42 @@
 {% extends "login_base.html" %}
+{% from "partials/sp_icons.html" import nav_ico %}
 {% block content %}
-<section class="stack-lg pro-surface pro-login-wrap">
-  <header class="pro-login-brand" dir="ltr">
-    <img class="pro-login-mark" src="/static/brand/icon-256.png" width="72" height="72" alt="" aria-hidden="true" />
-    <img class="pro-login-wordmark sp-wordmark-on-dark" src="/static/brand/logo-wordmark.png" width="305" height="80" alt="SignalPilot" />
-    <img class="pro-login-wordmark sp-wordmark-on-light" src="/static/brand/logo-wordmark-light.png" width="305" height="80" alt="" aria-hidden="true" />
-  </header>
-  {% set pro_kicker = t("pro_kicker_security") %}
-  {% set pro_title = t("nav_login") if password_set else t("login_first_run_title") %}
-  {% set pro_intro = t("login_first_run_intro") if not password_set else t("hint_bind") %}
-  {% set pro_help_key = "pro_help_login" %}
-  {% include "partials/pro_page_header.html" %}
-  <form class="stack card pro-login-card" method="post" action="/login">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-    <label>{{ t("label_username") }}
-      <input type="text" name="username" value="{{ gui_username }}" readonly autocomplete="username" class="readonly-field" />
-    </label>
-    {% if not password_set %}
-    <label>{{ t("label_password_first") }}
-      <input type="password" name="new_password" autocomplete="new-password" required minlength="8" />
-    </label>
-    <label>{{ t("label_password_confirm") }}
-      <input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" />
-    </label>
-    {% else %}
-    <label>{{ t("label_password") }}
-      <input type="password" name="password" autocomplete="current-password" required />
-    </label>
-    {% endif %}
-    <button class="btn primary" type="submit">{{ t("btn_login") }}</button>
-  </form>
+<section class="stack-lg pro-surface pro-login-wrap atlas-login">
+  <aside class="atlas-login-aside">
+    <h1 class="atlas-login-title">{{ t("pro_hero_title") }}</h1>
+    <p>{{ t("pro_hero_subtitle") }}</p>
+    <div class="atlas-login-lane">
+      <div class="atlas-login-feature">{{ nav_ico('shield') }} {{ t("hero_chip_risk") }}</div>
+      <div class="atlas-login-feature">{{ nav_ico('signal') }} {{ t("hero_chip_auto") }}</div>
+      <div class="atlas-login-feature">{{ nav_ico('chart') }} {{ t("hero_chip_reports") }}</div>
+    </div>
+    <p>{{ t("hint_bind") }}</p>
+  </aside>
+  <div class="atlas-login-content">
+    {% set pro_kicker = t("pro_kicker_security") %}
+    {% set pro_title = t("nav_login") if password_set else t("login_first_run_title") %}
+    {% set pro_intro = t("login_first_run_intro") if not password_set else "" %}
+    {% set pro_help_key = "pro_help_login" %}
+    {% include "partials/pro_page_header.html" %}
+    <form class="stack card pro-login-card" method="post" action="/login">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+      <label>{{ t("label_username") }}
+        <input type="text" name="username" value="{{ gui_username }}" readonly autocomplete="username" class="readonly-field" dir="ltr" />
+      </label>
+      {% if not password_set %}
+      <label>{{ t("label_password_first") }}
+        <input type="password" name="new_password" autocomplete="new-password" required minlength="8" />
+      </label>
+      <label>{{ t("label_password_confirm") }}
+        <input type="password" name="confirm_password" autocomplete="new-password" required minlength="8" />
+      </label>
+      {% else %}
+      <label>{{ t("label_password") }}
+        <input type="password" name="password" autocomplete="current-password" required />
+      </label>
+      {% endif %}
+      <button class="btn primary" type="submit">{{ t("btn_login") }}</button>
+    </form>
+  </div>
 </section>
 {% endblock %}

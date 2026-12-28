@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -95,8 +95,8 @@ def test_match_skips_ambiguous_outside_window() -> None:
 
 def test_realized_summary_week_boundary_and_series() -> None:
     conn = _mem()
-    monday = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
-    before_week = int(datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    monday = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
+    before_week = int(datetime(2026, 12, 6, 12, 0, tzinfo=UTC).timestamp() * 1000)
     in_week = int(monday.timestamp() * 1000)
     conn.execute(
         "UPDATE exchange_pnl_meta SET last_sync_at='x' WHERE id=1"

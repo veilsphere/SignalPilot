@@ -9,11 +9,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-
-from signalpilot.gui.app import create_app
-from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS
 from starlette.requests import Request
 
+from signalpilot.gui.app import create_app
 from signalpilot.gui.auth import (
     _login_failures,
     auth_store_path,
@@ -27,6 +25,7 @@ from signalpilot.gui.http_security import (
     client_ip_from_request,
     session_cookie_secure,
 )
+from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS
 from signalpilot.signals.webhook import verify_mtb_signature
 from tests.gui_login_helpers import (
     csrf_from_html,

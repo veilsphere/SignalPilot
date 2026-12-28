@@ -195,8 +195,9 @@ def test_shadow_wrapper_does_not_forward_leverage() -> None:
     shadow.set_leverage_and_margin("BTC/USDT", 25, "cross")
     assert inner.calls == []
     assert shadow.planned_orders[-1]["fn"] == "set_leverage_and_margin"
-    from signalpilot.exchange.adapter import CapabilityError
     import pytest
+
+    from signalpilot.exchange.adapter import CapabilityError
 
     with pytest.raises(CapabilityError):
         shadow.withdraw("USDT", 10)  # type: ignore[attr-defined]

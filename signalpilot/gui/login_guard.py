@@ -34,7 +34,8 @@ class LoginGuardMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         path = request.url.path
         if path_is_public(path):
-            return await call_next(request)
+            if not (path.startswith("/lang/") and request.method != "GET"):
+                return await call_next(request)
         if path == "/login" and request.method == "POST":
             return await call_next(request)
         data_dir = request.app.state.data_dir

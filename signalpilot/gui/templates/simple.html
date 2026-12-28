@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="sp-wrap simple-dashboard" id="main">
+<div class="sp-wrap simple-dashboard" id="dashboard-content">
   <section class="sp-hero card">
     <div>
       <h1>{{ t("simple_hero_title") }}</h1>
@@ -118,8 +118,7 @@
     <div class="card metric sp-metric-pill">
       <span class="metric-label">{{ t("label_mode") }}</span>
       <span class="badge mode-pill mode-{{ cfg.mode.value }}">
-        {% if cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-        {% else %}{{ t("mode_banner_paper") }}{% endif %}
+        {{ t("mode_banner_" ~ cfg.mode.value) }}
       </span>
     </div>
     {% if cfg.ui.preset %}

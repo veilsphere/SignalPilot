@@ -15,10 +15,11 @@ from __future__ import annotations
 import json
 import logging
 import tempfile
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from signalpilot.exchange.adapter import MarketInfo
 from signalpilot.exchange.precision import format_increment, increment_decimals, increment_from_raw

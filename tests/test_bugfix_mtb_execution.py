@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from pathlib import Path
 from typing import Any
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.config import AppConfig, Mode, SignalsFilterConfig
-from signalpilot.execution.manager import ExecutionManager
 from signalpilot.exchange.paper import PaperBroker
+from signalpilot.execution.manager import ExecutionManager
 from signalpilot.gui.account_feed import classify_outcome
 from signalpilot.gui.app import create_app
 from signalpilot.gui.orders_view import is_leftover_row, live_open_orders

@@ -15,7 +15,6 @@ from typing import Any
 
 from signalpilot.signals.models import NormalizedSignal
 
-
 DEFAULT_MAX_API_LEVERAGE = 5
 
 

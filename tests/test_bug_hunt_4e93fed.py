@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from signalpilot.config import load_config
 from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.idempotency import infer_leg_from_client_order_id, make_client_order_id

@@ -73,8 +73,8 @@ def cancel_pending_entry_orders(
         except Exception as exc:
             logger.error("emergency L2 cancel failed %s: %s", cid, exc)
             storage.append_risk_audit(conn, action="emergency_l2_cancel_failed", detail=f"{cid}:{exc}")
-            from signalpilot.execution.order_audit import record_order_event
             from signalpilot.exchange.venue_error import parse_from_exception
+            from signalpilot.execution.order_audit import record_order_event
 
             info = parse_from_exception(exc)
             record_order_event(

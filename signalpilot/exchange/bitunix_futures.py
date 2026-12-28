@@ -29,7 +29,6 @@ from typing import Any, Literal
 
 import httpx
 
-from signalpilot.exchange.markets_cache import increment_string_from_precision
 from signalpilot.exchange.adapter import (
     CapabilityError,
     ExchangeError,
@@ -44,6 +43,7 @@ from signalpilot.exchange.bitunix import (
     from_bitunix_symbol,
     to_bitunix_symbol,
 )
+from signalpilot.exchange.markets_cache import increment_string_from_precision
 from signalpilot.risk.sizing import floor_to_step
 
 logger = logging.getLogger(__name__)

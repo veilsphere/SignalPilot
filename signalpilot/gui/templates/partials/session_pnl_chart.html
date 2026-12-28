@@ -2,22 +2,32 @@
 <div
   id="session-pnl-chart"
   class="perf-chart-body"
+  {% if not chart_embedded|default(false) %}
   hx-get="/partials/session-pnl"
   hx-trigger="load"
   data-visible-refresh="1"
   data-refresh-interval="60"
   hx-swap="outerHTML"
   hx-sync="this:replace"
+  {% endif %}
   data-has-history="{% if view.has_history %}1{% else %}0{% endif %}"
-  {% if view.has_history and view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
-  {% if view.pnl_series_json %}data-series="{{ view.pnl_series_json | e }}"{% endif %}
+  data-pnl-available="{% if view.pnl_available %}1{% else %}0{% endif %}"
+  data-account-scope="{{ view.account_scope }}"
+  data-mode="{{ view.mode_value }}"
+  data-exchange="{{ view.exchange_name }}"
+  data-as-of="{{ view.as_of or '' }}"
+  {% if view.pnl_available and view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
+  {% if view.pnl_available and view.pnl_series_json %}data-series="{{ view.pnl_series_json | e }}"{% endif %}
 >
-  {% if view.has_history and (view.session_pnl is not none or view.pnl_series_json) %}
+  {% if view.pnl_available and (view.session_pnl is not none or view.pnl_series_json) %}
   <div class="sp-chart-wrap perf-chart-wrap">
     <canvas
       id="pnl-chart"
       height="240"
       data-has-history="1"
+      data-pnl-available="1"
+      data-account-scope="{{ view.account_scope }}"
+      data-as-of="{{ view.as_of or '' }}"
       {% if view.session_pnl is not none %}data-pnl-value="{{ '%.6f'|format(view.session_pnl) }}"{% endif %}
       {% if view.pnl_series_json %}data-series="{{ view.pnl_series_json | e }}"{% endif %}
       aria-label="{{ t('equity_chart') }}"

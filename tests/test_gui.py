@@ -14,10 +14,10 @@ from fastapi.testclient import TestClient
 from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
 from signalpilot.gui.app import create_app
 from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE, auth_store_path, set_password
-from tests.gui_login_helpers import ensure_gui_password_and_login, first_run_set_password
 from signalpilot.gui.botctl import BotController
 from signalpilot.gui.connection import probe_connections
 from signalpilot.secrets import Secrets
+from tests.gui_login_helpers import ensure_gui_password_and_login, first_run_set_password
 
 
 @pytest.fixture

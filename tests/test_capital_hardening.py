@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 from cryptography.fernet import Fernet
 
+from signalpilot.config import load_config
 from signalpilot.envfile import parse_env_text, upsert_env_keys
 from signalpilot.exchange.capabilities import SUPPORTED_VENUES
 from signalpilot.exchange.factory import create_adapter
 from signalpilot.exchange.kucoin_ws import KuCoinPrivateWs
 from signalpilot.exchange.shadow import ShadowExchangeWrapper
-from signalpilot.config import load_config
 from signalpilot.locking import InstanceLock
 from signalpilot.secrets import Secrets
 from signalpilot.security.at_rest import (

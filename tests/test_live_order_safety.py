@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 
 from signalpilot.config import load_config
+from signalpilot.exchange.adapter import MarketInfo
 from signalpilot.execution.fill_monitor import FillMonitor
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.execution.protective_plan import plan_protective_orders, plan_tp_resize
-from signalpilot.exchange.adapter import MarketInfo
 from signalpilot.risk.limits import OpenPosition
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.storage import db as storage

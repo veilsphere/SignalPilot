@@ -75,8 +75,10 @@ def test_dashboard_headers_and_independent_indicators(client: TestClient) -> Non
     assert home.status_code == 200
     text = home.text
     assert 'data-env="PAPER"' in text or "PAPER" in text
-    assert "Signal feed healthy" in text
-    assert "Orders allowed" in text
+    assert "Signal feed unverified" in text
+    assert "New orders blocked" in text
+    assert 'data-feed-healthy="0"' in text
+    assert 'data-orders-allowed="0"' in text
     assert "data-feed-healthy" in text
     assert "data-orders-allowed" in text
     assert "ltr-num" in text or 'dir="ltr"' in text
@@ -176,7 +178,15 @@ def test_visible_refresh_js_and_no_secret_storage(client: TestClient) -> None:
     text = js.text
     assert "document.visibilityState === 'visible'" in text or 'document.visibilityState === "visible"' in text
     assert "data-manual-refresh" in text or "manual-refresh" in text
-    assert "localStorage.setItem" not in text or "token" not in text.lower()
+    # Storage permits only known presentation state.
+    assert 'localStorage.setItem(storageKey, JSON.stringify(saved))' in text
+    assert 'sessionStorage.setItem("sp_pnl_samples"' not in text
+    assert 'sessionStorage.removeItem("sp_pnl_samples")' in text
+    capture = text.split("function captureUiState(root)", 1)[1].split(
+        "function restoreUiState", 1
+    )[0]
+    assert 'qsa(".table-filter[data-table]", root)' in capture
+    assert 'qsa("input, select, textarea")' not in capture
     home = client.get("/")
     assert "data-visible-refresh" in home.text or "data-manual-refresh" in home.text
     status = client.get("/view/pro")

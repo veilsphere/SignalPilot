@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from signalpilot import __version__
 from signalpilot.gui.app import create_app
+from signalpilot.gui.i18n import t
 from signalpilot.gui.updates import (
     DEPLOY_COMMIT_FILE,
     UPDATE_APPLY_PHRASE,
@@ -18,7 +19,6 @@ from signalpilot.gui.updates import (
     resolve_git_root,
     working_tree_dirty,
 )
-from signalpilot.gui.i18n import t
 from tests.gui_login_helpers import csrf_from_html, ensure_gui_password_and_login
 
 

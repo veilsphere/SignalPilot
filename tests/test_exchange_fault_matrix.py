@@ -23,7 +23,7 @@ from signalpilot.signals.filters import apply_filters
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.signals.poller import SignalPoller
 from signalpilot.storage import db as storage
-from tests.test_ccxt_adapter import _FakeExchange, test_timeout_then_reconcile_does_not_double
+from tests.test_ccxt_adapter import test_timeout_then_reconcile_does_not_double
 
 
 def test_08_timeout_then_reconcile() -> None:

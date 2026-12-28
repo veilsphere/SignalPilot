@@ -21,9 +21,9 @@ from signalpilot.exchange.capabilities import (
     get_capabilities,
     sandbox_urls_are_distinct,
 )
+from signalpilot.exchange.markets_cache import apply_increments_to_info, extract_from_ccxt_market
 from signalpilot.risk.sizing import floor_to_step
 from signalpilot.secrets import Secrets
-from signalpilot.exchange.markets_cache import apply_increments_to_info, extract_from_ccxt_market
 
 logger = logging.getLogger(__name__)
 

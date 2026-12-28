@@ -102,6 +102,7 @@ def header_indicators(
     conn: sqlite3.Connection | None,
 ) -> dict[str, Any]:
     glance = glance or {}
+    as_of = _now().isoformat().replace("+00:00", "Z")
     last_sync = None
     if conn is not None:
         try:
@@ -109,10 +110,41 @@ def header_indicators(
         except Exception:  # noqa: BLE001
             last_sync = None
     age = _age_seconds(last_sync)
-    feed_healthy = bool(glance.get("reconcile_state") == "ok" or (age is not None and age < 300))
-    if not bot.running:
-        feed_healthy = age is not None and age < 900
-    orders_allowed = bool(glance.get("entry_gate_open")) and not bool(glance.get("killed"))
+    # A02/A08: Separate signal feed freshness from reconciliation and entry gate; never green on unknown/timeout.
+    fresh_limit = 300 if bot.running else 900
+    if last_sync is None or age is None:
+        signal_feed_state = "unknown"
+    elif age < fresh_limit:
+        signal_feed_state = "healthy"
+    else:
+        signal_feed_state = "stale"
+    feed_healthy = signal_feed_state == "healthy"
+
+    rec_raw = str(glance.get("reconcile_state") or "unknown").strip().lower()
+    if rec_raw == "ok":
+        reconcile_state = "healthy"
+    elif rec_raw == "pending":
+        reconcile_state = "degraded"
+    else:
+        reconcile_state = "unknown"
+
+    gate_open_raw = glance.get("entry_gate_open")
+    killed = bool(glance.get("killed"))
+    if gate_open_raw is None:
+        entry_gate_state = "unknown"
+    elif bool(gate_open_raw) and not killed:
+        entry_gate_state = "open"
+    else:
+        entry_gate_state = "blocked"
+
+    # Fail closed: orders are only allowed when entry gate is explicitly open, not killed, and reconcile is not unknown.
+    orders_allowed = (
+        entry_gate_state == "open"
+        and not killed
+        and reconcile_state != "unknown"
+    )
+    status_reliable = reconcile_state == "healthy" and signal_feed_state != "unknown"
+
     unprotected = 0
     open_n = int(glance.get("open_positions_count") or 0)
     prot_n = int(glance.get("protected_count") or 0)
@@ -120,7 +152,10 @@ def header_indicators(
         unprotected = max(0, open_n - prot_n)
     mode = cfg.mode.value
     env = environment_label(mode)
+    account_scope = f"{cfg.exchange.name}:{mode}:{cfg.exchange.market_type}"
     return {
+        "as_of": as_of,
+        "account_scope": account_scope,
         "environment": env,
         "environment_kind": "live" if env == "LIVE" else "paper",
         "mode": mode,
@@ -129,8 +164,12 @@ def header_indicators(
         "last_sync_at": last_sync,
         "last_sync_age_s": None if age is None else int(age),
         "engine_status": "running" if bot.running else "stopped",
-        "entry_pause": not bool(glance.get("entry_gate_open", True)),
+        "entry_pause": entry_gate_state != "open",
         "entry_pause_reason": glance.get("entry_gate_reason") or "",
+        "entry_gate_state": entry_gate_state,
+        "reconcile_state": reconcile_state,
+        "signal_feed_state": signal_feed_state,
+        "status_reliable": status_reliable,
         "protection_ok": unprotected == 0,
         "unprotected_count": unprotected,
         "signal_feed_healthy": feed_healthy,
@@ -184,7 +223,23 @@ def risk_first_screen(
     used_pct = (used_usdt + pending_usdt) / equity * 100.0 if equity > 0 else 0.0
     remaining = max(0.0, cap_usdt - used_usdt - pending_usdt)
     remaining_pct = remaining / equity * 100.0 if equity > 0 else 0.0
+    risk_known = bool(
+        latest
+        and latest.get("open_risk_usdt") is not None
+        and latest.get("pending_risk_usdt") is not None
+    ) or (not latest and filled_n == 0 and pending_n == 0)
+    snapshot_at = (latest or {}).get("created_at")
+    snapshot_age_s = _age_seconds(snapshot_at)
+    snapshot_stale = bool(snapshot_age_s is not None and snapshot_age_s > 600)
     return {
+        "as_of": _now().isoformat().replace("+00:00", "Z"),
+        "account_scope": f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}",
+        "mode": cfg.mode.value,
+        "exchange": cfg.exchange.name,
+        "risk_known": risk_known,
+        "snapshot_at": snapshot_at,
+        "snapshot_age_s": None if snapshot_age_s is None else int(snapshot_age_s),
+        "snapshot_stale": snapshot_stale,
         "equity_usdt": equity,
         "used_usdt": used_usdt + pending_usdt,
         "used_pct": used_pct,
@@ -204,9 +259,15 @@ def risk_first_screen(
     }
 
 
-def risk_breakdown(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+def risk_breakdown(
+    conn: sqlite3.Connection,
+    *,
+    cfg: AppConfig | None = None,
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
+    as_of = _now().isoformat().replace("+00:00", "Z")
     snaps = storage.list_decision_snapshots(conn, limit=1)
+    snapshot_at = (snaps[0] or {}).get("created_at") if snaps else None
     contributors: dict[str, Any] = {}
     if snaps:
         raw = snaps[0].get("contributors_json") or "{}"
@@ -217,24 +278,63 @@ def risk_breakdown(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             contributors = {}
     positions = {p["signal_id"]: p for p in storage.list_open_positions(conn)}
-    signal_ids = list(contributors.get("signal_ids") or positions.keys())
-    per = 0.0
-    open_total = float(contributors.get("open") or 0.0)
-    if signal_ids and open_total:
-        per = open_total / max(1, len(signal_ids))
+    signal_ids = list(dict.fromkeys(list(positions.keys()) + list(contributors.get("signal_ids") or [])))
+    open_total_raw = contributors.get("open")
+    open_total: float | None = None
+    if open_total_raw is not None:
+        try:
+            val = float(open_total_raw)
+            if val > 0:
+                open_total = val
+        except (TypeError, ValueError):
+            open_total = None
+    per_est = (open_total / max(1, len(signal_ids))) if (signal_ids and open_total is not None) else None
+    scope = f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}" if cfg else ""
     for sid in signal_ids:
         pos = positions.get(sid) or {}
-        contrib = float(pos.get("risk_usdt") or per or 0.0)
+        pos_risk_raw = pos.get("risk_usdt")
+        contrib: float | None = None
+        risk_source = "unknown"
+        is_estimate = False
+        risk_known = False
+        reason = "insufficient_position_risk_data"
+        if pos_risk_raw is not None:
+            try:
+                contrib = float(pos_risk_raw)
+                risk_source = "position"
+                is_estimate = False
+                risk_known = True
+                reason = "position_snapshot"
+            except (TypeError, ValueError):
+                contrib = None
+        if contrib is None and per_est is not None:
+            contrib = per_est
+            risk_source = "estimate"
+            is_estimate = True
+            risk_known = False
+            reason = "allocated_from_aggregate_snapshot"
         rows.append(
             {
                 "signal_id": sid,
                 "symbol": pos.get("symbol") or "",
                 "kind": "position" if pos else "reservation",
                 "contribution_usdt": contrib,
+                "risk_source": risk_source,
+                "is_estimate": is_estimate,
+                "risk_known": risk_known,
+                "reason": reason,
+                "snapshot_at": snapshot_at,
+                "as_of": as_of,
+                "account_scope": scope,
+                "exchange": cfg.exchange.name if cfg else "",
+                "mode": cfg.mode.value if cfg else "",
                 "href": f"/system/positions?signal_id={sid}" if pos else f"/system/orders?signal_id={sid}",
             }
         )
-    rows.sort(key=lambda r: float(r["contribution_usdt"]), reverse=True)
+    rows.sort(
+        key=lambda r: (r["contribution_usdt"] is not None, float(r["contribution_usdt"] or 0.0)),
+        reverse=True,
+    )
     return rows
 
 
@@ -270,7 +370,7 @@ def redacted_risk_export(
         "broker": cfg.exchange.name,
         "header": header_indicators(cfg=cfg, bot=bot, glance=glance, conn=conn),
         "risk": risk_first_screen(conn, cfg=cfg, glance=glance, balance=balance),
-        "breakdown": risk_breakdown(conn),
+        "breakdown": risk_breakdown(conn, cfg=cfg),
         "snapshots": storage.list_decision_snapshots(conn, limit=50),
     }
     return _redact(payload)

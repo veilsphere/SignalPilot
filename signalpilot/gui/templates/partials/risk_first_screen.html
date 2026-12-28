@@ -12,13 +12,14 @@
   <div class="sp-metrics risk-metrics">
     <div class="sp-metric">
       <small>{{ t("risk_used_cap") }}</small>
-      <strong class="ltr-num" dir="ltr">{{ "%.2f"|format(r.used_usdt) }} / {{ "%.2f"|format(r.cap_usdt) }} USDT</strong>
-      <span class="ltr-num" dir="ltr">{{ "%.2f"|format(r.used_pct) }}% / {{ "%.2f"|format(r.cap_pct) }}%</span>
+      <strong class="ltr-num" dir="ltr">{% if r.risk_known %}{{ "%.2f"|format(r.used_usdt) }}{% else %}—{% endif %} / {% if r.cap_usdt > 0 %}{{ "%.2f"|format(r.cap_usdt) }} USDT{% else %}—{% endif %}</strong>
+      <span class="ltr-num" dir="ltr">{% if r.risk_known and r.equity_usdt > 0 %}{{ "%.2f"|format(r.used_pct) }}%{% else %}—{% endif %} / {{ "%.2f"|format(r.cap_pct) }}%</span>
+      {% if r.risk_known and r.cap_usdt > 0 %}<meter class="atlas-risk-meter" min="0" max="{{ r.cap_usdt }}" value="{{ [r.used_usdt, r.cap_usdt]|min }}" low="{{ r.cap_usdt * 0.65 }}" high="{{ r.cap_usdt * 0.85 }}" optimum="0" aria-label="{{ t('risk_used_cap') }}"></meter>{% endif %}
     </div>
     <div class="sp-metric">
       <small>{{ t("risk_remaining_budget") }}</small>
-      <strong class="ltr-num" dir="ltr">{{ "%.2f"|format(r.remaining_usdt) }} USDT</strong>
-      <span class="ltr-num" dir="ltr">{{ "%.2f"|format(r.remaining_pct) }}%</span>
+      <strong class="ltr-num" dir="ltr">{% if r.risk_known and r.cap_usdt > 0 %}{{ "%.2f"|format(r.remaining_usdt) }} USDT{% else %}—{% endif %}</strong>
+      <span class="ltr-num" dir="ltr">{% if r.risk_known and r.equity_usdt > 0 %}{{ "%.2f"|format(r.remaining_pct) }}%{% else %}—{% endif %}</span>
     </div>
     <div class="sp-metric">
       <small>{{ t("risk_pending_filled") }}</small>
@@ -36,12 +37,14 @@
     </div>
     <div class="sp-metric">
       <small>{{ t("risk_latest_decision") }}</small>
-      <strong>{{ r.latest_decision }} · {{ r.latest_reason }}</strong>
+      <strong><bdi dir="ltr">{{ r.latest_decision }}</bdi> · {{ reason_label(r.latest_reason) if reason_label is defined else r.latest_reason }}</strong>
       {% if r.latest_signal_id %}
-      <a href="/system/signals/{{ r.latest_signal_id }}/why">{{ t("why_rejected_link") }}</a>
+      <a href="/system/signals/{{ r.latest_signal_id }}/why">{{ t("atlas_decision_details") }}</a>
       {% endif %}
     </div>
   </div>
+  {% if not r.risk_known %}<p class="atlas-risk-snapshot" role="status">{{ t("atlas_risk_unavailable") }}</p>
+  {% elif r.snapshot_at %}<p class="atlas-risk-snapshot">{% if r.snapshot_stale %}<span class="pill warning">⚠ Stale</span> {% endif %}{{ t("atlas_risk_snapshot") }}: <bdi dir="ltr"><time datetime="{{ r.snapshot_at }}" data-utc-ts="{{ r.snapshot_at }}">{{ r.snapshot_at | replace("T", " ") }}</time></bdi></p>{% endif %}
   <aside id="risk-breakdown-drawer" class="risk-breakdown-drawer" hidden>
     <h3>{{ t("risk_breakdown_title") }}</h3>
     <ol class="risk-breakdown-list">
@@ -49,8 +52,9 @@
       <li>
         <a href="{{ row.href }}">
           <bdi class="ltr-num" dir="ltr">{{ row.signal_id }}</bdi>
-          {{ row.symbol }}
-          <span class="ltr-num" dir="ltr">{{ "%.2f"|format(row.contribution_usdt) }} USDT</span>
+          <bdi class="ltr-num" dir="ltr">{{ row.symbol }}</bdi>
+          <span class="ltr-num" dir="ltr">{% if row.contribution_usdt is none %}—{% else %}{{ "%.2f"|format(row.contribution_usdt) }} USDT{% endif %}</span>
+          {% if row.is_estimate %}<span class="pill warning" data-risk-estimate="1">~est</span>{% elif row.contribution_usdt is none %}<span class="pill neutral" data-risk-unknown="1">?</span>{% endif %}
         </a>
       </li>
       {% else %}

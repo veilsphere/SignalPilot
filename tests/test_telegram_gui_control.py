@@ -8,11 +8,11 @@ from unittest.mock import patch
 import pytest
 
 from signalpilot.config import AppConfig, Mode
+from signalpilot.gui.i18n import t
 from signalpilot.gui.live_arm import arm_live_start, is_live_armed
 from signalpilot.gui.trader_systemd import UnitProbe
 from signalpilot.notify.telegram import CMD_WORKER_START, TelegramNotifier
 from signalpilot.notify.telegram_gui_control import GuiTelegramControl
-from signalpilot.gui.i18n import t
 
 
 def _control(tmp_path: Path, mode: Mode) -> GuiTelegramControl:

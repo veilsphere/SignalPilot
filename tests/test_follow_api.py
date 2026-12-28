@@ -6,15 +6,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from signalpilot.config import Mode, SignalsFilterConfig, default_config, load_config
-from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
+from signalpilot.emergency.engine import EmergencyLevel
 from signalpilot.exchange.paper import PaperBroker
 from signalpilot.exchange.shadow import ShadowExchangeWrapper
 from signalpilot.execution.manager import ExecutionManager
-from signalpilot.regime.consumer import MarketRegimeConsumer
-from signalpilot.risk.limits import KillReason, OpenPosition, RiskGuard
+from signalpilot.risk.limits import KillReason, OpenPosition
 from signalpilot.signals.filters import apply_filters
-from signalpilot.signals.poller import SignalPoller
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel, normalize_signal
+from signalpilot.signals.poller import SignalPoller
 from signalpilot.signals.webhook import parse_webhook_body
 from signalpilot.storage import db as storage
 

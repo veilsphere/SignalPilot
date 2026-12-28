@@ -13,9 +13,9 @@
     </ul>
   </div>
   {% elif not glance.entry_gate_open %}
-  <div class="alert warning" role="status">
+  {% set gr = glance.entry_gate_reason | default('') %}
+  <div class="alert {% if gr == 'worker_stopped' %}neutral{% else %}warning{% endif %}" role="status">
     <p>
-      {% set gr = glance.entry_gate_reason | default('') %}
       {% if gr == 'worker_stopped' %}{{ t("operator_entries_reason_worker_stopped") }}
       {% elif gr.startswith('emergency') %}{{ t("overview_entry_paused") }}
       {% elif gr == 'stop_all' %}{{ t("operator_entries_reason_stop_all") }}

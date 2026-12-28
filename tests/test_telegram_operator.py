@@ -14,6 +14,7 @@ from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.gui.i18n import t
 from signalpilot.notify.telegram import CMD_WORKER_START, TelegramNotifier
+from signalpilot.notify.telegram_lang import load_chat_languages, save_chat_language
 from signalpilot.notify.telegram_poll import (
     TelegramPollService,
     telegram_poll_blocks_cli,
@@ -21,7 +22,6 @@ from signalpilot.notify.telegram_poll import (
     telegram_poll_owned_by_worker,
 )
 from signalpilot.notify.telegram_reports import build_report_bundle
-from signalpilot.notify.telegram_lang import load_chat_languages, save_chat_language
 from signalpilot.storage import db as storage
 
 

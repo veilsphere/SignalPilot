@@ -7,49 +7,50 @@ import logging
 import math
 import sqlite3
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-from decimal import Decimal
-
 from signalpilot.config import AppConfig, ProcessState
 from signalpilot.emergency.engine import EmergencyEngine, EmergencyLevel
+from signalpilot.exchange.markets_cache import MarketsCache
+from signalpilot.exchange.precision import snap_amount_for_market, snap_price_for_market
 from signalpilot.execution.adapter_lock import adapter_order_lock
-from signalpilot.execution.order_status import local_order_status
 from signalpilot.execution.entry_reasons import is_transient_entry_reason
-from signalpilot.risk.api_leverage import resolve_execution_leverage
 from signalpilot.execution.follow_api import (
     follow_api_enabled,
     is_binding_emergency_reason,
 )
-from signalpilot.execution.near_entry import (
-    FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
-    is_stop_or_tp_leg,
-    near_entry_skip_reason,
-    limit_rest_entry_allowed,
-    price_is_near_entry,
-    signal_age_seconds,
+from signalpilot.execution.guardian import (
+    audit_protection,
+    reconcile_fill_vs_protection,
+    repair_stop_if_missing,
 )
-from signalpilot.execution.guardian import audit_protection, repair_stop_if_missing
-from signalpilot.execution.guardian import reconcile_fill_vs_protection
 from signalpilot.execution.idempotency import (
     find_existing,
     make_client_order_id,
     next_client_order_id,
     remember_order,
 )
+from signalpilot.execution.near_entry import (
+    FOLLOW_API_NEAR_ENTRY_GRACE_SECONDS,
+    is_stop_or_tp_leg,
+    limit_rest_entry_allowed,
+    near_entry_skip_reason,
+    price_is_near_entry,
+    signal_age_seconds,
+)
+from signalpilot.execution.order_status import local_order_status
+from signalpilot.execution.scaled_symbol import venue_signal
 from signalpilot.execution.states import OrderState, PositionState
-from signalpilot.execution.transition import transition_position
-from signalpilot.execution.transition import transition_order
+from signalpilot.execution.transition import transition_order, transition_position
 from signalpilot.execution.unknown_guard import blocks_new_entry
 from signalpilot.execution.venue_reject import is_definite_venue_reject
-from signalpilot.exchange.markets_cache import MarketsCache
-from signalpilot.exchange.precision import snap_amount_for_market, snap_price_for_market
 from signalpilot.feedback.mtb import record_event
 from signalpilot.regime.consumer import MarketRegimeConsumer
+from signalpilot.risk.api_leverage import resolve_execution_leverage
 from signalpilot.risk.limits import RiskGuard
-from signalpilot.risk.sizing import MarketLimits, PositionSizer, SizingResult, floor_to_step
-from signalpilot.execution.scaled_symbol import venue_signal
+from signalpilot.risk.sizing import MarketLimits, PositionSizer, SizingResult
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 

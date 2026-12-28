@@ -9,18 +9,20 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="{{ asset_url('style.css') }}" />
   <link rel="stylesheet" href="{{ asset_url('ui.css') }}" />
-  <meta name="theme-color" content="{% if theme == 'light' %}#f5f7fa{% else %}#0b1020{% endif %}" />
+  <link rel="stylesheet" href="{{ asset_url('console.css') }}" />
+  <meta name="theme-color" content="{% if theme == 'light' %}#f1f5f8{% else %}#0d1620{% endif %}" />
+  <script src="{{ asset_url('app.js') }}" defer></script>
 </head>
 <body class="sp-login-guest">
   <div class="login-standalone">
-    <header class="login-standalone-top" dir="ltr">
+    <header class="login-standalone-top">
       <img class="sp-login-top-mark" src="/static/brand/icon-256.png" width="40" height="40" alt="" aria-hidden="true" />
       <img class="sp-login-top-wordmark sp-wordmark-on-dark" src="/static/brand/logo-wordmark.png" width="168" height="44" alt="SignalPilot" />
       <img class="sp-login-top-wordmark sp-wordmark-on-light" src="/static/brand/logo-wordmark-light.png" width="168" height="44" alt="" aria-hidden="true" />
       <div class="login-standalone-tools">
         <label class="sp-tool-pill sp-lang-pill">
           <span class="sr-only">{{ t("aria_lang") }}</span>
-          <select aria-label="{{ t('aria_lang') }}" onchange="window.location='/lang/'+this.value">
+          <select aria-label="{{ t('aria_lang') }}" data-lang-select="get">
             {% for loc in locales %}
             <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
             {% endfor %}

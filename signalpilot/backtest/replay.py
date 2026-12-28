@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 from signalpilot.config import AppConfig
 from signalpilot.exchange.paper import PaperBroker
-from signalpilot.execution.manager import ExecutionManager
-from signalpilot.execution.manager import signal_to_ccxt_symbol
+from signalpilot.execution.manager import ExecutionManager, signal_to_ccxt_symbol
 from signalpilot.signals.models import NormalizedSignal
 
 

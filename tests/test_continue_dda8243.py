@@ -6,16 +6,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
-import pytest
 import respx
 
 from signalpilot.backtest.replay import replay_signals
 from signalpilot.config import load_config
+from signalpilot.exchange.kucoin_ws import KuCoinPrivateWs
+from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.reconcile_unknown import reconcile_unknown_orders
 from signalpilot.execution.states import SignalState
 from signalpilot.execution.transition import transition_signal
-from signalpilot.exchange.kucoin_ws import KuCoinPrivateWs
-from signalpilot.exchange.paper import PaperBroker
 from signalpilot.notify.telegram import TelegramNotifier
 from signalpilot.notify.telegram_poll import TelegramPollService
 from signalpilot.regime.mtb_feed import poll_mtb_regime
@@ -58,7 +57,6 @@ def test_telegram_poll_handles_command(tmp_path: Path) -> None:
             "/bot123/sendMessage": httpx.Response(200, json={"ok": True}),
         }
     )
-    from signalpilot.config import ProcessState
     from signalpilot.execution.manager import ExecutionManager
 
     cfg = load_config(overrides={"mode": "paper"})

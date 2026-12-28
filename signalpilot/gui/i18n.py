@@ -132,10 +132,14 @@ def parse_accept_language(header: str | None) -> str:
         if not m:
             continue
         tag = m.group(1).lower()
-        q = float(m.group(2) or "1")
-        code = normalize_lang(tag)
-        if is_supported(code) or tag.startswith("zh"):
-            scored.append((q, normalize_lang(tag)))
+        try:
+            q = float(m.group(2) or "1")
+        except ValueError:
+            continue
+        if not (0 < q <= 1):
+            continue
+        if is_supported(tag):
+            scored.append((q, tag))
     if not scored:
         return DEFAULT_LANG
     scored.sort(key=lambda item: item[0], reverse=True)

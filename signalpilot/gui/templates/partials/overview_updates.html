@@ -36,7 +36,7 @@
     <form method="post" action="/system/updates/apply" class="stack pro-updates-apply"
           hx-post="/system/updates/apply" hx-target="#sp-updates" hx-swap="outerHTML"
           data-confirm="{{ t('updates_apply_confirm') }}"
-          onsubmit="return window.confirm(this.getAttribute('data-confirm'));">
+         >
       <input type="hidden" name="csrf_token" value="{{ csrf }}" />
       <label class="narrow">{{ t("updates_apply_label") }}
         <input type="text" name="confirm" autocomplete="off" placeholder="{{ t('updates_apply_phrase') }}" required />

@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from signalpilot.config import Mode, default_config, load_config
 from signalpilot.gui.app import create_app
-from signalpilot.gui.configio import apply_risk_form, risk_settings_are_risky, save_app_config
 from signalpilot.gui.botctl import BotStatus
+from signalpilot.gui.configio import apply_risk_form, risk_settings_are_risky, save_app_config
 from tests.gui_login_helpers import ensure_gui_password_and_login
 
 

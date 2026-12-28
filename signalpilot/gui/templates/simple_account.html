@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="sp-wrap simple-dashboard account-home" id="main">
+<div class="sp-wrap simple-dashboard account-home" id="dashboard-content">
   <header class="sp-hero card account-hero">
     <div>
       <p class="muted small">{{ t("account_home_kicker") }}</p>
@@ -80,8 +80,6 @@
     </div>
     {% set signal_empty_style = "simple" %}
     {% include "partials/signal_list.html" %}
-  </section>
-
   </section>
 
   <section class="card sp-card emergency-stack-wrap">

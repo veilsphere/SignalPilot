@@ -137,7 +137,15 @@ def test_resolve_chat_language_precedence_and_reload(tmp_path: Path) -> None:
 
 
 def test_gui_lang_route_writes_store_and_cookie(client: TestClient, gui_root: Path) -> None:
-    r = client.get("/lang/fa", follow_redirects=False)
+    import re
+    r_get = client.get("/lang/fa", follow_redirects=False)
+    assert r_get.status_code == 303
+    assert r_get.cookies.get("lang") == "fa"
+    assert not lang_store_path(gui_root / "data").exists()
+    page = client.get("/")
+    m = re.search(r'name="csrf_token"\s+value="([^"]+)"', page.text)
+    assert m is not None
+    r = client.post("/lang/fa", data={"csrf_token": m.group(1)}, follow_redirects=False)
     assert r.status_code == 303
     assert r.cookies.get("lang") == "fa"
     store = json.loads(lang_store_path(gui_root / "data").read_text(encoding="utf-8"))

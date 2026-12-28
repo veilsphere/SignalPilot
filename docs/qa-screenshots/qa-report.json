@@ -1,0 +1,203 @@
+{
+  "visits": [
+    {
+      "label": "login-en-1440",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/ [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/ [fa/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "dark"
+    },
+    {
+      "label": "/ [fa/light/390]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light"
+    },
+    {
+      "label": "/ [ar/light/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "rtl",
+      "lang": "ar",
+      "theme": "light"
+    },
+    {
+      "label": "/ [de/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "de",
+      "theme": "dark"
+    },
+    {
+      "label": "/risk [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/system/positions [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/system/orders [fa/dark/390]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "dark"
+    },
+    {
+      "label": "/system/signals [en/light/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "light"
+    },
+    {
+      "label": "/system/emergency [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/system/performance [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/system/health [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/setup [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark"
+    },
+    {
+      "label": "/partials/operator-safety [en/dark/1440]",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "",
+      "lang": ""
+    },
+    {
+      "label": "simple-fa-light-1440",
+      "status": 200,
+      "errors": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "overflow": 0,
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light"
+    }
+  ],
+  "a01": {
+    "multiFormSnapshot": [
+      {
+        "action": "/control/close-position",
+        "method": "post",
+        "csrf": "tok-A",
+        "sid": "sig-ALPHA"
+      },
+      {
+        "action": "/control/close-position",
+        "method": "post",
+        "csrf": "tok-B",
+        "sid": "sig-BETA"
+      },
+      {
+        "action": "/control/cancel-order",
+        "method": "post",
+        "csrf": "tok-C",
+        "sid": "sig-GAMMA"
+      }
+    ],
+    "ok": true
+  },
+  "failures": []
+}

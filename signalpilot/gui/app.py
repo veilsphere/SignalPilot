@@ -16,21 +16,21 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
+from signalpilot.analytics.api import router as analytics_router
 from signalpilot.envfile import load_env_file
 from signalpilot.gui.auth import ensure_session_secret, load_login_failures, require_auth_for_bind
-from signalpilot.gui.http_security import SecureSessionCookieMiddleware, SecurityHeadersMiddleware
-from signalpilot.gui.login_guard import LoginGuardMiddleware
 from signalpilot.gui.configio import default_config_path, load_app_config
+from signalpilot.gui.http_security import SecureSessionCookieMiddleware, SecurityHeadersMiddleware
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     LANG_COOKIE,
     THEME_COOKIE,
     resolve_lang,
 )
-from signalpilot.analytics.api import router as analytics_router
+from signalpilot.gui.login_guard import LoginGuardMiddleware
+from signalpilot.gui.risk_ux_routes import router as risk_ux_router
 from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS, router, safe_get_for_post_form
 from signalpilot.gui.symbol_deny_routes import router as symbol_deny_router
-from signalpilot.gui.risk_ux_routes import router as risk_ux_router
 from signalpilot.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)

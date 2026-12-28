@@ -10,8 +10,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from signalpilot.gui.botctl import BotController
-from signalpilot.gui.live_arm import is_live_armed
 from signalpilot.gui.configio import load_app_config
+from signalpilot.gui.live_arm import is_live_armed
 from signalpilot.notify.telegram import TelegramNotifier
 from signalpilot.notify.telegram_bridge import context_from_db
 from signalpilot.notify.telegram_gui_control import GuiTelegramControl

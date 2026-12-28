@@ -426,7 +426,7 @@ def start(
             else:
                 typer.echo(
                     "notifications.telegram set but no bot token "
-                    f"(set SIGNALPILOT_TELEGRAM_BOT_TOKEN)"
+                    "(set SIGNALPILOT_TELEGRAM_BOT_TOKEN)"
                 )
 
         client: MtbClient | None = None

@@ -10,9 +10,9 @@ import pytest
 
 from signalpilot.config import load_config
 from signalpilot.exchange.adapter import MarketInfo
+from signalpilot.execution import pilot_myt40 as p40
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.execution.near_entry import limit_traded_through
-from signalpilot.execution import pilot_myt40 as p40
 from signalpilot.signals.models import NormalizedSignal, TakeProfitLevel
 from signalpilot.storage import db as storage
 

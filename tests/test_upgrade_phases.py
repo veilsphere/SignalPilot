@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from signalpilot.exchange.paper import PaperBroker
 from signalpilot.exchange.shadow import BacktestBroker, ShadowExchangeWrapper
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.feedback.mtb import record_event
-from signalpilot.regime.consumer import MarketRegimeConsumer, RegimeState
+from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.risk.limits import RiskGuard
 from signalpilot.secrets import Secrets
 from signalpilot.signals.gateway import drain_queue, enqueue_signal, idempotency_key_for
@@ -85,7 +84,7 @@ def test_risk_portfolio_cap_blocks(tmp_path: Path) -> None:
     )
     conn = storage.connect(tmp_path / "r.db")
     storage.init_schema(conn)
-    from signalpilot.risk.limits import OpenRiskBook, OpenPosition
+    from signalpilot.risk.limits import OpenPosition, OpenRiskBook
 
     rb = OpenRiskBook()
     rb.add(
@@ -109,7 +108,7 @@ def test_risk_portfolio_cap_already_reserved_does_not_double_count(tmp_path: Pat
     )
     conn = storage.connect(tmp_path / "r2.db")
     storage.init_schema(conn)
-    from signalpilot.risk.limits import OpenRiskBook, OpenPosition
+    from signalpilot.risk.limits import OpenPosition, OpenRiskBook
 
     rb = OpenRiskBook()
     rb.add(

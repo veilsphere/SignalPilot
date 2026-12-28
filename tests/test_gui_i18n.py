@@ -9,7 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.gui.app import create_app
-from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import (
     DEFAULT_LANG,
     RTL_LOCALES,
@@ -21,6 +20,7 @@ from signalpilot.gui.i18n import (
     resolve_lang,
     t,
 )
+from tests.gui_login_helpers import ensure_gui_password_and_login
 
 
 @pytest.fixture

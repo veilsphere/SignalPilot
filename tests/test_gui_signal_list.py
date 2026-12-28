@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from signalpilot.config import default_config
-from signalpilot.gui.configio import mark_setup_complete, save_app_config
 from signalpilot.gui.app import create_app
+from signalpilot.gui.configio import mark_setup_complete, save_app_config
 from signalpilot.gui.i18n import t
 from signalpilot.storage import db as storage
 from tests.gui_login_helpers import ensure_gui_password_and_login

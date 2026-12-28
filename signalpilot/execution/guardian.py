@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from signalpilot.emergency.engine import EmergencyLevel
 from signalpilot.execution.states import PositionState

@@ -85,7 +85,7 @@
       </div>
       <div>
         <dt>{{ t("operator_armed_title") }}</dt>
-        <dd><span class="pill {% if glance.armed_label == 'armed' %}warning{% else %}connected{% endif %}">
+        <dd><span class="pill {% if glance.armed_label == 'armed' %}warning{% else %}neutral{% endif %}">
           {% if glance.armed_label == 'armed' %}{{ t("operator_armed") }}{% else %}{{ t("operator_disarmed") }}{% endif %}
         </span></dd>
       </div>
@@ -95,6 +95,10 @@
           {% if glance.critical_count %}{{ glance.critical_count }}{% else %}{{ t("state_empty") }}{% endif %}
         </span></dd>
       </div>
+    </dl>
+    <details class="atlas-op-details">
+      <summary>{{ t("nav_monitoring") }}</summary>
+      <dl class="operator-metrics atlas-op-secondary">
       <div>
         <dt>{{ t("operator_reconcile") }}</dt>
         <dd><span class="pill {% if glance.reconcile_state == 'ok' %}connected{% elif glance.reconcile_state == 'pending' %}warning{% else %}missing{% endif %}">
@@ -117,16 +121,17 @@
             portfolio_pct=glance.configured_portfolio_risk_pct) }}
         </dd>
       </div>
+      </dl>
+    </details>
       {% if glance.isolated_leverage_warning %}
-      <div>
+      <dl class="operator-metrics"><div>
         <dt>{{ t("operator_isolated_liq_title") }}</dt>
         <dd><span class="pill warning tabular-nums" title="{{ t('operator_isolated_liq_hint') }}">
           {% set liq_pct = "%.2f"|format(glance.approx_liquidation_distance_pct) %}
           {{ t("operator_isolated_liq_value").format(pct=liq_pct) }}
         </span></dd>
-      </div>
+      </div></dl>
       {% endif %}
-    </dl>
     {% endif %}
   </div>
   {% if emerg == 1 %}

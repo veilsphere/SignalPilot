@@ -19,7 +19,12 @@ from signalpilot.risk.settings import (
     migrate_risk_settings_diff,
     resolve_percent_or_fraction,
 )
-from signalpilot.risk.sizing import MarketLimits, PositionSizer, resolve_account_risk_pct, size_position
+from signalpilot.risk.sizing import (
+    MarketLimits,
+    PositionSizer,
+    resolve_account_risk_pct,
+    size_position,
+)
 from signalpilot.signals.models import NormalizedSignal
 from signalpilot.storage import db as storage
 

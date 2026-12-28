@@ -11,12 +11,10 @@ import yaml
 from fastapi.testclient import TestClient
 
 from signalpilot.config import Mode, default_config, load_config
-from signalpilot.gui.configio import mark_setup_complete, save_app_config
-from signalpilot.storage import db as storage
 from signalpilot.envfile import upsert_env_keys
 from signalpilot.gui.app import create_app
 from signalpilot.gui.auth import LIVE_CONFIRM_PHRASE
-from tests.gui_login_helpers import ensure_gui_password_and_login
+from signalpilot.gui.configio import mark_setup_complete, save_app_config
 from signalpilot.gui.i18n import clear_catalog_cache, t
 from signalpilot.gui.presets import PRESETS_DIR, apply_preset, list_preset_ids
 from signalpilot.secrets import (
@@ -24,6 +22,8 @@ from signalpilot.secrets import (
     ENV_EXCHANGE_API_SECRET,
     ENV_MTB_API_KEY,
 )
+from signalpilot.storage import db as storage
+from tests.gui_login_helpers import ensure_gui_password_and_login
 
 
 @pytest.fixture

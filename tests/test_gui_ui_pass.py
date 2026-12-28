@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,11 +13,11 @@ from signalpilot.emergency.engine import EmergencyLevel
 from signalpilot.exchange.paper import PaperBroker
 from signalpilot.execution.manager import ExecutionManager
 from signalpilot.gui.app import create_app
-from tests.gui_login_helpers import ensure_gui_password_and_login
 from signalpilot.gui.i18n import english_keys, t
-from signalpilot.notify.telegram import CONFIRM_TTL_SEC, TelegramNotifier
+from signalpilot.notify.telegram import TelegramNotifier
 from signalpilot.notify.telegram_bridge import execution_control_for
 from signalpilot.storage import db as storage
+from tests.gui_login_helpers import ensure_gui_password_and_login
 
 
 @pytest.fixture

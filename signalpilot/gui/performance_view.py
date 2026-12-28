@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from signalpilot.analytics.exchange_pnl import realized_summary, series_to_json, tp_stats
@@ -50,6 +51,9 @@ class PerformanceView:
     use_exchange_pnl: bool = False
     total_profit: float | None = None
     total_loss: float | None = None
+    account_scope: str = ""
+    as_of: str | None = None
+    pnl_available: bool = False
 
 
 def _optional_text(value: Any) -> str | None:
@@ -209,4 +213,7 @@ def build_performance_view(
         use_exchange_pnl=use_exchange,
         total_profit=total_profit,
         total_loss=total_loss,
+        account_scope=f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}",
+        as_of=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        pnl_available=bool(exchange_synced and has_history and (pnl_series_json is not None or session_pnl is not None)),
     )

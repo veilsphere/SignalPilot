@@ -28,12 +28,10 @@
       </span>
     </h2>
     <p class="sp-bot-meta"><span>{{ t("label_mode") }}:</span>
-      {% if cfg.mode.value == "paper" %}{{ t("mode_banner_paper") }}
-      {% elif cfg.mode.value == "live" %}{{ t("mode_banner_live") }}
-      {% else %}{{ t("mode_banner_testnet") }}{% endif %}
+      {{ t("mode_banner_" ~ cfg.mode.value) }}
     </p>
     <p class="sp-bot-meta"><span>{{ t("label_exchange") }}:</span> <b dir="ltr">{{ cfg.exchange.name }} / {{ cfg.exchange.market_type }}</b></p>
-    <p class="sp-bot-meta muted"><span>{{ t("overview_last_updated") }}:</span> —</p>
+    <p class="sp-bot-meta muted"><span>{{ t("overview_last_updated") }}:</span> {% if perf_view.updated_iso %}<bdi dir="ltr">{{ perf_view.updated_iso | format_feed_timestamp }}</bdi>{% else %}—{% endif %}</p>
     {% with hide_control_heading=true, embed_controls=true %}
     {% include "partials/control_actions.html" %}
     {% endwith %}

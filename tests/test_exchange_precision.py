@@ -10,7 +10,6 @@ from signalpilot.exchange.precision import (
     snap_to_increment,
 )
 
-
 # Public KuCoin ETHFI-USDT increments verified 2026-12-01.
 ETHFI = MarketInfo(
     symbol="ETHFI/USDT",

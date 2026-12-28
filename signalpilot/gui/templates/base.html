@@ -9,7 +9,8 @@
   <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="{{ asset_url('style.css') }}" />
   <link rel="stylesheet" href="{{ asset_url('ui.css') }}" />
-  <meta name="theme-color" content="{% if theme == 'light' %}#f5f7fa{% else %}#0b1020{% endif %}" />
+  <link rel="stylesheet" href="{{ asset_url('console.css') }}" />
+  <meta name="theme-color" content="{% if theme == 'light' %}#f1f5f8{% else %}#0d1620{% endif %}" />
   <script src="{{ asset_url('vendor/htmx.min.js') }}" defer></script>
   <script src="{{ asset_url('vendor/chart.umd.min.js') }}" defer></script>
   <script src="{{ asset_url('app.js') }}" defer></script>
@@ -34,7 +35,7 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-simple-dashboard" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-simple-dashboard">
-            <a class="side-link sp-nav-link{% if path == '/' %} active{% endif %}" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ t("nav_dashboard") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/' %} active{% endif %}" href="/" {% if path == "/" %}aria-current="page"{% endif %}>{{ nav_ico('overview') }} {{ t("nav_dashboard") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="signals">
@@ -43,7 +44,7 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-simple-signals" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-simple-signals">
-            <a class="side-link sp-nav-link" href="/#mtb-signals" data-nav-hash="mtb-signals">{{ t("nav_signal_feed") }}</a>
+            <a class="side-link sp-nav-link" href="/#mtb-signals" data-nav-hash="mtb-signals">{{ nav_ico('signal') }} {{ t("nav_signal_feed") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="trades">
@@ -52,8 +53,8 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-simple-trades" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-simple-trades">
-            <a class="side-link sp-nav-link{% if path == '/system/positions' %} active{% endif %}" href="/system/positions" {% if path == "/system/positions" %}aria-current="page"{% endif %}>{{ t("nav_trades") }}</a>
-            <a class="side-link sp-nav-link side-sub{% if path == '/system/performance' %} active{% endif %}" href="/system/performance" {% if path == "/system/performance" %}aria-current="page"{% endif %}>{{ t("nav_reports") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/system/positions' %} active{% endif %}" href="/system/positions" {% if path == "/system/positions" %}aria-current="page"{% endif %}>{{ nav_ico('trades') }} {{ t("nav_trades") }}</a>
+            <a class="side-link sp-nav-link side-sub{% if path == '/system/performance' %} active{% endif %}" href="/system/performance" {% if path == "/system/performance" %}aria-current="page"{% endif %}>{{ nav_ico('report') }} {{ t("nav_reports") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="settings">
@@ -62,9 +63,9 @@
             <span class="sp-nav-chevron" aria-hidden="true"></span>
           </button>
           <div id="sp-nav-panel-simple-settings" class="sp-nav-panel" role="region" aria-labelledby="sp-nav-btn-simple-settings">
-            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ t("nav_setup") }}</a>
-            <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ t("nav_strategies") }}</a>
-            <a class="side-link sp-nav-link side-sub" href="/#connections">{{ t("nav_connections") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('setup') }} {{ t("nav_setup") }}</a>
+            <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_strategies") }}</a>
+            <a class="side-link sp-nav-link side-sub" href="/#connections">{{ nav_ico('link') }} {{ t("nav_connections") }}</a>
           </div>
         </div>
         {% else %}
@@ -155,17 +156,20 @@
             {% if glance is defined and glance.critical_count %}
             <a class="sp-icon-badge" href="/system/emergency" title="{{ t('nav_emergency') }}">🔔 <span class="sp-badge-dot">{{ glance.critical_count }}</span></a>
             {% else %}
-            <span class="sp-icon-muted" aria-hidden="true">🔔</span>
+            <a class="sp-icon-muted" href="/system/emergency" aria-label="{{ t('nav_emergency') }}">{{ nav_ico('emergency') }}</a>
             {% endif %}
-            <a class="sp-icon-muted" href="/system/health" aria-label="{{ t('nav_health') }}">▦</a>
-            <label class="lang-switch sp-lang-top">
-              <span class="sr-only">{{ t("aria_lang") }}</span>
-              <select aria-label="{{ t('aria_lang') }}" onchange="window.location='/lang/'+this.value">
-                {% for loc in locales %}
-                <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
-                {% endfor %}
-              </select>
-            </label>
+            <a class="sp-icon-muted" href="/system/health" aria-label="{{ t('nav_health') }}">{{ nav_ico('monitor') }}</a>
+            <form method="post" action="/lang/{{ lang }}" class="sp-lang-form" data-lang-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+              <label class="lang-switch sp-lang-top">
+                <span class="sr-only">{{ t("aria_lang") }}</span>
+                <select aria-label="{{ t('aria_lang') }}" dir="auto" data-lang-select="post">
+                  {% for loc in locales %}
+                  <option value="{{ loc.code }}" {% if loc.code == lang %}selected{% endif %}>{{ loc.native }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+            </form>
             <div class="sp-header-theme" role="group" aria-label="{{ t('aria_theme') }}">
               <a class="sp-header-theme-btn{% if theme == 'light' %} is-active{% endif %}"
                  href="/theme/light"
@@ -187,8 +191,7 @@
             {% endif %}
           </div>
         </header>
-        {% include "partials/header_indicators.html" %}
-        {% include "partials/operator_bar.html" %}
+        {% include "partials/operator_safety.html" %}
       </div>
       <main id="main" class="main sp-main" tabindex="-1">
         <div id="toast-root" class="toast-root" aria-live="polite"></div>

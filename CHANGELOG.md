@@ -1,3 +1,22 @@
+## [Unreleased — feat/atlas-upgrade] - 2026-12-28
+
+### Added
+- Integrated SignalPilot Atlas GUI/UX overlay (`console.css`, Inter & Vazirmatn fonts, light/dark themes, responsive RTL/LTR layout).
+- Authenticated read-only `GET /partials/operator-safety` partial with `as_of` UTC timestamp and account+mode scope (A02/A03/A08).
+- Localized machine reason-code glossary (`signalpilot/gui/reason_glossary.py`) with safe unknown fallback and RTL `<bdi dir="ltr">` isolation (A13).
+- Reproducible dependency constraints lockfile `constraints.txt` (A11).
+- 12-locale audit report (`docs/LOCALE_AUDIT_REPORT.md`) and automated regression suites (`test_atlas_security_and_format.py`, `test_atlas_safety_risk_pnl.py`, `test_atlas_resilience.py`, `test_atlas_i18n_audit.py`).
+- Headless Chromium Playwright QA report & 13 desktop/mobile screenshots under `docs/qa-screenshots/`.
+
+### Security & Fixes
+- **A01 (P0)**: Preserved multi-form action target integrity (`signal_id`, CSRF, URL, method) across HTMX refreshes and UI state restores.
+- **A04 (P1)**: Scoped `risk_breakdown` and `risk_first_screen` with traceable timestamps, staleness warnings, explicit estimate labels, and `None` (never `0`) for unknown risk; aligned JSON export and UI.
+- **A05 (P1)**: Removed unscoped `sessionStorage` `sp_pnl_samples` and hardcoded `Europe/Berlin`/`en-GB`; scoped PnL view to account+mode+exchange with browser-locale UTC timestamps.
+- **A06 (P1)**: Hardened `/lang/{code}` so guest `GET` sets cookie + safe same-host relative redirect only, while persisting Telegram operator language requires authenticated `POST /lang/{code}` + valid CSRF.
+- **A07 (P1)**: Removed inline `<script>` (`setup.html`) and all inline `on*` event handlers; tightened CSP to `script-src 'self'; object-src 'none'`.
+- **A09 (P1/P2)**: Achieved 100% key parity (1209 keys) and 0 placeholder mismatches across all 12 locales; translated core operator/risk/nav/reason strings across all 10 non-EN/FA locales.
+- **A10 (P2)**: Fixed `ui_format.fmt_num` / `fmt_signed` for extreme exponents (`1e100`, `1e-30`), `NaN`, `Infinity`, and `None` with controlled Decimal context and scientific fallback.
+- **A12 (P2)**: Reduced Ruff lint count from 343 to 261 (106 semantic/import fixes without touching execution engine logic).
 ## 0.3.3
 
 - Apply API `suggested_leverage` before liquidation / margin checks (was YAML leverage).
