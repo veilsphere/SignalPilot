@@ -1,203 +1,949 @@
 {
+  "tested_at": "2026-12-28T07:04:32.169Z",
+  "browsers": {
+    "chromium": {
+      "tested": true,
+      "version": "156.0.8078.73",
+      "note": "System Chromium via Playwright"
+    },
+    "firefox": {
+      "tested": false,
+      "version": "159.0 (system)",
+      "note": "Playwright-patched Firefox binary not installed in cache; system /usr/bin/firefox does not expose Playwright Juggler protocol"
+    },
+    "webkit": {
+      "tested": false,
+      "version": null,
+      "note": "Not installed on Arch Linux host"
+    }
+  },
   "visits": [
     {
-      "label": "login-en-1440",
+      "label": "login-en-dark-1440",
+      "url": "/login",
       "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
+      "loadMs": 228,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
       "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/ [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
+      "navLinks": 0,
+      "a11y": {
+        "skipLink": false,
+        "mainLandmark": true,
+        "h1Count": 2
+      }
+    },
+    {
+      "label": "dashboard-pro-en-dark-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 81,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
       "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/ [fa/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "risk-en-dark-1440",
+      "url": "/risk",
+      "status": 200,
+      "loadMs": 128,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
       "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "positions-en-dark-1440",
+      "url": "/system/positions",
+      "status": 200,
+      "loadMs": 211,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 24,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "orders-en-dark-1440",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 133,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 28,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "signals-en-dark-1440",
+      "url": "/system/signals",
+      "status": 200,
+      "loadMs": 157,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "performance-en-dark-1440",
+      "url": "/system/performance",
+      "status": 200,
+      "loadMs": 173,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "emergency-en-dark-1440",
+      "url": "/system/emergency",
+      "status": 200,
+      "loadMs": 119,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "health-en-dark-1440",
+      "url": "/system/health",
+      "status": 200,
+      "loadMs": 91,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "troubleshooting-en-dark-1440",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 232,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "guardian-en-dark-1440",
+      "url": "/system/guardian",
+      "status": 200,
+      "loadMs": 140,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "audit-en-dark-1440",
+      "url": "/system/audit",
+      "status": 200,
+      "loadMs": 181,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 31,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "setup-en-dark-1440",
+      "url": "/setup",
+      "status": 200,
+      "loadMs": 163,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "filters-en-dark-1440",
+      "url": "/filters",
+      "status": 200,
+      "loadMs": 120,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-en-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 80,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "en",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-fa-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 79,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
       "lang": "fa",
-      "theme": "dark"
-    },
-    {
-      "label": "/ [fa/light/390]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
-      "dir": "rtl",
-      "lang": "fa",
-      "theme": "light"
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
     },
     {
-      "label": "/ [ar/light/1440]",
+      "label": "locale-ar-1440",
+      "url": "/",
       "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
+      "loadMs": 97,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
       "lang": "ar",
-      "theme": "light"
-    },
-    {
-      "label": "/ [de/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-de-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 93,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
       "lang": "de",
-      "theme": "dark"
-    },
-    {
-      "label": "/risk [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-fr-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 121,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/system/positions [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "lang": "fr",
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-es-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 71,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/system/orders [fa/dark/390]",
-      "status": 200,
-      "errors": 0,
+      "lang": "es",
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-tr-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 77,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "tr",
+      "theme": "dark",
       "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-ru-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 110,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "ru",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-zh-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 82,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "zh",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-ja-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 111,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "ja",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-ko-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 94,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "ko",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "locale-pt-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 89,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "ltr",
+      "lang": "pt",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "troubleshooting-fa-dark-1440",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 94,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
       "lang": "fa",
-      "theme": "dark"
-    },
-    {
-      "label": "/system/signals [en/light/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "dark",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "dashboard-pro-ar-light-1440",
+      "url": "/",
+      "status": 200,
+      "loadMs": 78,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "ar",
+      "theme": "light",
       "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "signals-en-light-1440",
+      "url": "/system/signals",
+      "status": 200,
+      "loadMs": 110,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "ltr",
       "lang": "en",
-      "theme": "light"
-    },
-    {
-      "label": "/system/emergency [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
+      "theme": "light",
+      "overflow": 0,
       "dups": [],
       "brokenImgs": [],
-      "overflow": 0,
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
     },
     {
-      "label": "/system/performance [en/dark/1440]",
+      "label": "dashboard-simple-fa-light-1440",
+      "url": "/",
       "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/system/health [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/setup [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
-      "dir": "ltr",
-      "lang": "en",
-      "theme": "dark"
-    },
-    {
-      "label": "/partials/operator-safety [en/dark/1440]",
-      "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
-      "dir": "",
-      "lang": ""
-    },
-    {
-      "label": "simple-fa-light-1440",
-      "status": 200,
-      "errors": 0,
-      "dups": [],
-      "brokenImgs": [],
-      "overflow": 0,
+      "loadMs": 132,
+      "jsErrors": [],
+      "cspErrors": [],
       "dir": "rtl",
       "lang": "fa",
-      "theme": "light"
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 8,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-360x800",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 77,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-390x844",
+      "url": "/",
+      "status": 200,
+      "loadMs": 104,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-430x932",
+      "url": "/",
+      "status": 200,
+      "loadMs": 151,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-768x1024",
+      "url": "/",
+      "status": 200,
+      "loadMs": 130,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-1024x768",
+      "url": "/",
+      "status": 200,
+      "loadMs": 86,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-1440x900",
+      "url": "/",
+      "status": 200,
+      "loadMs": 132,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "viewport-1920x1080",
+      "url": "/",
+      "status": 200,
+      "loadMs": 123,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "light",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "orders-fa-dark-390",
+      "url": "/system/orders",
+      "status": 200,
+      "loadMs": 77,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 28,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
+    },
+    {
+      "label": "troubleshooting-fa-dark-390",
+      "url": "/system/troubleshooting",
+      "status": 200,
+      "loadMs": 117,
+      "jsErrors": [],
+      "cspErrors": [],
+      "dir": "rtl",
+      "lang": "fa",
+      "theme": "dark",
+      "overflow": 0,
+      "dups": [],
+      "brokenImgs": [],
+      "navLinks": 22,
+      "a11y": {
+        "skipLink": true,
+        "mainLandmark": true,
+        "h1Count": 1
+      }
     }
   ],
-  "a01": {
-    "multiFormSnapshot": [
-      {
-        "action": "/control/close-position",
-        "method": "post",
-        "csrf": "tok-A",
-        "sid": "sig-ALPHA"
-      },
-      {
-        "action": "/control/close-position",
-        "method": "post",
-        "csrf": "tok-B",
-        "sid": "sig-BETA"
-      },
-      {
-        "action": "/control/cancel-order",
-        "method": "post",
-        "csrf": "tok-C",
-        "sid": "sig-GAMMA"
-      }
-    ],
-    "ok": true
-  },
-  "failures": []
+  "locales_verified": [
+    {
+      "locale": "en",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "fa",
+      "dir": "rtl",
+      "expected_dir": "rtl",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "ar",
+      "dir": "rtl",
+      "expected_dir": "rtl",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "de",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "fr",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "es",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "tr",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "ru",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "zh",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "ja",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "ko",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "locale": "pt",
+      "dir": "ltr",
+      "expected_dir": "ltr",
+      "overflow": 0,
+      "errors": 0
+    }
+  ],
+  "viewports_verified": [
+    {
+      "width": 360,
+      "height": 800,
+      "url": "/system/troubleshooting",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 430,
+      "height": 932,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 768,
+      "height": 1024,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "url": "/",
+      "overflow": 0,
+      "errors": 0
+    }
+  ],
+  "summary": {
+    "total_visits": 39,
+    "non_200": 0,
+    "js_errors": 0,
+    "csp_errors": 0,
+    "broken_images": 0,
+    "duplicate_ids": 0,
+    "horizontal_overflow_pages": [],
+    "rtl_mismatches": 0
+  }
 }

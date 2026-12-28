@@ -21,3 +21,12 @@
 | A12 | P2 | DONE (Partial E501 cosmetic remaining) | Ruff reduced from **343** baseline errors to **261** (106 semantic/import fixes applied safely without altering engine logic; remaining 242 are E501 line-length). |
 | A13 | P2 | DONE | Added localized `reason_glossary.py` with safe unknown fallback and `<bdi dir="ltr">` wrapping for symbols/numbers/IDs. |
 | A14 | P1 | DONE (Isolated Paper/Mock) | Added `tests/test_atlas_resilience.py` covering duplicate signal idempotency, partial fill protection, restart/reconcile survival, and fail-closed stopped/killed states (0 real orders). |
+
+## Release Candidate (rc/atlas-v1) Final Status
+- Branch: rc/atlas-v1 | Merge 63ffbaf: 906209e8
+- 12/12 Locales: 100.0% effective coverage (1,280 keys, 0 placeholder mismatches)
+- Troubleshooting Center: 15/15 diagnostics, auth + rate-limit verified
+- Ruff: 0 errors | Pytest: 1,268 passed, 0 failed
+- Chromium QA: 39 visits, 12 locales, 7 viewports (360-1920px), 17 screenshots, 0 errors (Firefox/WebKit untested)
+- Paper Soak: 300.0s, 1,958 requests, 0 HTTP errors, 0 SQLite locks, mid-soak restart PASS, RSS 83.2 -> 81.19 MB
+- No git push, no live deploy, no real trades executed.

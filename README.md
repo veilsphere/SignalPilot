@@ -407,3 +407,10 @@ Non-interactive example: `sudo bash scripts/setup-nginx-ssl.sh --domain dash.exa
 ## License
 
 [MIT](LICENSE) — see also [DISCLAIMER.md](DISCLAIMER.md).
+
+## SignalPilot Atlas RC1 Documentation
+- Installation & Beginner Guide: INSTALLATION.md
+- Architecture & API: ARCHITECTURE.md, docs/API.md
+- Troubleshooting & Security: TROUBLESHOOTING.md, SECURITY.md, docs/SECURITY_AUDIT_REPORT.md
+- Quality, Performance & Stability: docs/DESIGN_SYSTEM.md, docs/LOCALE_AUDIT_REPORT.md, docs/UI_UX_QA_REPORT.md, docs/PERFORMANCE_REPORT.md, docs/STABILITY_REPORT.md
+- Deployment & Rollback (77.223.214.166): docs/DEPLOYMENT_PLAN.md, docs/ROLLBACK_PLAN.md

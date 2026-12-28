@@ -1,3 +1,10 @@
+## [Atlas RC1 (rc/atlas-v1)] — 2026-12-28
+- Merged MyTraderBot live execution-events delivery (63ffbaf, merge 906209e8) with zero conflicts.
+- Added Troubleshooting Center (/system/troubleshooting & rate-limited GET /api/troubleshooting) covering all 15 diagnostics.
+- Completed 100% 12-locale localization (1,280 keys each, 0 missing/extra/placeholder/untranslated errors).
+- Added 14-scenario MyTraderBot reliability suite (tests/test_mtb_reliability.py) and reusable 24h Paper soak harness (scripts/paper_soak_test.py).
+- Upgraded app.js polling to pause when document.hidden is true and resume on visibilitychange with disconnect tracking.
+- Resolved all Ruff lint/format errors (0 errors) and verified 1,268/1,268 pytest tests.
 ## [Unreleased — feat/atlas-upgrade] - 2026-12-28
 
 ### Added
