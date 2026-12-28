@@ -47,6 +47,7 @@ def is_operator_kill_reason(reason: Any) -> bool:
     value = reason.value if hasattr(reason, "value") else reason
     return str(value).strip().lower() == "manual"
 
+
 # Local metadata skips that follow-API bypasses. Sticky rows with these reasons
 # must be re-evaluated once follow_api is on (same payload, e.g. too_old).
 # symbol_denied, site_paper, and signal_inactive stay sticky.
@@ -70,4 +71,3 @@ _FOLLOW_API_RECHECK_SKIPS = frozenset(
 def should_recheck_skip_under_follow_api(reason: str | None) -> bool:
     """True when a sticky skip should be retried because follow_api bypasses it."""
     return str(reason or "") in _FOLLOW_API_RECHECK_SKIPS
-

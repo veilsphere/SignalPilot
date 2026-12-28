@@ -152,9 +152,7 @@ def resolve_account_risk_pct(
     frac_declared, frac_raw = _raw_declared_risk(raw_payload, _ACCOUNT_RISK_FRAC_KEYS)
     pct_provided = signal.account_risk_pct is not None or pct_declared
     frac_provided = signal.account_risk_frac is not None or frac_declared
-    pct_value: object = (
-        signal.account_risk_pct if signal.account_risk_pct is not None else pct_raw
-    )
+    pct_value: object = signal.account_risk_pct if signal.account_risk_pct is not None else pct_raw
     frac_value: object = (
         signal.account_risk_frac if signal.account_risk_frac is not None else frac_raw
     )
@@ -193,9 +191,7 @@ def resolve_account_risk_pct(
         else:
             raw, source = settings.default_risk_pct, "default"
     if source == "signal" and raw + 1e-12 < settings.min_risk_pct:
-        return RiskPctChoice(
-            pct=raw, source=source, clamped=False, raw=raw, error="BELOW_MIN_RISK"
-        )
+        return RiskPctChoice(pct=raw, source=source, clamped=False, raw=raw, error="BELOW_MIN_RISK")
     pct = min(raw, settings.max_risk_pct, hard)
     if ui_cap is not None:
         pct = min(pct, ui_cap)
@@ -271,9 +267,7 @@ def size_position(
     settings = settings or load_risk_settings()
     leverage = max(1, int(leverage))
     sid = signal.strategy_id
-    choice = resolve_account_risk_pct(
-        signal, settings, follow_api=follow_api, sizing=config
-    )
+    choice = resolve_account_risk_pct(signal, settings, follow_api=follow_api, sizing=config)
     base = {
         "strategy_id": sid,
         "account_risk_pct": choice.pct,
@@ -395,7 +389,9 @@ def size_position(
         return _reject("below_min_size", **base)
 
     notional = qty * entry
-    rate = initial_margin_rate if initial_margin_rate and initial_margin_rate > 0 else (1.0 / leverage)
+    rate = (
+        initial_margin_rate if initial_margin_rate and initial_margin_rate > 0 else (1.0 / leverage)
+    )
     margin = notional * rate
     if margin > equity:
         return _reject("margin_exceeds_equity", **base)
@@ -557,7 +553,11 @@ class PositionSizer:
                     self._log_skip(signal, capped, equity, cap_pct=cap_pct)
                     return capped
                 worst = _worst_entry(signal, res.entry)
-                if worst is not None and res.entry is not None and abs(worst - float(res.entry)) > 1e-12:
+                if (
+                    worst is not None
+                    and res.entry is not None
+                    and abs(worst - float(res.entry)) > 1e-12
+                ):
                     worst_sized = size_position(
                         signal,
                         equity=equity,
@@ -578,7 +578,9 @@ class PositionSizer:
                             **{
                                 **worst_sized.__dict__,
                                 "remaining_usdt": remaining,
-                                "shortfall_usdt": max(0.0, float(worst_sized.risk_usdt) - remaining),
+                                "shortfall_usdt": max(
+                                    0.0, float(worst_sized.risk_usdt) - remaining
+                                ),
                                 "reduce_preview_qty": worst_sized.quantity,
                             }
                         )
@@ -736,10 +738,7 @@ class PositionSizer:
         )
 
 
-
-def _reduce_to_fit_unsupported(
-    signal: NormalizedSignal, *, market_type: str | None
-) -> str | None:
+def _reduce_to_fit_unsupported(signal: NormalizedSignal, *, market_type: str | None) -> str | None:
     mt = str(market_type or signal.market_type or "").strip().lower()
     if mt in {"inverse", "coin_swap", "coinm"}:
         return "reduce_to_fit_unsupported_inverse"

@@ -79,7 +79,9 @@ class _ShadowCcxtGuard:
         raise CapabilityError("SHADOW mode cannot place take-profit orders")
 
     def set_leverage_and_margin(self, *args: Any, **kwargs: Any) -> None:
-        self.planned_orders.append({"fn": "set_leverage_and_margin", "args": args, "kwargs": kwargs})
+        self.planned_orders.append(
+            {"fn": "set_leverage_and_margin", "args": args, "kwargs": kwargs}
+        )
         return None
 
 
@@ -167,7 +169,9 @@ class BacktestBroker:
             "fee": fee,
         }
 
-    def fetch_order(self, order_id: str, symbol: str | None = None, **kwargs: Any) -> dict[str, Any] | None:
+    def fetch_order(
+        self, order_id: str, symbol: str | None = None, **kwargs: Any
+    ) -> dict[str, Any] | None:
         _ = order_id, symbol, kwargs
         return None
 

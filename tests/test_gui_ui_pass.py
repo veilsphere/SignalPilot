@@ -53,7 +53,7 @@ def test_operator_bar_idle_paper_colors_are_not_alarms(gui_client: TestClient) -
     assert r.status_code == 200
     html = r.text
     m = re.search(
-        r'data-emerg-level="0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-emerg-level="0"',
+        r'data-emerg-level="0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-emerg-level="0"',  # noqa: E501
         html,
     )
     assert m, "safety level 0 pill not found"
@@ -61,11 +61,11 @@ def test_operator_bar_idle_paper_colors_are_not_alarms(gui_client: TestClient) -
     assert "danger" not in classes
     assert "connected" in classes
     blocked = re.search(
-        r'data-entry-gate="blocked"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="blocked"',
+        r'data-entry-gate="blocked"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="blocked"',  # noqa: E501
         html,
     )
     opened = re.search(
-        r'data-entry-gate="open"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="open"',
+        r'data-entry-gate="open"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-entry-gate="open"',  # noqa: E501
         html,
     )
     if blocked:
@@ -76,7 +76,7 @@ def test_operator_bar_idle_paper_colors_are_not_alarms(gui_client: TestClient) -
     else:
         assert opened, "entry gate pill not found"
     neutral_stops = re.search(
-        r'data-protected-ratio="0/0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-protected-ratio="0/0"',
+        r'data-protected-ratio="0/0"[^>]*class="pill ([^"]+)"|class="pill ([^"]+)"[^>]*data-protected-ratio="0/0"',  # noqa: E501
         html,
     )
     assert neutral_stops, "protected ratio pill not found"
@@ -191,7 +191,9 @@ def test_telegram_emergency_double_confirm_idempotent(tmp_path: Path) -> None:
     storage.init_schema(conn)
     mgr = ExecutionManager(cfg, PaperBroker(), conn)
     mgr.start()
-    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr))
+    bot = TelegramNotifier(
+        token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr)
+    )
     import re
 
     first = bot.handle_command("/emergency", chat_id=1)
@@ -212,7 +214,9 @@ def test_telegram_resume_blocked_on_l2(tmp_path: Path) -> None:
     storage.init_schema(conn)
     mgr = ExecutionManager(cfg, PaperBroker(), conn)
     mgr.emergency.trigger(EmergencyLevel.level_2, reason="t", trigger_key="test:l2")
-    bot = TelegramNotifier(token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr))
+    bot = TelegramNotifier(
+        token=None, allowed_chat_ids=[1], execution_control=execution_control_for(mgr)
+    )
     intro = bot.handle_command("/resume", chat_id=1)
     assert intro.reply_markup
     tok = bot._pending_confirm[1]["token"]

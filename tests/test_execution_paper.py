@@ -117,16 +117,14 @@ def test_create_order_timeout_no_double_entry(tmp_path: Path) -> None:
     # Second open with same signal id is idempotent (already in the book or client id).
     second = mgr.handle_signal_opened(_signal())
     assert second.get("reason") in ("already_placed", "already_open")
-    assert not (second["ok"] is True and second.get("reason") not in ("already_placed", "already_open"))
+    assert not (
+        second["ok"] is True and second.get("reason") not in ("already_placed", "already_open")
+    )
     # Only one entry client order id should exist.
     cid = make_client_order_id("sig1", "entry", 0)
     row = storage.get_order_by_client_id(conn, cid)
     assert row is not None
-    open_entries = [
-        o
-        for o in broker.account.orders.values()
-        if o.get("clientOrderId") == cid
-    ]
+    open_entries = [o for o in broker.account.orders.values() if o.get("clientOrderId") == cid]
     assert len(open_entries) == 1
     conn.close()
 
@@ -215,9 +213,7 @@ def test_portfolio_cap_does_not_double_count_just_sized_risk(tmp_path: Path) -> 
     result = mgr.handle_signal_opened(sig)
     assert result["ok"] is True, result
     assert mgr.sizer.book.get("sig15") is not None
-    row = conn.execute(
-        "SELECT status FROM signal_queue WHERE signal_id = ?", ("sig15",)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM signal_queue WHERE signal_id = ?", ("sig15",)).fetchone()
     assert row is not None and row["status"] == "done"
     processed = storage.get_processed(conn, "sig15")
     assert processed is not None and processed.skip_reason is None
@@ -294,9 +290,7 @@ def test_portfolio_cap_still_blocks_when_total_would_exceed(tmp_path: Path) -> N
     assert second["ok"] is False
     assert second.get("reason") == "max_portfolio_risk_pct"
     assert mgr.sizer.book.get("b") is None
-    row = conn.execute(
-        "SELECT status FROM signal_queue WHERE signal_id = ?", ("b",)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM signal_queue WHERE signal_id = ?", ("b",)).fetchone()
     assert row is not None and row["status"] == "rejected"
     processed = storage.get_processed(conn, "b")
     assert processed is not None

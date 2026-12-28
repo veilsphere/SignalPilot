@@ -365,9 +365,7 @@ class BitunixAdapter:
     ) -> dict[str, Any] | None:
         if client_order_id:
             raise CapabilityError("Bitunix has no documented clientOrderId lookup")
-        data = self._request(
-            "GET", PATH_ORDER_DETAIL, params={"orderId": order_id}, auth=True
-        )
+        data = self._request("GET", PATH_ORDER_DETAIL, params={"orderId": order_id}, auth=True)
         if data is None:
             return None
         if not isinstance(data, dict):
@@ -393,13 +391,15 @@ class BitunixAdapter:
             # Docs are ambiguous on envelope; tolerate single object.
             rows = [data] if isinstance(data, dict) else []
         return [
-            self._normalize_order(r, fallback_symbol=symbol)
-            for r in rows
-            if isinstance(r, dict)
+            self._normalize_order(r, fallback_symbol=symbol) for r in rows if isinstance(r, dict)
         ]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        self,
+        order_id: str,
+        symbol: str | None = None,
+        *,
+        client_order_id: str | None = None,
         stop: bool = False,
     ) -> dict[str, Any]:
         _ = stop

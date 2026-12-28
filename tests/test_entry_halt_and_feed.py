@@ -69,9 +69,16 @@ class FakeAdapter:
 
 def _sig(sid: str = "s1", **kw) -> NormalizedSignal:
     base = {
-        "id": sid, "symbol": "BTCUSDT", "side": "long", "entry": 100.0, "sl": 95.0,
-        "initial_sl": 95.0, "tps": [TakeProfitLevel(price=105.0)],
-        "status": "open", "created_at": datetime.now(UTC), "raw": {"id": sid, "status": "open"},
+        "id": sid,
+        "symbol": "BTCUSDT",
+        "side": "long",
+        "entry": 100.0,
+        "sl": 95.0,
+        "initial_sl": 95.0,
+        "tps": [TakeProfitLevel(price=105.0)],
+        "status": "open",
+        "created_at": datetime.now(UTC),
+        "raw": {"id": sid, "status": "open"},
     }
     base.update(kw)
     return NormalizedSignal(**base)
@@ -80,14 +87,16 @@ def _sig(sid: str = "s1", **kw) -> NormalizedSignal:
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(overrides={
-        "mode": "paper",
-        "data_dir": str(tmp_path / "data"),
-        "exchange": {"market_type": "usdt_swap"},
-        "exits": {"honor_site_close": True},
-        "recovery": {"block_entries_until_reconciled": False},
-        "signals": {"follow_api": True},
-    })
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            "exchange": {"market_type": "usdt_swap"},
+            "exits": {"honor_site_close": True},
+            "recovery": {"block_entries_until_reconciled": False},
+            "signals": {"follow_api": True},
+        }
+    )
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
     ad = FakeAdapter()
@@ -98,12 +107,27 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 def _open_pos(mgr: ExecutionManager, sid: str = "s1", qty: float = 1.0) -> None:
     storage.upsert_position(
-        mgr.conn, signal_id=sid, symbol="BTC/USDT", side="long", qty=qty,
-        entry_price=100.0, status="open", has_stop=True,
+        mgr.conn,
+        signal_id=sid,
+        symbol="BTC/USDT",
+        side="long",
+        qty=qty,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
     )
     storage.upsert_order(
-        mgr.conn, client_order_id=f"{sid}-sl", exchange_order_id="e", signal_id=sid,
-        leg="sl", symbol="BTC/USDT", side="sell", status="open", qty=qty, filled=0.0, price=95.0,
+        mgr.conn,
+        client_order_id=f"{sid}-sl",
+        exchange_order_id="e",
+        signal_id=sid,
+        leg="sl",
+        symbol="BTC/USDT",
+        side="sell",
+        status="open",
+        qty=qty,
+        filled=0.0,
+        price=95.0,
     )
 
 
@@ -147,18 +171,38 @@ def test_halt_does_not_block_protection_or_closes(env) -> None:
     _open_pos(mgr, "s2")
     # Fill monitor still protects / records a TP.
     storage.upsert_order(
-        mgr.conn, client_order_id="s2-tp1", exchange_order_id="t", signal_id="s2",
-        leg="tp1", symbol="BTC/USDT", side="sell", status="open", qty=0.5, filled=0.0, price=105.0,
+        mgr.conn,
+        client_order_id="s2-tp1",
+        exchange_order_id="t",
+        signal_id="s2",
+        leg="tp1",
+        symbol="BTC/USDT",
+        side="sell",
+        status="open",
+        qty=0.5,
+        filled=0.0,
+        price=105.0,
     )
     ad.orders["s2-tp1"] = {"status": "closed", "filled": 0.5}
     ad.position = {"contracts": 0.5}
     rep = FillMonitor(mgr, interval_s=30, max_lookups=10).run_once()
     assert ("tp_fill", "s2") in rep["events"]
     # Late-fill protection still places a stop.
-    storage.enqueue_signal(mgr.conn, signal_id="s3", idempotency_key="k", payload_json=_sig("s3").model_dump_json())
+    storage.enqueue_signal(
+        mgr.conn, signal_id="s3", idempotency_key="k", payload_json=_sig("s3").model_dump_json()
+    )
     storage.upsert_order(
-        mgr.conn, client_order_id="s3-entry", exchange_order_id="e3", signal_id="s3",
-        leg="entry", symbol="BTC/USDT", side="buy", status="open", qty=1.0, filled=0.0, price=100.0,
+        mgr.conn,
+        client_order_id="s3-entry",
+        exchange_order_id="e3",
+        signal_id="s3",
+        leg="entry",
+        symbol="BTC/USDT",
+        side="buy",
+        status="open",
+        qty=1.0,
+        filled=0.0,
+        price=100.0,
     )
     ad.orders["s3-entry"] = {"status": "closed", "filled": 1.0, "average": 100.0}
     FillMonitor(mgr, interval_s=30).run_once()
@@ -196,12 +240,23 @@ def test_classify_closed_position_not_entered_despite_open_api_status() -> None:
 def test_poll_does_not_reopen_or_bump_locally_closed_signal(env, tmp_path: Path) -> None:
     mgr, ad, cfg = env
     storage.upsert_position(
-        mgr.conn, signal_id="old", symbol="BTC/USDT", side="long", qty=0.0,
-        entry_price=100.0, status="closed", has_stop=False,
+        mgr.conn,
+        signal_id="old",
+        symbol="BTC/USDT",
+        side="long",
+        qty=0.0,
+        entry_price=100.0,
+        status="closed",
+        has_stop=False,
     )
     # Site still open; we closed locally (TP). site_status stays open.
     storage.upsert_processed(
-        mgr.conn, signal_id="old", status="open", raw_hash="abc", symbol="BTC/USDT", side="long",
+        mgr.conn,
+        signal_id="old",
+        status="open",
+        raw_hash="abc",
+        symbol="BTC/USDT",
+        side="long",
         now_iso="2026-12-01T12:00:00+00:00",
     )
     storage.mark_signal_locally_closed(mgr.conn, "old", now_iso="2026-12-01T12:00:00+00:00")
@@ -224,11 +279,21 @@ def test_unchanged_open_poll_does_not_bump_last_seen(env) -> None:
     sig = _sig("p1")
     raw = sig.raw_hash()
     storage.upsert_processed(
-        mgr.conn, signal_id="p1", status="open", raw_hash=raw, symbol="BTC/USDT", side="long",
+        mgr.conn,
+        signal_id="p1",
+        status="open",
+        raw_hash=raw,
+        symbol="BTC/USDT",
+        side="long",
         now_iso="2026-12-01T08:00:00+00:00",
     )
     storage.upsert_processed(
-        mgr.conn, signal_id="p1", status="open", raw_hash=raw, symbol="BTC/USDT", side="long",
+        mgr.conn,
+        signal_id="p1",
+        status="open",
+        raw_hash=raw,
+        symbol="BTC/USDT",
+        side="long",
     )
     row = storage.get_processed(mgr.conn, "p1")
     assert row is not None

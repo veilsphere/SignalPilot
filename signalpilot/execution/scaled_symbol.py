@@ -21,9 +21,7 @@ def _scale_price(value: float | None, factor: float) -> float | None:
     return float(value) * factor
 
 
-def scale_signal(
-    signal: NormalizedSignal, *, venue_symbol: str, factor: float
-) -> NormalizedSignal:
+def scale_signal(signal: NormalizedSignal, *, venue_symbol: str, factor: float) -> NormalizedSignal:
     """Return a copy with ``symbol=venue_symbol`` and price fields multiplied by ``factor``."""
     if factor <= 0 or not math.isfinite(factor):
         return signal
@@ -34,9 +32,7 @@ def scale_signal(
             low=_scale_price(entry_zone.low, factor) or entry_zone.low,
             high=_scale_price(entry_zone.high, factor) or entry_zone.high,
         )
-    entries = (
-        [_scale_price(p, factor) or p for p in signal.entries] if signal.entries else None
-    )
+    entries = [_scale_price(p, factor) or p for p in signal.entries] if signal.entries else None
     tps = [
         tp.model_copy(update={"price": _scale_price(tp.price, factor) or tp.price})
         for tp in signal.tps

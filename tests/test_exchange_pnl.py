@@ -98,9 +98,7 @@ def test_realized_summary_week_boundary_and_series() -> None:
     monday = datetime(2026, 12, 7, 12, 0, tzinfo=UTC)
     before_week = int(datetime(2026, 12, 6, 12, 0, tzinfo=UTC).timestamp() * 1000)
     in_week = int(monday.timestamp() * 1000)
-    conn.execute(
-        "UPDATE exchange_pnl_meta SET last_sync_at='x' WHERE id=1"
-    )
+    conn.execute("UPDATE exchange_pnl_meta SET last_sync_at='x' WHERE id=1")
     conn.execute(
         """
         INSERT INTO exchange_closed_positions (
@@ -203,7 +201,9 @@ data_dir: data
     return client
 
 
-def test_positions_live_pnl_partial_oob(gui_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_positions_live_pnl_partial_oob(
+    gui_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake = _FakeAdapter(
         [
             {
@@ -227,6 +227,7 @@ def test_positions_live_pnl_partial_oob(gui_client: TestClient, monkeypatch: pyt
     assert 'id="upnl-total"' in r.text
     assert "+0.5000 USDT" in r.text
 
+
 def test_wide_pass_only_accepts_unambiguous_pairs() -> None:
     import sqlite3
 
@@ -244,17 +245,22 @@ def test_wide_pass_only_accepts_unambiguous_pairs() -> None:
         ("b", "SOL/USDT", "long", "2026-12-04T22:49:40+00:00"),  # two SOL closes -> ambiguous
     ]
     for sid, sym, side, ts in rows:
-        conn.execute(
-            "INSERT INTO positions VALUES (?,?,?,0,1,'closed',0,?)", (sid, sym, side, ts)
-        )
+        conn.execute("INSERT INTO positions VALUES (?,?,?,0,1,'closed',0,?)", (sid, sym, side, ts))
     base = X._iso_to_ms("2026-12-04T22:48:00+00:00")
-    for cid, sym, off in (("c1", "INJ/USDT", 0), ("c2", "SOL/USDT", 0), ("c3", "SOL/USDT", 200_000)):
+    for cid, sym, off in (
+        ("c1", "INJ/USDT", 0),
+        ("c2", "SOL/USDT", 0),
+        ("c3", "SOL/USDT", 200_000),
+    ):
         conn.execute(
             "INSERT INTO exchange_closed_positions(close_id, symbol, side, pnl, close_time_ms) "
             "VALUES (?,?,?,?,?)",
             (cid, sym, "LONG", 1.0, base + off),
         )
     X.match(conn)
-    got = {r[0]: r[1] for r in conn.execute("SELECT close_id, signal_id FROM exchange_closed_positions")}
+    got = {
+        r[0]: r[1]
+        for r in conn.execute("SELECT close_id, signal_id FROM exchange_closed_positions")
+    }
     assert got["c1"] == "a"
     assert got["c2"] is None and got["c3"] is None

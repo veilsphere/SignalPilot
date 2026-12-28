@@ -158,9 +158,7 @@ def plan_protective_orders(
                 stop_qty = _ceil_to_step(position_qty, market_amount_step(info), stop_qty)
 
     if stop_raw is not None and stop_reject is None:
-        ok, stop_px, reason = _snap_price_strict(
-            float(stop_raw), info, side=side, kind="stop"
-        )
+        ok, stop_px, reason = _snap_price_strict(float(stop_raw), info, side=side, kind="stop")
         if not ok or stop_px is None:
             stop_reject = reason or "stop_price_snap_failed"
         elif not _stop_on_correct_side(side, entry_avg, stop_px):
@@ -182,9 +180,7 @@ def plan_protective_orders(
     # Snap + side-check using payload prices as given (never recompute/halve levels).
     snapped: list[tuple[int, float]] = []
     for i, tp_price in enumerate(tp_prices):
-        ok, tp_px, reason = _snap_price_strict(
-            float(tp_price), info, side=side, kind="take_profit"
-        )
+        ok, tp_px, reason = _snap_price_strict(float(tp_price), info, side=side, kind="take_profit")
         if not ok or tp_px is None:
             tp_reject = reason or "tp_price_snap_failed"
             continue
@@ -290,7 +286,9 @@ def plan_tp_resize(
     below the minimum size are dropped, and the rounding remainder goes to the last
     kept slice. Returns ``[]`` when nothing needs to change.
     """
-    ladder = sorted(((i, float(q), float(px)) for i, q, px in existing if q > 0), key=lambda t: t[0])
+    ladder = sorted(
+        ((i, float(q), float(px)) for i, q, px in existing if q > 0), key=lambda t: t[0]
+    )
     total = sum(q for _, q, _ in ladder)
     if not ladder or new_qty <= 0 or total <= new_qty * (1 + 1e-9):
         return []

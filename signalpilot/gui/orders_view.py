@@ -38,7 +38,9 @@ def is_working_status(status: Any) -> bool:
     st = _norm_status(status)
     if st in _WORKING_STATUSES:
         return True
-    if st in {s.lower() for s in ("SUBMITTING", "ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING")}:
+    if st in {
+        s.lower() for s in ("SUBMITTING", "ACKNOWLEDGED", "PARTIALLY_FILLED", "CANCEL_PENDING")
+    }:
         return True
     return st == "unknown"
 
@@ -140,7 +142,10 @@ def reason_keys(
 
     detail_l = (detail or "").lower()
     if detail and not _detail_is_noise(detail, signal_id or None):
-        if any(h in detail_l for h in ("200004", "300003", "insufficient balance", "balance insufficient")):
+        if any(
+            h in detail_l
+            for h in ("200004", "300003", "insufficient balance", "balance insufficient")
+        ):
             amount = _extract_required_amount(detail)
             if amount:
                 return "order_explain_insufficient_balance_amount", {"amount": amount}
@@ -313,7 +318,8 @@ def _fetch_orders_page(
         sql = f"""
             SELECT * FROM ({sub}) s
             ORDER BY (SELECT MAX(x.updated_at) FROM orders x WHERE x.signal_id = s.signal_id) DESC,
-                     s.signal_id, CASE LOWER(COALESCE(s.leg, '')) WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
+                     s.signal_id, CASE LOWER(COALESCE(s.leg, ''))
+                     WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
                  WHEN 'tp1' THEN 2
                  WHEN 'tp2' THEN 3 WHEN 'tp3' THEN 4 ELSE 9 END, s.created_at
             LIMIT ? OFFSET ?
@@ -324,7 +330,8 @@ def _fetch_orders_page(
             SELECT * FROM ({sub}) s
             WHERE s._bucket = ?
             ORDER BY (SELECT MAX(x.updated_at) FROM orders x WHERE x.signal_id = s.signal_id) DESC,
-                     s.signal_id, CASE LOWER(COALESCE(s.leg, '')) WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
+                     s.signal_id, CASE LOWER(COALESCE(s.leg, ''))
+                     WHEN 'entry' THEN 0 WHEN 'sl' THEN 1
                  WHEN 'tp1' THEN 2
                  WHEN 'tp2' THEN 3 WHEN 'tp3' THEN 4 ELSE 9 END, s.created_at
             LIMIT ? OFFSET ?
@@ -392,7 +399,9 @@ def enrich_order_row(
                 fmt_num(row.get("filled")) if row.get("filled") is not None else None
             ),
             "price_display": _display_decimal(row, "price_decimal", "price"),
-            "stored_detail": detail if detail and not _detail_is_noise(detail, str(row.get("signal_id") or "")) else None,
+            "stored_detail": detail
+            if detail and not _detail_is_noise(detail, str(row.get("signal_id") or ""))
+            else None,
             "raw_detail_for_muted": detail,
             "has_exchange_id": bool(str(row.get("exchange_order_id") or "").strip()),
             "explain_key": explain_key,
@@ -400,7 +409,9 @@ def enrich_order_row(
             "status_chip_key": status_chip_key(row, is_leftover=is_leftover),
             "leg_key": leg_i18n_key(row.get("leg")),
             "side_key": side_i18n_key(row.get("side")),
-            "side_class": {"order_side_buy": "side-buy", "order_side_sell": "side-sell"}.get(side_i18n_key(row.get("side")) or "", ""),
+            "side_class": {"order_side_buy": "side-buy", "order_side_sell": "side-sell"}.get(
+                side_i18n_key(row.get("side")) or "", ""
+            ),
             "position_status": _norm_status(position.get("status")) if position else None,
         }
     )

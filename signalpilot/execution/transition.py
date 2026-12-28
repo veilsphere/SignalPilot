@@ -38,7 +38,12 @@ _POSITION_ALLOWED: dict[PositionState, frozenset[PositionState]] = {
         {PositionState.protected, PositionState.closing, PositionState.closed}
     ),
     PositionState.protected: frozenset(
-        {PositionState.partially_closed, PositionState.unprotected, PositionState.closing, PositionState.closed}
+        {
+            PositionState.partially_closed,
+            PositionState.unprotected,
+            PositionState.closing,
+            PositionState.closed,
+        }
     ),
     PositionState.partially_closed: frozenset(
         {PositionState.protected, PositionState.closing, PositionState.closed}
@@ -52,9 +57,13 @@ _POSITION_ALLOWED: dict[PositionState, frozenset[PositionState]] = {
 }
 
 _SIGNAL_ALLOWED: dict[SignalState, frozenset[SignalState]] = {
-    SignalState.received: frozenset({SignalState.validated, SignalState.rejected, SignalState.expired}),
+    SignalState.received: frozenset(
+        {SignalState.validated, SignalState.rejected, SignalState.expired}
+    ),
     SignalState.validated: frozenset({SignalState.queued, SignalState.rejected}),
-    SignalState.queued: frozenset({SignalState.approved, SignalState.cancelled, SignalState.expired}),
+    SignalState.queued: frozenset(
+        {SignalState.approved, SignalState.cancelled, SignalState.expired}
+    ),
     SignalState.approved: frozenset({SignalState.cancelled, SignalState.expired}),
 }
 
@@ -74,7 +83,9 @@ def transition_order(
             frm = None
         if frm and frm in _ORDER_ALLOWED and to_state not in _ORDER_ALLOWED[frm]:
             storage.append_risk_audit(
-                conn, action="invalid_order_transition", detail=f"{frm}->{to_state}:{client_order_id}"
+                conn,
+                action="invalid_order_transition",
+                detail=f"{frm}->{to_state}:{client_order_id}",
             )
             return False
     storage.append_state_transition(

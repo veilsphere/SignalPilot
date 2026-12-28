@@ -60,9 +60,7 @@ def ensure_session_secret(data_dir: Path) -> str:
 
 def _hash_password(password: str, *, salt: bytes | None = None) -> str:
     salt_b = salt or secrets.token_bytes(16)
-    digest = hashlib.scrypt(
-        password.encode("utf-8"), salt=salt_b, n=2**14, r=8, p=1, dklen=32
-    )
+    digest = hashlib.scrypt(password.encode("utf-8"), salt=salt_b, n=2**14, r=8, p=1, dklen=32)
     return f"scrypt${salt_b.hex()}${digest.hex()}"
 
 
@@ -157,8 +155,7 @@ def _persist_login_failures(data_dir: Path) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         serializable = {
-            ip: {"failures": f, "locked_until": lu}
-            for ip, (f, lu) in _login_failures.items()
+            ip: {"failures": f, "locked_until": lu} for ip, (f, lu) in _login_failures.items()
         }
         path.write_text(json.dumps(serializable, indent=2) + "\n", encoding="utf-8")
         try:

@@ -60,9 +60,7 @@ def test_stale_pid_allows_acquire_after_crash(tmp_path: Path) -> None:
     assert not InstanceLock._pid_alive(dead_pid)
     lock.pid_path.write_text(str(dead_pid), encoding="utf-8")
     with InstanceLock(db) as live:
-        assert live.pid_path.read_text(encoding="utf-8").strip() == str(
-            __import__("os").getpid()
-        )
+        assert live.pid_path.read_text(encoding="utf-8").strip() == str(__import__("os").getpid())
 
 
 def test_kucoin_ws_disconnect_invokes_reconcile() -> None:

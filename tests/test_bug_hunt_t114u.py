@@ -84,9 +84,7 @@ def test_stopped_entry_is_not_permanently_skipped(tmp_path: Path) -> None:
     result = mgr.handle_signal_opened(_signal())
     assert result["ok"] is False
     assert result["reason"] == "process_stopped"
-    row = conn.execute(
-        "SELECT status FROM signal_queue WHERE signal_id = ?", ("t114",)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM signal_queue WHERE signal_id = ?", ("t114",)).fetchone()
     assert row is not None and row["status"] == "pending"
     processed = storage.get_processed(conn, "t114")
     assert processed is not None
@@ -96,9 +94,7 @@ def test_stopped_entry_is_not_permanently_skipped(tmp_path: Path) -> None:
     mgr.start()
     retry = mgr.handle_signal_opened(_signal())
     assert retry["ok"] is True, retry
-    row = conn.execute(
-        "SELECT status FROM signal_queue WHERE signal_id = ?", ("t114",)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM signal_queue WHERE signal_id = ?", ("t114",)).fetchone()
     assert row is not None and row["status"] == "done"
     processed = storage.get_processed(conn, "t114")
     assert processed is not None
@@ -237,7 +233,11 @@ def test_telegram_invalid_digest_or_poll_is_not_500(tmp_path: Path, monkeypatch)
     assert "telegram_settings" in bad.headers["location"]
     follow = client.get("/system/telegram")
     assert follow.status_code == 200
-    assert "0–23" in follow.text or "0-23" in follow.text or "telegram_error_settings" not in follow.text
+    assert (
+        "0–23" in follow.text
+        or "0-23" in follow.text
+        or "telegram_error_settings" not in follow.text
+    )
     # The error flash should be visible as translated copy, not a 500.
     assert "Internal Server Error" not in follow.text
 

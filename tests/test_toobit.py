@@ -135,9 +135,7 @@ def test_create_order_passes_reduce_only_param() -> None:
     assert captured["leverage"] == 10
     assert captured["margin_mode"] == "isolated"
 
-    stop = adapter.place_protective_stop(
-        "BTC/USDT:USDT", "sell", 0.01, 50_000.0, reduce_only=True
-    )
+    stop = adapter.place_protective_stop("BTC/USDT:USDT", "sell", 0.01, 50_000.0, reduce_only=True)
     assert stop["id"] == "1"
     assert captured["params"].get("reduceOnly") is True
     assert captured["params"].get("stopPrice") == 50_000.0

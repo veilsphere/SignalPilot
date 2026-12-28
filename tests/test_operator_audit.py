@@ -38,7 +38,11 @@ def test_append_and_filter(tmp_path: Path) -> None:
     storage.init_schema(conn)
     append_operator_audit(conn, action="login_ok", category="auth", actor="admin", source="login")
     append_operator_audit(
-        conn, action="signal_skipped", category="trading", detail="abc BTC/USDT", reason="site_paper"
+        conn,
+        action="signal_skipped",
+        category="trading",
+        detail="abc BTC/USDT",
+        reason="site_paper",
     )
     append_operator_audit(conn, action="http_error", category="errors", detail="GET /x -> 500")
     rows, total = list_operator_audit(conn, category="trading")
@@ -80,7 +84,9 @@ def test_entry_gate_records_only_changes(tmp_path: Path) -> None:
 def test_entry_gate_reasons(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
-    cfg = load_config(overrides={"mode": "live", "recovery": {"block_entries_until_reconciled": True}})
+    cfg = load_config(
+        overrides={"mode": "live", "recovery": {"block_entries_until_reconciled": True}}
+    )
     stopped = BotStatus(running=False)
     open_bot = BotStatus(running=True, pid=1)
     assert entry_gate_status(conn, cfg=cfg, bot=stopped, killed=False) == (False, "worker_stopped")
@@ -95,7 +101,12 @@ def test_glance_explains_paper_filter(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
     storage.upsert_processed(
-        conn, signal_id="s1", status="open", raw_hash="h1", skip_reason="site_paper", symbol="BTC/USDT"
+        conn,
+        signal_id="s1",
+        status="open",
+        raw_hash="h1",
+        skip_reason="site_paper",
+        symbol="BTC/USDT",
     )
     cfg = load_config(overrides={"mode": "live"})
     glance = operator_glance(conn, cfg=cfg, bot=BotStatus(running=True, pid=9), killed=False)
@@ -155,11 +166,11 @@ def test_resume_l1_and_audit_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         # Login should have been recorded.
         assert "Signed in" in page.text or "login_ok" in page.text
 
-        cfg = load_config()
+        _cfg = load_config()
         # Default cfg may not point at this data dir; use the app db.
         from signalpilot.gui.configio import load_app_config
 
-        app_cfg = load_app_config(None)
+        _app_cfg = load_app_config(None)
         db_path = tmp_path / "data" / "signalpilot.db"
         conn = storage.connect(db_path)
         storage.init_schema(conn)
@@ -173,7 +184,7 @@ def test_resume_l1_and_audit_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert t("operator_entries_reason_emergency", "en") in home.text
         assert t("operator_resume_l1", "en") in home.text
 
-        token = home.cookies.get("csrf_token") or ""
+        _token = home.cookies.get("csrf_token") or ""
         # CSRF is in the form hidden field
         import re
 
@@ -190,7 +201,9 @@ def test_resume_l1_and_audit_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert t("audit_action_resume_l1", "en") in audit.text
 
 
-def test_botctl_pid_fallback_when_unit_inactive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_botctl_pid_fallback_when_unit_inactive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("SIGNALPILOT_TRADER_UNIT", "signalpilot-trader.service")
     ctl = BotController(tmp_path)
     # Fake an alive child pid without starting a process: write a likely PID (this test process).

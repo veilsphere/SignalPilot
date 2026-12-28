@@ -162,7 +162,9 @@ def test_callback_confirm_executes(tmp_path: Path) -> None:
     mgr.start()
     from signalpilot.notify.telegram_bridge import execution_control_for
 
-    bot = TelegramNotifier(token=None, allowed_chat_ids=[3], execution_control=execution_control_for(mgr))
+    bot = TelegramNotifier(
+        token=None, allowed_chat_ids=[3], execution_control=execution_control_for(mgr)
+    )
     bot.handle_command("/pause", chat_id=3)
     tok = bot._pending_confirm[3]["token"]
     resp = bot.handle_callback(f"sp:confirm:{tok}", chat_id=3)
@@ -219,11 +221,7 @@ def test_language_picker_from_panel() -> None:
     bot = TelegramNotifier(token=None, allowed_chat_ids=[2])
     out = bot.handle_callback("sp:panel:language", chat_id=2)
     assert out.reply_markup
-    buttons = [
-        btn
-        for row in out.reply_markup.get("inline_keyboard", [])
-        for btn in row
-    ]
+    buttons = [btn for row in out.reply_markup.get("inline_keyboard", []) for btn in row]
     assert any(b.get("callback_data") == "sp:lang:fa" for b in buttons)
 
 
@@ -238,6 +236,7 @@ def test_live_start_refused() -> None:
     )
     out = bot.handle_command(CMD_WORKER_START, chat_id=1)
     assert t("telegram_live_start_refused", "en") in out.text
+
 
 def test_digest_language_and_empty_day(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta

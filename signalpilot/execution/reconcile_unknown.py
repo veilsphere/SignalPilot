@@ -51,7 +51,9 @@ def reconcile_unknown_orders(conn: sqlite3.Connection, adapter: Any) -> list[str
         storage.upsert_order(
             conn,
             client_order_id=cid,
-            exchange_order_id=str(found.get("id")) if found.get("id") else row.get("exchange_order_id"),
+            exchange_order_id=str(found.get("id"))
+            if found.get("id")
+            else row.get("exchange_order_id"),
             signal_id=row.get("signal_id"),
             leg=row.get("leg"),
             symbol=sym,
@@ -80,7 +82,9 @@ def reconcile_unknown_orders(conn: sqlite3.Connection, adapter: Any) -> list[str
     return resolved
 
 
-def review_unknown_order(conn: sqlite3.Connection, adapter: Any, client_order_id: str) -> dict[str, Any]:
+def review_unknown_order(
+    conn: sqlite3.Connection, adapter: Any, client_order_id: str
+) -> dict[str, Any]:
     """Re-check one UNKNOWN order on the exchange and update the row from the real result.
 
     Does not invent fills or positions. A confirmed miss (no exchange id, filled=0,

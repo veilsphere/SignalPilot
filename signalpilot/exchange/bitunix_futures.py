@@ -235,9 +235,7 @@ class BitunixFuturesAdapter:
     def fetch_balance_quote(self, quote: str = "USDT") -> float:
         # https://www.bitunix.com/api-docs/futures/account/get_single_account.html
         coin = quote.upper()
-        data = self._request(
-            "GET", PATH_ACCOUNT, params={"marginCoin": coin}, auth=True
-        )
+        data = self._request("GET", PATH_ACCOUNT, params={"marginCoin": coin}, auth=True)
         rows: list[Any]
         if isinstance(data, list):
             rows = data
@@ -259,9 +257,7 @@ class BitunixFuturesAdapter:
     def fetch_position(self, symbol: str) -> dict[str, Any] | None:
         # https://www.bitunix.com/api-docs/futures/position/get_pending_positions.html
         bit_sym = to_bitunix_symbol(symbol)
-        data = self._request(
-            "GET", PATH_PENDING_POSITIONS, params={"symbol": bit_sym}, auth=True
-        )
+        data = self._request("GET", PATH_PENDING_POSITIONS, params={"symbol": bit_sym}, auth=True)
         rows: list[Any]
         if isinstance(data, list):
             rows = data
@@ -421,7 +417,11 @@ class BitunixFuturesAdapter:
         ]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        self,
+        order_id: str,
+        symbol: str | None = None,
+        *,
+        client_order_id: str | None = None,
         stop: bool = False,
     ) -> dict[str, Any]:
         _ = stop
@@ -482,9 +482,7 @@ class BitunixFuturesAdapter:
         _ = (side, client_order_id, reduce_only)
         pos = self.fetch_position(symbol)
         if pos is None or not pos.get("positionId"):
-            raise CapabilityError(
-                "Bitunix futures TP/SL requires an open position with positionId"
-            )
+            raise CapabilityError("Bitunix futures TP/SL requires an open position with positionId")
         body: dict[str, Any] = {
             "symbol": to_bitunix_symbol(symbol),
             "positionId": str(pos["positionId"]),
@@ -519,9 +517,7 @@ class BitunixFuturesAdapter:
         _ = (side, client_order_id, reduce_only)
         pos = self.fetch_position(symbol)
         if pos is None or not pos.get("positionId"):
-            raise CapabilityError(
-                "Bitunix futures TP/SL requires an open position with positionId"
-            )
+            raise CapabilityError("Bitunix futures TP/SL requires an open position with positionId")
         body: dict[str, Any] = {
             "symbol": to_bitunix_symbol(symbol),
             "positionId": str(pos["positionId"]),

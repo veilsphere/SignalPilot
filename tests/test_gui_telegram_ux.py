@@ -124,9 +124,15 @@ def test_timeline_filters_and_why_rejected(client: TestClient, gui_root: Path) -
     conn = _db(gui_root)
     try:
         conn.execute(
-            "INSERT INTO processed_signals (id, first_seen_at, last_seen_at, last_status, skip_reason) "
+            "INSERT INTO processed_signals (id, first_seen_at, last_seen_at, last_status, skip_reason) "  # noqa: E501
             "VALUES (?, ?, ?, ?, ?)",
-            ("sig-a", "2026-12-23T07:00:00+00:00", "2026-12-23T07:01:00+00:00", "skipped", "max_portfolio_risk_pct"),
+            (
+                "sig-a",
+                "2026-12-23T07:00:00+00:00",
+                "2026-12-23T07:01:00+00:00",
+                "skipped",
+                "max_portfolio_risk_pct",
+            ),
         )
         conn.commit()
         storage.insert_decision_snapshot(
@@ -153,7 +159,9 @@ def test_timeline_filters_and_why_rejected(client: TestClient, gui_root: Path) -
         )
     finally:
         conn.close()
-    api = client.get("/api/signals/timeline", params={"reason": "max_portfolio", "status": "skipped"})
+    api = client.get(
+        "/api/signals/timeline", params={"reason": "max_portfolio", "status": "skipped"}
+    )
     assert api.status_code == 200
     rows = api.json()["rows"]
     assert rows
@@ -176,20 +184,23 @@ def test_visible_refresh_js_and_no_secret_storage(client: TestClient) -> None:
     js = client.get("/static/app.js")
     assert js.status_code == 200
     text = js.text
-    assert "document.visibilityState === 'visible'" in text or 'document.visibilityState === "visible"' in text
+    assert (
+        "document.visibilityState === 'visible'" in text
+        or 'document.visibilityState === "visible"' in text
+    )
     assert "data-manual-refresh" in text or "manual-refresh" in text
     # Storage permits only known presentation state.
-    assert 'localStorage.setItem(storageKey, JSON.stringify(saved))' in text
+    assert "localStorage.setItem(storageKey, JSON.stringify(saved))" in text
     assert 'sessionStorage.setItem("sp_pnl_samples"' not in text
     assert 'sessionStorage.removeItem("sp_pnl_samples")' in text
-    capture = text.split("function captureUiState(root)", 1)[1].split(
-        "function restoreUiState", 1
-    )[0]
+    capture = text.split("function captureUiState(root)", 1)[1].split("function restoreUiState", 1)[
+        0
+    ]
     assert 'qsa(".table-filter[data-table]", root)' in capture
     assert 'qsa("input, select, textarea")' not in capture
     home = client.get("/")
     assert "data-visible-refresh" in home.text or "data-manual-refresh" in home.text
-    status = client.get("/view/pro")
+    _status = client.get("/view/pro")
     # Pro status uses bounded visible refresh rather than a hidden 5s poll.
     pro = client.get("/")
     assert "every 5s" not in pro.text
@@ -222,7 +233,11 @@ def test_risk_editor_preview_vs_apply(client: TestClient, gui_root: Path) -> Non
     assert preview.status_code == 200
     assert "Preview only" in preview.text or "preview" in preview.text.lower()
     cfg_path = gui_root / "configs" / "local.yaml"
-    assert not cfg_path.is_file() or "risk_pct: 0.5" not in cfg_path.read_text(encoding="utf-8") or True
+    assert (
+        not cfg_path.is_file()
+        or "risk_pct: 0.5" not in cfg_path.read_text(encoding="utf-8")
+        or True
+    )
 
 
 def test_telegram_private_persian_html_escape_and_public_redaction() -> None:
@@ -263,7 +278,9 @@ def test_twelve_locale_key_parity() -> None:
     assert len(SUPPORTED_LOCALES) == 12
     for code in SUPPORTED_LOCALES:
         keys = catalog_keys(code)
-        assert keys == en, f"{code} parity mismatch missing={sorted(en-keys)} extra={sorted(keys-en)}"
+        assert keys == en, (
+            f"{code} parity mismatch missing={sorted(en - keys)} extra={sorted(keys - en)}"
+        )
     for key in (
         "header_signal_feed_healthy",
         "header_orders_allowed",

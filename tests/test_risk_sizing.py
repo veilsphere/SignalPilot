@@ -157,8 +157,15 @@ def test_default_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_unparseable_payload_value_falls_back_and_stop_distance_is_not_account_risk() -> None:
     n = normalize_signal(
-        {"id": "x", "strategy_id": 7, "side": "long", "entry": 100, "sl": 98,
-         "account_risk_pct": "abc", "risk_pct": 1.8}
+        {
+            "id": "x",
+            "strategy_id": 7,
+            "side": "long",
+            "entry": 100,
+            "sl": 98,
+            "account_risk_pct": "abc",
+            "risk_pct": 1.8,
+        }
     )
     assert n is not None and n.account_risk_pct is None  # risk_pct (stop dist) ignored
     c = resolve_account_risk_pct(n, S())
@@ -167,17 +174,22 @@ def test_unparseable_payload_value_falls_back_and_stop_distance_is_not_account_r
 
 def test_normalize_reads_account_risk_and_initial_stop() -> None:
     n = normalize_signal(
-        {"id": "x", "strategy_id": 7, "side": "long", "entry": 100, "sl": 100,
-         "account_risk_pct": 0.5, "risk_pct": 2.0,
-         "market_context": {"initial_sl": 98.0}}
+        {
+            "id": "x",
+            "strategy_id": 7,
+            "side": "long",
+            "entry": 100,
+            "sl": 100,
+            "account_risk_pct": 0.5,
+            "risk_pct": 2.0,
+            "market_context": {"initial_sl": 98.0},
+        }
     )
     assert n is not None
     assert n.account_risk_pct == 0.5 and n.initial_sl == 98.0
 
 
-@pytest.mark.parametrize(
-    ("val", "expect", "clamped"), [(5.0, 2.0, True), (1.5, 1.5, False)]
-)
+@pytest.mark.parametrize(("val", "expect", "clamped"), [(5.0, 2.0, True), (1.5, 1.5, False)])
 def test_clamp_to_min_max(val: float, expect: float, clamped: bool) -> None:
     c = resolve_account_risk_pct(sig(account_risk_pct=val), S())
     assert (c.pct, c.clamped) == (expect, clamped)
@@ -641,4 +653,3 @@ def test_ext_payload_null_account_risk_resolves_to_default() -> None:
         c = resolve_account_risk_pct(n, S(), follow_api=follow_api)
         assert c.error is None
         assert (c.pct, c.source) == (1.0, "default")
-

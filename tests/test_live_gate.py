@@ -177,4 +177,3 @@ def test_paper_once_times_out_instead_of_hanging(
     result = runner.invoke(app, ["start", "--config", str(cfg), "--once"])
     assert result.exit_code == 1, result.output
     assert "timed out" in result.output.lower()
-

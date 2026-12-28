@@ -141,7 +141,9 @@ class ExecutionManager:
         settings_kw: dict[str, object] = {}
         if getattr(config.risk, "hard_max_risk_pct", None) is not None:
             settings_kw["hard_max_risk_pct"] = config.risk.hard_max_risk_pct
-        paper_reduce = bool(getattr(config.risk, "reduce_to_fit", False)) and config.mode.value == "paper"
+        paper_reduce = (
+            bool(getattr(config.risk, "reduce_to_fit", False)) and config.mode.value == "paper"
+        )
         settings_kw["reduce_to_fit"] = paper_reduce
         try:
             sizer_settings = load_risk_settings(**settings_kw)
@@ -167,8 +169,10 @@ class ExecutionManager:
         # Persists across reconciler cycles for venue stop repair escalation.
         self._venue_stop_repair_streak: dict[str, int] = {}
         data_dir = getattr(config, "data_dir", None)
-        self.markets_cache = MarketsCache.for_data_dir(data_dir) if data_dir is not None else MarketsCache(
-            Path("data") / "markets-cache.json"
+        self.markets_cache = (
+            MarketsCache.for_data_dir(data_dir)
+            if data_dir is not None
+            else MarketsCache(Path("data") / "markets-cache.json")
         )
         self._install_exchange_event_hook()
 
@@ -307,7 +311,10 @@ class ExecutionManager:
         return min(yaml_cap, env_cap)
 
     def _reduce_to_fit_enabled(self) -> bool:
-        return bool(getattr(self.config.risk, "reduce_to_fit", False)) and self.config.mode.value == "paper"
+        return (
+            bool(getattr(self.config.risk, "reduce_to_fit", False))
+            and self.config.mode.value == "paper"
+        )
 
     def on_breakeven(self, signal_id: str) -> bool:
         return self.sizer.mark_breakeven(signal_id)
@@ -317,7 +324,9 @@ class ExecutionManager:
         self._strategy_by_signal.pop(signal_id, None)
         storage.mark_signal_protective_orders_closed(self.conn, signal_id)
 
-    def _estimate_close_pnl(self, signal_id: str, pos: dict[str, Any] | None, *, reason: str) -> float:
+    def _estimate_close_pnl(
+        self, signal_id: str, pos: dict[str, Any] | None, *, reason: str
+    ) -> float:
         """Best-effort realized PnL for daily-loss / streak guards (never blocks the close)."""
         if not pos:
             return 0.0
@@ -352,7 +361,9 @@ class ExecutionManager:
             return (entry - exit_px) * qty
         return 0.0
 
-    def _record_close_risk(self, signal_id: str, pos: dict[str, Any] | None, *, reason: str) -> None:
+    def _record_close_risk(
+        self, signal_id: str, pos: dict[str, Any] | None, *, reason: str
+    ) -> None:
         pnl = self._estimate_close_pnl(signal_id, pos, reason=reason)
         try:
             equity = float(self.adapter.fetch_balance_quote("USDT"))
@@ -602,7 +613,8 @@ class ExecutionManager:
         storage.upsert_processed(
             self.conn,
             signal_id=signal.id,
-            status=(existing.last_status if existing is not None else signal.status) or signal.status,
+            status=(existing.last_status if existing is not None else signal.status)
+            or signal.status,
             raw_hash=raw_hash,
             skip_reason=reason_text,
             symbol=signal.symbol,
@@ -612,9 +624,7 @@ class ExecutionManager:
 
         if is_risk_or_sizing_skip(reason_text):
             snap = self._risk_reconsider_snapshot(signal.id)
-            self._store_risk_reconsider_snapshot(
-                signal.id, attempts=int(snap.get("attempts") or 0)
-            )
+            self._store_risk_reconsider_snapshot(signal.id, attempts=int(snap.get("attempts") or 0))
 
     def _alert_entry_skipped(self, signal: NormalizedSignal, reason_text: str) -> None:
         if not self.config.notifications.trade_alerts:
@@ -645,15 +655,19 @@ class ExecutionManager:
                 snaps = storage.list_decision_snapshots(self.conn, signal_id=signal.id, limit=1)
             except Exception:  # noqa: BLE001
                 snaps = []
-            snap = dict(snaps[0]) if snaps else {
-                "signal_id": signal.id,
-                "symbol": sym,
-                "side": side,
-                "mode": self.config.mode.value,
-                "reason": reason_text,
-                "created_at": "",
-                "correlation_id": "",
-            }
+            snap = (
+                dict(snaps[0])
+                if snaps
+                else {
+                    "signal_id": signal.id,
+                    "symbol": sym,
+                    "side": side,
+                    "mode": self.config.mode.value,
+                    "reason": reason_text,
+                    "created_at": "",
+                    "correlation_id": "",
+                }
+            )
             text = tpl.render_risk_rejection(snap, audience="private", lang="fa")
         else:
             text = tpl.render_entry_skipped(
@@ -774,7 +788,9 @@ class ExecutionManager:
             # Unfilled entry already reserved for this signal: do not open a second one.
             return {"ok": True, "reason": "already_open"}
 
-        near_reason = self._near_entry_block_reason(signal, symbol, follow=follow, limit_at_signal=limit_at_signal)
+        near_reason = self._near_entry_block_reason(
+            signal, symbol, follow=follow, limit_at_signal=limit_at_signal
+        )
         if near_reason:
             return {"ok": False, "reason": near_reason}
 
@@ -905,7 +921,9 @@ class ExecutionManager:
                 new_margin = (
                     sizing.margin_usdt * ratio
                     if sizing.margin_usdt is not None
-                    else (new_notional / max(1, int(exec_lev)) if new_notional is not None else None)
+                    else (
+                        new_notional / max(1, int(exec_lev)) if new_notional is not None else None
+                    )
                 )
                 new_risk = sizing.risk_usdt * ratio if sizing.risk_usdt is not None else None
                 sizing = SizingResult(
@@ -951,11 +969,15 @@ class ExecutionManager:
             )
             return {"ok": False, "reason": "stop_beyond_liquidation", "sizing": sizing}
 
-        margin_block, sizing = self._apply_free_margin_fit(sizing, limits=limits, signal_id=signal.id)
+        margin_block, sizing = self._apply_free_margin_fit(
+            sizing, limits=limits, signal_id=signal.id
+        )
         if margin_block:
             self.sizer.close(signal.id)
             logger.warning("entry blocked signal=%s reason=%s", signal.id, margin_block)
-            record_event(self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": margin_block})
+            record_event(
+                self.conn, "RISK_REJECTED", {"signal_id": signal.id, "reason": margin_block}
+            )
             return {"ok": False, "reason": margin_block, "sizing": sizing}
 
         from signalpilot.execution.safety.pre_trade import check_pre_trade
@@ -999,7 +1021,9 @@ class ExecutionManager:
         else:
             price = None
         if price is not None and info is not None:
-            if live_like and not (getattr(info, "price_increment", None) or getattr(info, "price_step", None)):
+            if live_like and not (
+                getattr(info, "price_increment", None) or getattr(info, "price_step", None)
+            ):
                 self.sizer.close(signal.id)
                 return {"ok": False, "reason": "missing_market_increment"}
             px = snap_price_for_market(float(price), info, side=signal.side, kind="limit_entry")
@@ -1011,9 +1035,7 @@ class ExecutionManager:
 
         try:
             if exec_lev != 1 or self.config.exchange.market_type == "usdt_swap":
-                self.adapter.set_leverage_and_margin(
-                    symbol, exec_lev, self.config.margin_mode
-                )
+                self.adapter.set_leverage_and_margin(symbol, exec_lev, self.config.margin_mode)
         except Exception as exc:
             self.sizer.close(signal.id)
             return {"ok": False, "reason": f"leverage:{exc}"}
@@ -1118,7 +1140,9 @@ class ExecutionManager:
             qty_decimal=str(Decimal(str(sizing.quantity))),
             price_decimal=str(Decimal(str(entry_ref))) if entry_ref is not None else None,
         )
-        record_event(self.conn, "ORDER_SUBMITTED", {"signal_id": signal.id, "client_order_id": client_id})
+        record_event(
+            self.conn, "ORDER_SUBMITTED", {"signal_id": signal.id, "client_order_id": client_id}
+        )
         self._record_order_event(
             intent="place",
             outcome="success",
@@ -1166,9 +1190,7 @@ class ExecutionManager:
                 status="open",
                 has_stop=bool(protect.get("stop_ok")),
             )
-            self._trade_alert_entry_filled(
-                signal.id, symbol, signal.side, fill_qty, avg
-            )
+            self._trade_alert_entry_filled(signal.id, symbol, signal.side, fill_qty, avg)
             try:
                 storage.mark_signal_filled(self.conn, signal.id)
                 record_event(
@@ -1219,9 +1241,7 @@ class ExecutionManager:
                 self.conn,
                 client_order_id=client_id,
                 from_state=OrderState.submitting.value,
-                to_state=OrderState.filled
-                if status == "closed"
-                else OrderState.acknowledged,
+                to_state=OrderState.filled if status == "closed" else OrderState.acknowledged,
             )
         return result
 
@@ -1249,9 +1269,7 @@ class ExecutionManager:
         if info is None:
             return 1e-9
         min_amt = float(getattr(info, "min_amount", 0.0) or 0.0)
-        step = float(
-            getattr(info, "amount_step", 0.0) or getattr(info, "lot_size", 0.0) or 0.0
-        )
+        step = float(getattr(info, "amount_step", 0.0) or getattr(info, "lot_size", 0.0) or 0.0)
         base = min_amt if min_amt > 0 else step
         if base <= 0:
             return 1e-9
@@ -1431,7 +1449,9 @@ class ExecutionManager:
                 logger.exception("protection resize after reduce failed signal=%s", signal.id)
         return {"ok": True, "reduced_qty": reduce_qty, "remaining_qty": new_qty}
 
-    def _resize_protection(self, signal_id: str, symbol: str, side: str, new_qty: float) -> dict[str, Any]:
+    def _resize_protection(
+        self, signal_id: str, symbol: str, side: str, new_qty: float
+    ) -> dict[str, Any]:
         """After a partial close, shrink the venue SL / TP ladder to the remaining size.
 
         New orders are placed FIRST; the old ones are cancelled only once every new
@@ -1450,7 +1470,11 @@ class ExecutionManager:
 
         # Take profits
         existing = [
-            (_tp_leg_index(str(o["leg"])) or 0, float(o.get("qty") or 0.0), float(o.get("price") or 0.0))
+            (
+                _tp_leg_index(str(o["leg"])) or 0,
+                float(o.get("qty") or 0.0),
+                float(o.get("price") or 0.0),
+            )
             for o in tp_rows
         ]
         planned = plan_tp_resize(existing, new_qty, info)
@@ -1461,7 +1485,12 @@ class ExecutionManager:
                 cid = next_client_order_id(self.conn, signal_id, f"tp{tp.leg_index}")
                 try:
                     order = self.adapter.place_take_profit(
-                        symbol, close_side, tp.qty, tp.price, client_order_id=cid, reduce_only=reduce_only
+                        symbol,
+                        close_side,
+                        tp.qty,
+                        tp.price,
+                        client_order_id=cid,
+                        reduce_only=reduce_only,
                     )
                 except Exception as exc:  # noqa: BLE001
                     logger.error("TP resize placement failed signal=%s: %s", signal_id, exc)
@@ -1481,14 +1510,22 @@ class ExecutionManager:
                 )
                 placed.append(cid)
             if failed:
-                new_rows = [r for r in storage.list_open_orders(self.conn) if str(r["client_order_id"]) in placed]
+                new_rows = [
+                    r
+                    for r in storage.list_open_orders(self.conn)
+                    if str(r["client_order_id"]) in placed
+                ]
                 self._cancel_order_rows(new_rows, symbol=symbol)
-                storage.append_risk_audit(self.conn, action="tp_resize_failed", detail=f"signal={signal_id}")
+                storage.append_risk_audit(
+                    self.conn, action="tp_resize_failed", detail=f"signal={signal_id}"
+                )
             else:
                 self._cancel_order_rows(tp_rows, symbol=symbol)
                 out["tps"] = True
                 storage.append_risk_audit(
-                    self.conn, action="tp_resized", detail=f"signal={signal_id} qty={new_qty} legs={len(planned)}"
+                    self.conn,
+                    action="tp_resized",
+                    detail=f"signal={signal_id} qty={new_qty} legs={len(planned)}",
                 )
 
         # Stop-loss: keep it exactly covering the remaining position.
@@ -1821,9 +1858,7 @@ class ExecutionManager:
         if not callable(fetch):
             return False
         try:
-            remote = fetch(
-                "", symbol, client_order_id=client_order_id
-            )
+            remote = fetch("", symbol, client_order_id=client_order_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("move_stop fetch_order failed cid=%s: %s", client_order_id, exc)
             return False
@@ -1992,14 +2027,10 @@ class ExecutionManager:
             pos = storage.get_position(self.conn, sid)
             if not storage.is_position_open(pos):
                 continue
-            ordered = sorted(
-                rows, key=lambda r: _seq(str(r.get("client_order_id") or ""))
-            )
+            ordered = sorted(rows, key=lambda r: _seq(str(r.get("client_order_id") or "")))
             keep = ordered[-1]
             old = ordered[:-1]
-            symbol = str(
-                keep.get("symbol") or (pos or {}).get("symbol") or ""
-            ) or None
+            symbol = str(keep.get("symbol") or (pos or {}).get("symbol") or "") or None
             if self._cancel_stops_verified(old, symbol=symbol):
                 cancelled += len(old)
                 storage.append_risk_audit(
@@ -2150,18 +2181,19 @@ class ExecutionManager:
         placed = [
             o
             for o in storage.list_open_orders(self.conn)
-            if o.get("signal_id") == signal.id
-            and str(o.get("leg") or "").lower().startswith("tp")
+            if o.get("signal_id") == signal.id and str(o.get("leg") or "").lower().startswith("tp")
         ]
-        placed_px = sorted(
-            float(o["price"]) for o in placed if o.get("price") is not None
-        )
+        placed_px = sorted(float(o["price"]) for o in placed if o.get("price") is not None)
         new_px = sorted(float(tp.price) for tp in signal.tps if tp.price is not None)
-        if new_px and placed_px and (
-            len(new_px) != len(placed_px)
-            or any(
-                abs(a - b) > 1e-9 * max(1.0, abs(a))
-                for a, b in zip(new_px, placed_px, strict=True)
+        if (
+            new_px
+            and placed_px
+            and (
+                len(new_px) != len(placed_px)
+                or any(
+                    abs(a - b) > 1e-9 * max(1.0, abs(a))
+                    for a, b in zip(new_px, placed_px, strict=True)
+                )
             )
         ):
             logger.debug(
@@ -2351,8 +2383,7 @@ class ExecutionManager:
         pos = storage.get_position(self.conn, signal.id)
         open_pos = storage.is_position_open(pos)
         has_entry = any(
-            o.get("signal_id") == signal.id
-            and str(o.get("leg") or "").lower().startswith("entry")
+            o.get("signal_id") == signal.id and str(o.get("leg") or "").lower().startswith("entry")
             for o in storage.list_open_orders(self.conn)
         )
         filled_entry = 0.0
@@ -2612,16 +2643,14 @@ class ExecutionManager:
             )
             if not ready:
                 continue
-            move_sig = signal.model_copy(
-                update={"sl": float(be_price), "stop_moved_to_be": True}
-            )
+            move_sig = signal.model_copy(update={"sl": float(be_price), "stop_moved_to_be": True})
             result = self.handle_move_stop(move_sig)
             if result.get("ok"):
                 if not p40.auto_be_protect_done(self.conn, sid):
                     storage.append_risk_audit(
                         self.conn,
                         action=p40.AUTO_BE_AUDIT,
-                        detail=f"signal={sid} stop={be_price} r_at={self.config.sl.auto_be_protect_at_r}",
+                        detail=f"signal={sid} stop={be_price} r_at={self.config.sl.auto_be_protect_at_r}",  # noqa: E501
                     )
                 events.append(("auto_be_protect", sid))
         return events
@@ -2678,9 +2707,7 @@ class ExecutionManager:
             if not ok:
                 continue
             info = self._market_info(sym)
-            snapped = snap_price_for_market(
-                float(mark), info, side=signal.side, kind="limit_entry"
-            )
+            snapped = snap_price_for_market(float(mark), info, side=signal.side, kind="limit_entry")
             if not snapped.ok or snapped.price is None:
                 continue
             new_px = float(snapped.price)
@@ -2743,7 +2770,9 @@ class ExecutionManager:
                 leg="entry",
                 symbol=sym,
                 side=side,
-                status=str((order or {}).get("status") or "open") if isinstance(order, dict) else "open",
+                status=str((order or {}).get("status") or "open")
+                if isinstance(order, dict)
+                else "open",
                 qty=qty,
                 filled=0.0,
                 price=new_px,
@@ -2855,9 +2884,7 @@ class ExecutionManager:
             detail=f"signal={signal_id} prev={prev_qty} filled={total_filled}",
         )
         if prev_qty <= 0:
-            self._trade_alert_entry_filled(
-                signal_id, symbol, signal.side, total_filled, entry_avg
-            )
+            self._trade_alert_entry_filled(signal_id, symbol, signal.side, total_filled, entry_avg)
         if first_fill or total_filled > prev_qty + 1e-12:
             try:
                 storage.mark_signal_filled(self.conn, signal_id)
@@ -3193,7 +3220,11 @@ class ExecutionManager:
                 block_reason = "missing_protection" if missing_protection else "stale_price"
             if risk <= 0:
                 risk = max((float(entry) * qty) if entry else qty, 1e-9)
-            kind = "confirmed" if filled_qty > 0 else ("in_flight" if sid in inflight_ids else "pending")
+            kind = (
+                "confirmed"
+                if filled_qty > 0
+                else ("in_flight" if sid in inflight_ids else "pending")
+            )
             self.sizer.book.add(
                 OpenPosition(
                     signal_id=sid,
@@ -3419,7 +3450,9 @@ class ExecutionManager:
         symbol_by_id: dict[str, str] = dict(self._symbol_by_signal)
         for pos in storage.list_open_positions(self.conn):
             sid = str(pos.get("signal_id") or "")
-            sym = signal_to_ccxt_symbol(str(pos.get("symbol") or "")) or str(pos.get("symbol") or "")
+            sym = signal_to_ccxt_symbol(str(pos.get("symbol") or "")) or str(
+                pos.get("symbol") or ""
+            )
             if sid and sym:
                 symbol_by_id.setdefault(sid, sym)
         for order in storage.list_open_orders(self.conn):
@@ -3427,7 +3460,9 @@ class ExecutionManager:
             if leg != "entry" and not leg.startswith("entry"):
                 continue
             sid = str(order.get("signal_id") or "")
-            sym = signal_to_ccxt_symbol(str(order.get("symbol") or "")) or str(order.get("symbol") or "")
+            sym = signal_to_ccxt_symbol(str(order.get("symbol") or "")) or str(
+                order.get("symbol") or ""
+            )
             if sid and sym:
                 symbol_by_id.setdefault(sid, sym)
         counts: dict[str, int] = {}
@@ -3594,7 +3629,10 @@ class ExecutionManager:
         info = markets.get(symbol) if isinstance(markets, dict) else None
         if info is not None:
             self.markets_cache.put_from_info(
-                venue=venue, market_type=market_type, info=info, source=f"{venue}.{market_type}.load_markets"
+                venue=venue,
+                market_type=market_type,
+                info=info,
+                source=f"{venue}.{market_type}.load_markets",
             )
             try:
                 self.markets_cache.save()

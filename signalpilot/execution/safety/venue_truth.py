@@ -185,9 +185,7 @@ def venue_stop_covers_position(
     """True/False when known; None when the venue stop list could not be fetched."""
     if position_qty <= tolerance:
         return True
-    covered = _venue_stop_qty_base(
-        adapter, symbol, side, position_qty, ref_price=ref_price
-    )
+    covered = _venue_stop_qty_base(adapter, symbol, side, position_qty, ref_price=ref_price)
     if covered is None:
         return None
     return covered + tolerance >= position_qty
@@ -407,13 +405,9 @@ def verify_position_stop_on_venue(
     if covered is True:
         return True
     if covered is None:
-        logger.warning(
-            "venue stop coverage UNKNOWN for %s; skipping repair this cycle", signal_id
-        )
+        logger.warning("venue stop coverage UNKNOWN for %s; skipping repair this cycle", signal_id)
         return False
-    if _entry_still_placing(
-        conn, signal_id, grace_seconds=float(safety.entry_grace_seconds)
-    ):
+    if _entry_still_placing(conn, signal_id, grace_seconds=float(safety.entry_grace_seconds)):
         logger.warning(
             "skip stop repair while entry still in grace signal=%s grace=%.0fs",
             signal_id,
@@ -519,9 +513,7 @@ def run_venue_stop_audit_cycle(
         if live:
             repair_streak[signal_id] = 0
             continue
-        if _entry_still_placing(
-            conn, signal_id, grace_seconds=float(safety.entry_grace_seconds)
-        ):
+        if _entry_still_placing(conn, signal_id, grace_seconds=float(safety.entry_grace_seconds)):
             logger.warning(
                 "skip stop repair while entry still in grace signal=%s grace=%.0fs",
                 signal_id,
@@ -647,9 +639,7 @@ def post_fill_stop_verification(
             from signalpilot.notify.telegram_lang import alert_lang_for_config
 
             lang = alert_lang_for_config(cfg)
-            text = tpl.render_stop_repair_failed(
-                signal_id=signal_id, symbol=symbol, lang=lang
-            )
+            text = tpl.render_stop_repair_failed(signal_id=signal_id, symbol=symbol, lang=lang)
             alerts.alert("stop_unverified", signal_id, text, extra="venue_truth_unknown")
         except Exception as exc:  # noqa: BLE001
             logger.warning("post-fill stop alert failed: %s", exc)
@@ -663,16 +653,12 @@ def post_fill_stop_verification(
             covered = _covered()
             if covered is True:
                 return True
-        logger.warning(
-            "post-fill stop coverage UNKNOWN for %s; not placing duplicate", signal_id
-        )
+        logger.warning("post-fill stop coverage UNKNOWN for %s; not placing duplicate", signal_id)
         _alert_unverified()
         return False
 
     # Confirmed missing: wait once for stop-list lag, re-check, then repair under lock.
-    if _entry_still_placing(
-        conn, signal_id, grace_seconds=float(cfg.safety.entry_grace_seconds)
-    ):
+    if _entry_still_placing(conn, signal_id, grace_seconds=float(cfg.safety.entry_grace_seconds)):
         logger.warning(
             "post-fill skip repair while entry still in grace signal=%s grace=%.0fs",
             signal_id,
@@ -691,9 +677,7 @@ def post_fill_stop_verification(
         _alert_unverified()
         return False
     info = (
-        manager._market_info(symbol, required=False)
-        if hasattr(manager, "_market_info")
-        else None
+        manager._market_info(symbol, required=False) if hasattr(manager, "_market_info") else None
     )
     with adapter_order_lock():
         covered = _covered()

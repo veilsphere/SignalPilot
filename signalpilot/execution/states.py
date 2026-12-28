@@ -39,8 +39,6 @@ class PositionState(StrEnum):
     error = "ERROR"
 
 
-TERMINAL_ORDER_STATES = frozenset(
-    {OrderState.filled, OrderState.cancelled, OrderState.rejected}
-)
+TERMINAL_ORDER_STATES = frozenset({OrderState.filled, OrderState.cancelled, OrderState.rejected})
 
 BLOCKING_ORDER_STATES = frozenset({OrderState.unknown, OrderState.submitting})

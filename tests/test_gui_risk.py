@@ -107,7 +107,9 @@ def test_get_risk_shows_current_values(client: TestClient, gui_root: Path) -> No
     assert 'value="isolated"' in text
 
 
-def test_post_saves_all_fields_preserves_mode_and_exchange(client: TestClient, gui_root: Path) -> None:
+def test_post_saves_all_fields_preserves_mode_and_exchange(
+    client: TestClient, gui_root: Path
+) -> None:
     cfg_path = gui_root / "configs" / "local.yaml"
     _write_risk_config(cfg_path)
     page = client.get("/risk")
@@ -223,9 +225,7 @@ def test_cross_margin_requires_confirm(client: TestClient, gui_root: Path) -> No
 
 
 @patch("signalpilot.gui.routes.BotController")
-def test_running_trader_reload(
-    mock_cls: MagicMock, client: TestClient, gui_root: Path
-) -> None:
+def test_running_trader_reload(mock_cls: MagicMock, client: TestClient, gui_root: Path) -> None:
     cfg_path = gui_root / "configs" / "local.yaml"
     _write_risk_config(cfg_path)
     arm = gui_root / "data" / "live_start_armed"
@@ -353,7 +353,9 @@ def test_reload_running_trader_helper(gui_root: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(ctl, "stop", stop)
     monkeypatch.setattr(ctl, "start", start)
 
-    assert ctl.reload_running_trader(gui_root / "configs" / "local.yaml", mode=Mode.live) == "reloaded"
+    assert (
+        ctl.reload_running_trader(gui_root / "configs" / "local.yaml", mode=Mode.live) == "reloaded"
+    )
     assert arm.is_file()
 
     state["running"] = False

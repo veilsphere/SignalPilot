@@ -95,15 +95,16 @@ def test_analytics_ignores_client_supplied_db_path(gui_root: Path) -> None:
         conn = storage.connect(app_db)
         tables = {
             row[0]
-            for row in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table'"
-            ).fetchall()
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         conn.close()
         assert "orders" in tables
 
 
-@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores chmod; cannot make dir unwritable")
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root ignores chmod; cannot make dir unwritable",
+)
 def test_setup_save_unwritable_config_redirects(gui_root: Path) -> None:
     from tests.gui_login_helpers import csrf_from_html
 
@@ -138,4 +139,3 @@ def test_setup_save_unwritable_config_redirects(gui_root: Path) -> None:
             assert "Internal Server Error" not in shown.text
         finally:
             cfg_dir.chmod(0o755)
-

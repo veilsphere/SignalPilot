@@ -69,7 +69,10 @@ def test_css_defines_light_and_dark_surface_tokens(client: TestClient) -> None:
     assert "var(--sp-bg)" in text
     assert "var(--hero-bg)" in text
     assert "var(--pro-hero-bg)" in text
-    assert "radial-gradient(ellipse at 45% 0, var(--shell-glow), transparent 60%), var(--sp-bg)" in text
+    assert (
+        "radial-gradient(ellipse at 45% 0, var(--shell-glow), transparent 60%), var(--sp-bg)"
+        in text
+    )
     # Dark alert styling must not be forced onto the pro/simple shells in light mode.
     assert ".sp-pro-shell .alert" not in text
     assert ".sp-simple-shell .alert" not in text

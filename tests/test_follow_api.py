@@ -36,12 +36,18 @@ def _sig(**kwargs: object) -> NormalizedSignal:
     return NormalizedSignal(**base)
 
 
-def _paper_mgr(tmp_path: Path, *, follow_api: bool, **overrides: object) -> tuple[ExecutionManager, PaperBroker]:
+def _paper_mgr(
+    tmp_path: Path, *, follow_api: bool, **overrides: object
+) -> tuple[ExecutionManager, PaperBroker]:
     payload = {
         "mode": "paper",
         "signals": {"follow_api": follow_api, "max_age_seconds": 300},
         "recovery": {"block_entries_until_reconciled": True},
-        "risk": {"max_concurrent_positions": 10, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 2.0},
+        "risk": {
+            "max_concurrent_positions": 10,
+            "max_positions_per_symbol": 1,
+            "max_portfolio_risk_pct": 2.0,
+        },
         "entry": {"type": "market", "max_slippage_pct": 1.0},
     }
     payload.update(overrides)
@@ -68,7 +74,10 @@ def test_default_off_preserves_age_and_allowlist_skips() -> None:
     stale = _sig(created_at=now - timedelta(seconds=400), strategy_id="keep")
     denied = _sig(created_at=now, strategy_id="other")
     assert apply_filters(stale, cfg, now=now, operator_mode=Mode.live).reason == "too_old"
-    assert apply_filters(denied, cfg, now=now, operator_mode=Mode.live).reason == "strategy_not_allowed"
+    assert (
+        apply_filters(denied, cfg, now=now, operator_mode=Mode.live).reason
+        == "strategy_not_allowed"
+    )
 
 
 def test_follow_api_on_bypasses_age_and_local_metadata_filters() -> None:
@@ -90,7 +99,10 @@ def test_follow_api_on_bypasses_age_and_local_metadata_filters() -> None:
         sl=None,
         tps=[],
     )
-    assert apply_filters(denied, cfg, now=now, operator_mode=Mode.live).reason == "strategy_not_allowed"
+    assert (
+        apply_filters(denied, cfg, now=now, operator_mode=Mode.live).reason
+        == "strategy_not_allowed"
+    )
     # Soft metadata (age / score / missing SL-TP) is still bypassed when strategy is allowed.
     stale = _sig(
         created_at=now - timedelta(seconds=400),
@@ -129,7 +141,11 @@ def test_follow_api_capital_caps_and_kills_still_bind(tmp_path: Path) -> None:
     tight, _ = _paper_mgr(
         tmp_path / "caps",
         follow_api=True,
-        risk={"max_concurrent_positions": 1, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 0.01},
+        risk={
+            "max_concurrent_positions": 1,
+            "max_positions_per_symbol": 1,
+            "max_portfolio_risk_pct": 0.01,
+        },
     )
     tight.mark_reconciled()
     tight.start()
@@ -207,7 +223,8 @@ def test_follow_api_close_and_manual_close_flatten_promptly(tmp_path: Path) -> N
     open_legs = [
         o
         for o in storage.list_open_orders(mgr.conn)
-        if o.get("signal_id") == "s-live" and str(o.get("status") or "").lower() in {"open", "new", "submitted"}
+        if o.get("signal_id") == "s-live"
+        and str(o.get("status") or "").lower() in {"open", "new", "submitted"}
     ]
     assert open_legs == []
 
@@ -258,7 +275,11 @@ def test_follow_api_rechecks_sticky_too_old_skip(tmp_path: Path) -> None:
     """A live-channel too_old skip must be retried after follow_api is turned on."""
     now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
     stale_at = now - timedelta(seconds=400)
-    signal = _sig(id="stale-live", created_at=stale_at, raw={"id": "stale-live", "source": "library_signal_active"})
+    signal = _sig(
+        id="stale-live",
+        created_at=stale_at,
+        raw={"id": "stale-live", "source": "library_signal_active"},
+    )
     conn = storage.connect(tmp_path / "skip.db")
     storage.init_schema(conn)
 
@@ -304,7 +325,6 @@ def test_follow_api_keeps_denylist_sticky(tmp_path: Path) -> None:
     second = poller.process_signal(signal, now=now)
     assert second == []
     conn.close()
-
 
 
 def test_follow_api_unknown_order_does_not_freeze_other_signals(tmp_path: Path) -> None:
@@ -354,7 +374,6 @@ def test_follow_api_off_unknown_order_still_freezes_others(tmp_path: Path) -> No
     assert other["reason"] == "unknown_orders_pending_reconcile"
 
 
-
 def test_kucoin_business_errors_are_definite_rejects() -> None:
     from signalpilot.execution.venue_reject import is_definite_venue_reject
 
@@ -365,7 +384,9 @@ def test_kucoin_business_errors_are_definite_rejects() -> None:
 
 
 def test_follow_api_requires_price_near_entry_even_before_five_minutes(tmp_path: Path) -> None:
-    mgr, broker = _paper_mgr(tmp_path / "near", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15})
+    mgr, broker = _paper_mgr(
+        tmp_path / "near", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15}
+    )
     broker.max_slippage_pct = 0.15
     mgr.mark_reconciled()
     mgr.start()
@@ -404,7 +425,9 @@ def test_follow_api_prefers_entry_zone_over_slippage(tmp_path: Path) -> None:
 
 
 def test_follow_api_after_five_minutes_enters_only_if_still_near(tmp_path: Path) -> None:
-    mgr, broker = _paper_mgr(tmp_path / "age", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15})
+    mgr, broker = _paper_mgr(
+        tmp_path / "age", follow_api=True, entry={"type": "market", "max_slippage_pct": 0.15}
+    )
     broker.max_slippage_pct = 0.15
     mgr.mark_reconciled()
     mgr.start()
@@ -431,7 +454,11 @@ def test_follow_api_counts_unfilled_entry_orders_toward_caps(tmp_path: Path) -> 
     mgr, _broker = _paper_mgr(
         tmp_path / "unfilled",
         follow_api=True,
-        risk={"max_concurrent_positions": 1, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 2.0},
+        risk={
+            "max_concurrent_positions": 1,
+            "max_positions_per_symbol": 1,
+            "max_portfolio_risk_pct": 2.0,
+        },
     )
     mgr.mark_reconciled()
     mgr.start()
@@ -496,9 +523,7 @@ def test_follow_api_clamps_api_risk_to_portfolio_cap(tmp_path: Path) -> None:
     # 5% API risk on 10k with a 5% stop is too large vs a 2% portfolio cap.
     # Default policy is strict reject; REDUCE_TO_FIT is a separate paper opt-in.
     big = _sig(id="clamp-live", account_risk_pct=5.0, entry=100.0, sl=95.0, initial_sl=95.0)
-    result = sizer.plan_entry(
-        big, equity=10_000.0, follow_api=True, max_portfolio_risk_pct=2.0
-    )
+    result = sizer.plan_entry(big, equity=10_000.0, follow_api=True, max_portfolio_risk_pct=2.0)
     assert result.ok is False, result
     assert result.reject_reason in {"max_portfolio_risk_pct", "max_total_open_risk"}
     fitted = sizer.plan_entry(

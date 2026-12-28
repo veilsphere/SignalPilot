@@ -56,7 +56,7 @@ def test_mobile_nav_css_and_js_assets() -> None:
     assert "overflow-x: hidden" in css
     assert "inset-inline-start: -110%" in css
     assert ".sidebar.sp-sidebar.is-open" in css
-    assert 'overflow-x: clip' not in css.split("@media (max-width: 900px)")[1].split("@media")[0]
+    assert "overflow-x: clip" not in css.split("@media (max-width: 900px)")[1].split("@media")[0]
     assert "sp-nav-toggle" in css
     assert "function initNavDrawer" in js
     assert 'sidebar.classList.add("is-open")' in js

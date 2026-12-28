@@ -108,7 +108,9 @@ def _seed(conn) -> None:
     )
 
 
-def test_orders_page_renders_rich_fields_and_leftover(gui_client: TestClient, gui_root: Path) -> None:
+def test_orders_page_renders_rich_fields_and_leftover(
+    gui_client: TestClient, gui_root: Path
+) -> None:
     conn = storage.connect(gui_root / "data" / "signalpilot.db")
     _seed(conn)
     conn.close()
@@ -160,6 +162,7 @@ def test_overview_open_order_count_unchanged(gui_client: TestClient, gui_root: P
     assert partial.status_code == 200
     assert "mtbreject1" not in partial.text
     assert t("order_explain_leftover", "en") not in partial.text
+
 
 def test_partial_fill_uses_filled_not_qty_decimal() -> None:
     from signalpilot.gui.orders_view import reason_keys

@@ -33,7 +33,11 @@ def fetch_header_tickers(*, force: bool = False) -> list[dict[str, Any]]:
     global _cache
     with _lock:  # one in-flight refresh; concurrent requests reuse its result
         now = time.monotonic()
-        if _cache is not None and (now - _cache[0]) < _cache[2] and not (force and _cache[2] == _CACHE_TTL):
+        if (
+            _cache is not None
+            and (now - _cache[0]) < _cache[2]
+            and not (force and _cache[2] == _CACHE_TTL)
+        ):
             return _cache[1]
         out, ttl = _fetch()
         _cache = (now, out, ttl)

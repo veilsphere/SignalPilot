@@ -64,12 +64,12 @@ def test_troubleshooting_detects_evidence_and_redacts_secrets(tmp_path: Path) ->
         conn.execute(
             "INSERT INTO processed_signals "
             "(id, first_seen_at, last_seen_at, last_status, raw_hash, skip_reason, symbol, side) "
-            "VALUES (?, '2026-12-28T07:00:00Z', '2026-12-28T07:00:00Z', ?, 'h', ?, 'ETH/USDT', 'buy')",
+            "VALUES (?, '2026-12-28T07:00:00Z', '2026-12-28T07:00:00Z', ?, 'h', ?, 'ETH/USDT', 'buy')",  # noqa: E501
             (sid, st, rsn),
         )
     conn.execute(
         "INSERT INTO orders "
-        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "
+        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "  # noqa: E501
         "VALUES ('cid1', 's9', 'entry', 'ETH/USDT', 'buy', 'rejected', 1.0, 0.0, 1550.0, "
         "'2026-12-28T07:01:00Z', '2026-12-28T07:01:00Z')"
     )

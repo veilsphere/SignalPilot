@@ -64,7 +64,12 @@ def test_01_02_new_and_duplicate_signal_idempotency(tmp_path: Path) -> None:
     """Scenarios 1 & 2: new signal recorded once; duplicate never creates duplicate order."""
     conn = _conn(tmp_path)
     storage.upsert_processed(
-        conn, signal_id="sig-001", status="active", raw_hash="hash-1", symbol="ETH/USDT", side="long"
+        conn,
+        signal_id="sig-001",
+        status="active",
+        raw_hash="hash-1",
+        symbol="ETH/USDT",
+        side="long",
     )
     assert storage.get_processed(conn, "sig-001") is not None
 
@@ -84,7 +89,8 @@ def test_01_02_new_and_duplicate_signal_idempotency(tmp_path: Path) -> None:
 
 
 def test_03_04_expired_and_modified_signal(tmp_path: Path) -> None:
-    """Scenarios 3 & 4: expired signal emits ENTRY_EXPIRED (unfilled); modified signal updates state."""
+    """Scenarios 3 & 4: expired signal emits ENTRY_EXPIRED (unfilled); modified signal updates
+    state."""
     conn = _conn(tmp_path)
     record_event(conn, "ENTRY_EXPIRED", _expiry_event("sig-exp-1"), execution_mode="live")
     sent: list[dict] = []
@@ -258,20 +264,19 @@ def test_11_12_13_14_partial_fill_cancel_reject_and_reconcile(tmp_path: Path) ->
     # 12 & 13. Cancelled order & exchange rejection persisted accurately
     conn.execute(
         "INSERT INTO orders "
-        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "
+        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "  # noqa: E501
         "VALUES ('c-can', 'sig-can-1', 'entry', 'ETH/USDT', 'buy', 'cancelled', 1.0, 0.0, 1550.0, "
         "'2026-12-28T07:05:00Z', '2026-12-28T07:05:00Z')"
     )
     conn.execute(
         "INSERT INTO orders "
-        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "
+        "(client_order_id, signal_id, leg, symbol, side, status, qty, filled, price, created_at, updated_at) "  # noqa: E501
         "VALUES ('c-rej', 'sig-rej-1', 'entry', 'ETH/USDT', 'buy', 'rejected', 1.0, 0.0, 1550.0, "
         "'2026-12-28T07:06:00Z', '2026-12-28T07:06:00Z')"
     )
     conn.commit()
     statuses = {
-        r[0]: r[1]
-        for r in conn.execute("SELECT client_order_id, status FROM orders").fetchall()
+        r[0]: r[1] for r in conn.execute("SELECT client_order_id, status FROM orders").fetchall()
     }
     assert statuses["c-can"] == "cancelled"
     assert statuses["c-rej"] == "rejected"

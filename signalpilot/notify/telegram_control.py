@@ -80,4 +80,3 @@ class ManagerExecutionControl:
             source=source,
             manager=self._manager,
         )
-

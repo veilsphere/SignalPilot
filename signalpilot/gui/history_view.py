@@ -29,9 +29,9 @@ def closed_positions_page(
     marks = ",".join("?" for _ in _OPEN_STATUSES)
     where = f"LOWER(COALESCE(p.status,'')) NOT IN ({marks})"
     total = int(
-        conn.execute(
-            f"SELECT COUNT(*) FROM positions p WHERE {where}", _OPEN_STATUSES
-        ).fetchone()[0]
+        conn.execute(f"SELECT COUNT(*) FROM positions p WHERE {where}", _OPEN_STATUSES).fetchone()[
+            0
+        ]
     )
     page, _pages, offset = page_bounds(page=page, page_size=page_size, total=total)
     cur = conn.execute(
@@ -57,9 +57,7 @@ def closed_positions_page(
         r["icon_url"] = icon_url(str(r.get("symbol") or ""))
         rows.append(r)
     summary = history_pnl_summary(conn, rows)
-    pnl_map = summary.get("by_signal") or pnl_by_signal(
-        conn, [str(r["signal_id"]) for r in rows]
-    )
+    pnl_map = summary.get("by_signal") or pnl_by_signal(conn, [str(r["signal_id"]) for r in rows])
     for r in rows:
         r["exchange_pnl"] = pnl_map.get(str(r["signal_id"]))
     pager = build_pager_context(

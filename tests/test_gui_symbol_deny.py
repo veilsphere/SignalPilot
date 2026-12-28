@@ -61,7 +61,7 @@ def test_filters_and_home_show_denylist_editor(client: TestClient) -> None:
         / "templates"
         / "simple_account.html"
     )
-    assert 'partials/symbol_deny.html' in account.read_text(encoding="utf-8")
+    assert "partials/symbol_deny.html" in account.read_text(encoding="utf-8")
 
 
 def test_add_and_remove_persist_in_local_yaml(client: TestClient, gui_root: Path) -> None:

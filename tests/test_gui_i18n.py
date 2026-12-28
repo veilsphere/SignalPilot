@@ -132,9 +132,7 @@ def test_accept_language_sets_cookie_on_first_visit(gui_root: Path) -> None:
         default_lang="en",
     )
     with TestClient(app) as fresh:
-        r = fresh.get(
-            "/", headers={"Accept-Language": "tr-TR,tr;q=0.9"}, follow_redirects=False
-        )
+        r = fresh.get("/", headers={"Accept-Language": "tr-TR,tr;q=0.9"}, follow_redirects=False)
         assert r.status_code == 303
         assert fresh.cookies.get("lang") == "tr"
         login = fresh.get("/login")
@@ -146,9 +144,7 @@ def test_translations_fallback_and_trading_terms() -> None:
     assert "stop-loss" in t("tip_stop_loss", "en").lower() or "Stop-loss" in t(
         "tip_stop_loss", "en"
     )
-    assert "leverage" in t("risk_leverage", "de").lower() or "Hebel" in t(
-        "risk_leverage", "de"
-    )
+    assert "leverage" in t("risk_leverage", "de").lower() or "Hebel" in t("risk_leverage", "de")
     # Unknown key returns key itself after fallback miss.
     assert t("___missing___", "en") == "___missing___"
 
@@ -203,6 +199,7 @@ def test_fa_user_panel_nav_strings(client: TestClient) -> None:
     assert "Performance" not in page.text
     assert ">UNKNOWN<" not in page.text
 
+
 def test_nav_unknown_is_localized_not_status_token() -> None:
     """The /system/unknown page is real; the sidebar must not show the raw UNKNOWN status."""
     for code in SUPPORTED_LOCALES:
@@ -216,7 +213,9 @@ def test_nav_unknown_is_localized_not_status_token() -> None:
         assert heading != "UNKNOWN", f"{code} panel_heading_unknown still uses the raw status token"
         assert heading != "UNKNOWN orders", f"{code} panel_heading_unknown is still untranslated"
         assert unresolved != "UNKNOWN", f"{code} unknown_unresolved still uses the raw status token"
-        assert unresolved != "Unresolved UNKNOWN", f"{code} unknown_unresolved is still untranslated"
+        assert unresolved != "Unresolved UNKNOWN", (
+            f"{code} unknown_unresolved is still untranslated"
+        )
     assert t("nav_unknown", "en") == "Needs review"
     assert t("nav_unknown", "fa") == "نیاز به بررسی"
     assert t("panel_heading_unknown", "en") == "Unconfirmed orders"
@@ -237,4 +236,3 @@ def test_fa_dashboard_copy_is_translated() -> None:
         en = t(key, "en")
         assert fa != en, key
         assert fa
-

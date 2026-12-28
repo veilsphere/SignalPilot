@@ -93,9 +93,15 @@ class Clock:
 
 def _sig(sid: str = "s1", **kw: Any) -> NormalizedSignal:
     base: dict[str, Any] = {
-        "id": sid, "symbol": "BTCUSDT", "side": "long", "entry": 100.0, "sl": 95.0,
-        "tps": [TakeProfitLevel(price=105.0)], "status": "open",
-        "created_at": datetime.now(UTC), "raw": {"id": sid},
+        "id": sid,
+        "symbol": "BTCUSDT",
+        "side": "long",
+        "entry": 100.0,
+        "sl": 95.0,
+        "tps": [TakeProfitLevel(price=105.0)],
+        "status": "open",
+        "created_at": datetime.now(UTC),
+        "raw": {"id": sid},
     }
     base.update(kw)
     return NormalizedSignal(**base)
@@ -106,13 +112,15 @@ def _closed(sid: str = "s1", status: str = "closed", reason: str = "tp") -> Norm
 
 
 def _cfg(tmp_path: Path, **exits: Any):  # type: ignore[no-untyped-def]
-    return load_config(overrides={
-        "mode": "paper",
-        "data_dir": str(tmp_path / "data"),
-        "exchange": {"market_type": "usdt_swap"},
-        "exits": {"honor_site_close": True, **exits},
-        "recovery": {"block_entries_until_reconciled": False},
-    })
+    return load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            "exchange": {"market_type": "usdt_swap"},
+            "exits": {"honor_site_close": True, **exits},
+            "recovery": {"block_entries_until_reconciled": False},
+        }
+    )
 
 
 @pytest.fixture
@@ -131,12 +139,30 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-unt
 
 
 def _open(mgr: ExecutionManager, sid: str = "s1", qty: float = 1.0) -> None:
-    storage.upsert_position(mgr.conn, signal_id=sid, symbol="BTC/USDT", side="long", qty=qty,
-                            entry_price=100.0, status="open", has_stop=True)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id=sid,
+        symbol="BTC/USDT",
+        side="long",
+        qty=qty,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
     for cid, leg, price in ((f"{sid}-sl", "sl", 95.0), (f"{sid}-tp1", "tp1", 105.0)):
-        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e-" + cid,
-                             signal_id=sid, leg=leg, symbol="BTC/USDT", side="sell",
-                             status="open", qty=qty, filled=0.0, price=price)
+        storage.upsert_order(
+            mgr.conn,
+            client_order_id=cid,
+            exchange_order_id="e-" + cid,
+            signal_id=sid,
+            leg=leg,
+            symbol="BTC/USDT",
+            side="sell",
+            status="open",
+            qty=qty,
+            filled=0.0,
+            price=price,
+        )
 
 
 def _legs(mgr: ExecutionManager, sid: str) -> set[str]:
@@ -148,6 +174,7 @@ def _audits(mgr: ExecutionManager) -> list[str]:
 
 
 # -- debounce ------------------------------------------------------------------------------
+
 
 def test_one_closed_poll_is_not_enough_two_are(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
@@ -223,6 +250,7 @@ def test_confirm_polls_one_does_not_close_without_second_poll(tmp_path, monkeypa
 
 # -- outage / missing ------------------------------------------------------------------------
 
+
 def test_api_outage_is_never_a_close(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
     _open(mgr)
@@ -266,8 +294,15 @@ def test_missing_then_explicit_closed_twice_closes(env) -> None:  # type: ignore
 def test_poller_disappearance_routes_to_watch_not_close(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
     _open(mgr)
-    storage.upsert_processed(mgr.conn, signal_id="s1", status="open", raw_hash="h",
-                             skip_reason=None, symbol="BTCUSDT", side="long")
+    storage.upsert_processed(
+        mgr.conn,
+        signal_id="s1",
+        status="open",
+        raw_hash="h",
+        skip_reason=None,
+        symbol="BTCUSDT",
+        side="long",
+    )
     mtb.pages = [SignalListPage(items=[], raw_items=[], has_more=False)]
     mtb.status["s1"] = "open"
     events: list[Any] = []
@@ -281,6 +316,7 @@ def test_poller_disappearance_routes_to_watch_not_close(env) -> None:  # type: i
 
 
 # -- per signal / idempotent --------------------------------------------------------------
+
 
 def test_netted_symbol_only_reduces_that_signal(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
@@ -316,11 +352,22 @@ def test_idempotent_across_restart(env) -> None:  # type: ignore[no-untyped-def]
 
 # -- entries -----------------------------------------------------------------------------------
 
+
 def test_resting_entry_is_cancelled(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
-    storage.upsert_order(mgr.conn, client_order_id="s1-entry", exchange_order_id="e1",
-                         signal_id="s1", leg="entry", symbol="BTC/USDT", side="buy",
-                         status="open", qty=1.0, filled=0.0, price=99.0)
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id="s1-entry",
+        exchange_order_id="e1",
+        signal_id="s1",
+        leg="entry",
+        symbol="BTC/USDT",
+        side="buy",
+        status="open",
+        qty=1.0,
+        filled=0.0,
+        price=99.0,
+    )
     # cancelled/expired are not mirrored closes; manager cancels resting entries.
     assert mirror.observe(_closed("s1", status="cancelled", reason="manual"))["action"] == (
         "deferred_cancel_or_expire"
@@ -344,6 +391,7 @@ def test_closed_before_entry_is_never_entered(env) -> None:  # type: ignore[no-u
 
 
 # -- failures / halt / config -----------------------------------------------------------------
+
 
 def test_flatten_failure_keeps_protection_and_backs_off(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad, mirror, clock, mtb, sent = env
@@ -458,10 +506,21 @@ def test_dry_run_records_and_notifies_only(tmp_path, monkeypatch) -> None:  # ty
 
 def test_get_signal_reads_live_envelope(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     client = MtbClient(base_url="https://example.invalid/api/v1", api_key="x")
-    payload = {"ok": True, "server_time": "2026-12-02T09:00:00+00:00",
-               "signal": {"id": "fc351a95", "symbol": "PEPE/USDT", "side": "short",
-                          "status": "closed", "closed_at": "2026-12-02T09:00:00+00:00",
-                          "close_reason": "tp", "entry": 1.0, "sl": 1.1, "tps": []}}
+    payload = {
+        "ok": True,
+        "server_time": "2026-12-02T09:00:00+00:00",
+        "signal": {
+            "id": "fc351a95",
+            "symbol": "PEPE/USDT",
+            "side": "short",
+            "status": "closed",
+            "closed_at": "2026-12-02T09:00:00+00:00",
+            "close_reason": "tp",
+            "entry": 1.0,
+            "sl": 1.1,
+            "tps": [],
+        },
+    }
     monkeypatch.setattr(client, "request", lambda *a, **k: payload)
     sig = client.get_signal("fc351a95")
     assert sig.id == "fc351a95" and sig.status == "closed" and sig.close_reason == "tp"

@@ -193,8 +193,14 @@ def extract_from_market_info(info: MarketInfo) -> dict[str, str | None]:
     )
     if price is None and getattr(info, "price_precision", None) is not None:
         price = increment_string_from_precision(info.price_precision)
-    min_amount = increment_string(getattr(info, "min_amount", None)) if getattr(info, "min_amount", 0) else None
-    min_cost = increment_string(getattr(info, "min_cost", None)) if getattr(info, "min_cost", 0) else None
+    min_amount = (
+        increment_string(getattr(info, "min_amount", None))
+        if getattr(info, "min_amount", 0)
+        else None
+    )
+    min_cost = (
+        increment_string(getattr(info, "min_cost", None)) if getattr(info, "min_cost", 0) else None
+    )
     return {
         "amount_increment": amount,
         "price_increment": price,
@@ -210,7 +216,9 @@ def apply_increments_to_info(info: MarketInfo, extracted: dict[str, str | None])
     price = extracted.get("price_increment") or info.price_increment
     min_amount_s = extracted.get("min_amount")
     min_cost_s = extracted.get("min_cost")
-    amount_step = float(increment_from_raw(amount)) if increment_from_raw(amount) else info.amount_step
+    amount_step = (
+        float(increment_from_raw(amount)) if increment_from_raw(amount) else info.amount_step
+    )
     price_step = float(increment_from_raw(price)) if increment_from_raw(price) else info.price_step
     min_amount = float(increment_from_raw(min_amount_s) or 0) if min_amount_s else info.min_amount
     min_cost = float(increment_from_raw(min_cost_s) or 0) if min_cost_s else info.min_cost
@@ -218,8 +226,12 @@ def apply_increments_to_info(info: MarketInfo, extracted: dict[str, str | None])
         symbol=info.symbol,
         base=info.base,
         quote=info.quote,
-        amount_precision=increment_decimals(increment_from_raw(amount)) if increment_from_raw(amount) else info.amount_precision,
-        price_precision=increment_decimals(increment_from_raw(price)) if increment_from_raw(price) else info.price_precision,
+        amount_precision=increment_decimals(increment_from_raw(amount))
+        if increment_from_raw(amount)
+        else info.amount_precision,
+        price_precision=increment_decimals(increment_from_raw(price))
+        if increment_from_raw(price)
+        else info.price_precision,
         amount_step=amount_step,
         price_step=price_step,
         amount_increment=amount,
@@ -253,7 +265,9 @@ class CachedMarket:
     def has_price_increment(self) -> bool:
         return increment_from_raw(self.price_increment) is not None
 
-    def is_fresh(self, *, now: datetime | None = None, max_age: timedelta = DEFAULT_MAX_AGE) -> bool:
+    def is_fresh(
+        self, *, now: datetime | None = None, max_age: timedelta = DEFAULT_MAX_AGE
+    ) -> bool:
         fetched = _parse_iso(self.fetched_at)
         if fetched is None:
             return False
@@ -347,7 +361,9 @@ class MarketsCache:
                 continue
             if mark_unfresh:
                 # Snapshot is a seed, not a live fetch. Keep values, force refresh by age.
-                rec = CachedMarket(**{**asdict(rec), "fetched_at": rec.fetched_at or "1970-01-01T00:00:00Z"})
+                rec = CachedMarket(
+                    **{**asdict(rec), "fetched_at": rec.fetched_at or "1970-01-01T00:00:00Z"}
+                )
             self._markets[rec.key()] = rec
 
     def save(self) -> None:
@@ -358,7 +374,9 @@ class MarketsCache:
             "markets": [asdict(m) for m in sorted(self._markets.values(), key=lambda r: r.key())],
         }
         data = json.dumps(payload, indent=2, sort_keys=False) + "\n"
-        fd, tmp_name = tempfile.mkstemp(prefix="markets-cache-", suffix=".json", dir=str(self.path.parent))
+        fd, tmp_name = tempfile.mkstemp(
+            prefix="markets-cache-", suffix=".json", dir=str(self.path.parent)
+        )
         tmp = Path(tmp_name)
         try:
             import os
@@ -464,7 +482,9 @@ class MarketsCache:
         source = f"{venue}.{market_type}.load_markets"
         if not isinstance(markets, dict):
             return 0
-        return self.refresh_from_markets(markets, venue=venue, market_type=market_type, source=source)
+        return self.refresh_from_markets(
+            markets, venue=venue, market_type=market_type, source=source
+        )
 
     def ensure_market(
         self,
@@ -485,12 +505,18 @@ class MarketsCache:
         self.load()
         current = now or _utc_now()
         rec = self.get(venue, market_type, symbol)
-        if rec is not None and rec.is_fresh(now=current, max_age=max_age) and rec.has_amount_increment():
+        if (
+            rec is not None
+            and rec.is_fresh(now=current, max_age=max_age)
+            and rec.has_amount_increment()
+        ):
             return rec
         try:
             markets = loader()
         except Exception as exc:
-            logger.warning("markets cache refresh failed %s %s %s: %s", venue, market_type, symbol, exc)
+            logger.warning(
+                "markets cache refresh failed %s %s %s: %s", venue, market_type, symbol, exc
+            )
             return rec if rec is not None and rec.has_amount_increment() else None
         if isinstance(markets, dict):
             self.refresh_from_markets(

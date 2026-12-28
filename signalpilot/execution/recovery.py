@@ -203,8 +203,8 @@ def _repair_unprotected(
         logger.error("Unprotected spot position %s — alerting only", pos["signal_id"])
         return False
 
-    stop_price = entry * (1.0 - fallback / 100.0) if side == "long" else entry * (
-        1.0 + fallback / 100.0
+    stop_price = (
+        entry * (1.0 - fallback / 100.0) if side == "long" else entry * (1.0 + fallback / 100.0)
     )
     try:
         adapter.place_protective_stop(symbol, stop_side, qty, stop_price, reduce_only=True)

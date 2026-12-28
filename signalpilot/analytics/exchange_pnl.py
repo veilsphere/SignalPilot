@@ -228,9 +228,7 @@ def sync_exchange_pnl(
         return {"ok": False, "error": err}
 
 
-def match(
-    conn: sqlite3.Connection, *, window_s: float = 90.0, wide_window_s: float = 600.0
-) -> int:
+def match(conn: sqlite3.Connection, *, window_s: float = 90.0, wide_window_s: float = 600.0) -> int:
     """Two passes: nearest-first within ``window_s``; then a wider window that only
     accepts pairs that are the unique candidate on BOTH sides (no ambiguity)."""
     n = _match_pass(conn, window_s=window_s, unique_only=False)
@@ -298,9 +296,7 @@ def _match_pass(conn: sqlite3.Connection, *, window_s: float, unique_only: bool)
         for _d, sid, eid in candidates:
             sid_counts[sid] = sid_counts.get(sid, 0) + 1
             eid_counts[eid] = eid_counts.get(eid, 0) + 1
-        candidates = [
-            c for c in candidates if sid_counts[c[1]] == 1 and eid_counts[c[2]] == 1
-        ]
+        candidates = [c for c in candidates if sid_counts[c[1]] == 1 and eid_counts[c[2]] == 1]
     candidates.sort(key=lambda t: t[0])
     used_sid: set[str] = set()
     used_eid: set[str] = set()
@@ -381,9 +377,7 @@ def _empty_summary(*, synced: bool = False) -> dict[str, Any]:
     }
 
 
-def realized_summary(
-    conn: sqlite3.Connection, now: datetime | None = None
-) -> dict[str, Any]:
+def realized_summary(conn: sqlite3.Connection, now: datetime | None = None) -> dict[str, Any]:
     if not _table_exists(conn, "exchange_closed_positions"):
         return _empty_summary(synced=False)
     meta = _meta_get(conn)
@@ -409,9 +403,7 @@ def realized_summary(
     week_pnl = 0.0
     week_n = 0
     day_pnl = 0.0
-    today_start = now_dt.astimezone(UTC).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    today_start = now_dt.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     today_ms = int(today_start.timestamp() * 1000)
     series: list[dict[str, Any]] = []
     cum = 0.0

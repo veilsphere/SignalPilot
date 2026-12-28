@@ -364,9 +364,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     for col in ("category", "actor", "source"):
         if col not in acols:
             conn.execute(f"ALTER TABLE risk_audit ADD COLUMN {col} TEXT")
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_risk_audit_id ON risk_audit(id DESC)"
-    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_risk_audit_id ON risk_audit(id DESC)")
     cur = conn.execute("PRAGMA table_info(mtb_feedback_outbox)")
     fcols = {row[1] for row in cur.fetchall()}
     if "execution_mode" not in fcols:
@@ -423,7 +421,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_decision_snapshots_signal ON decision_snapshots(signal_id)"
     )
     conn.execute(
-        "CREATE INDEX IF NOT EXISTS idx_decision_snapshots_created ON decision_snapshots(created_at DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_decision_snapshots_created ON decision_snapshots(created_at DESC)"  # noqa: E501
     )
     conn.commit()
 
@@ -443,7 +441,7 @@ def record_emergency_trigger(
     init_schema(conn)
     try:
         conn.execute(
-            "INSERT INTO emergency_triggers (trigger_key, level, reason, fired_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO emergency_triggers (trigger_key, level, reason, fired_at) VALUES (?, ?, ?, ?)",  # noqa: E501
             (trigger_key, level, reason, _utc_now_iso()),
         )
         conn.commit()
@@ -674,9 +672,7 @@ def upsert_processed(
     return False, content_changed
 
 
-def should_skip_unchanged(
-    conn: sqlite3.Connection, signal_id: str, raw_hash: str
-) -> str | None:
+def should_skip_unchanged(conn: sqlite3.Connection, signal_id: str, raw_hash: str) -> str | None:
     """If previously skipped with the same payload hash, return the reason.
 
     Transient execution failures are not sticky: the same payload may be
@@ -1202,18 +1198,14 @@ def upsert_order(
     conn.commit()
 
 
-def get_order_by_client_id(
-    conn: sqlite3.Connection, client_order_id: str
-) -> dict[str, Any] | None:
+def get_order_by_client_id(conn: sqlite3.Connection, client_order_id: str) -> dict[str, Any] | None:
     cur = conn.execute("SELECT * FROM orders WHERE client_order_id = ?", (client_order_id,))
     row = cur.fetchone()
     return dict(row) if row else None
 
 
 def list_open_orders(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    cur = conn.execute(
-        "SELECT * FROM orders WHERE status IN ('open', 'partial', 'new', 'created')"
-    )
+    cur = conn.execute("SELECT * FROM orders WHERE status IN ('open', 'partial', 'new', 'created')")
     return [dict(r) for r in cur.fetchall()]
 
 
@@ -1553,7 +1545,8 @@ def move_queue_to_dlq(
     now = _utc_now_iso()
     conn.execute(
         """
-        INSERT INTO signal_dlq (signal_id, idempotency_key, payload_json, error_reason, attempts, moved_at)
+        INSERT INTO signal_dlq
+        (signal_id, idempotency_key, payload_json, error_reason, attempts, moved_at)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         (signal_id, idempotency_key, payload_json, error_reason, attempts, now),
@@ -1623,7 +1616,8 @@ def append_state_transition(
     init_schema(conn)
     conn.execute(
         """
-        INSERT INTO state_transitions (entity_type, entity_id, from_state, to_state, detail, created_at)
+        INSERT INTO state_transitions
+        (entity_type, entity_id, from_state, to_state, detail, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
         (entity_type, entity_id, from_state, to_state, detail, _utc_now_iso()),
@@ -1811,9 +1805,7 @@ def list_pending_lifecycle_feedback(
     return [dict(r) for r in cur.fetchall()]
 
 
-def get_feedback_by_event_id(
-    conn: sqlite3.Connection, event_id: str
-) -> dict[str, Any] | None:
+def get_feedback_by_event_id(conn: sqlite3.Connection, event_id: str) -> dict[str, Any] | None:
     init_schema(conn)
     row = conn.execute(
         "SELECT * FROM mtb_feedback_outbox WHERE event_id = ?",
@@ -1857,9 +1849,7 @@ def schedule_feedback_retry(
     conn.commit()
 
 
-def list_orders_for_signal(
-    conn: sqlite3.Connection, signal_id: str
-) -> list[dict[str, Any]]:
+def list_orders_for_signal(conn: sqlite3.Connection, signal_id: str) -> list[dict[str, Any]]:
     cur = conn.execute(
         "SELECT * FROM orders WHERE signal_id = ? ORDER BY created_at ASC",
         (signal_id,),

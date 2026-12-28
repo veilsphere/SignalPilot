@@ -152,10 +152,7 @@ def close_open_signal(
         if local_manager is not None and local_manager.trade_alerts is not None:
             pos = storage.get_position(conn, sid) or {}
             sym = str(
-                local_manager._symbol_by_signal.get(sid)
-                or pos.get("symbol")
-                or signal.symbol
-                or ""
+                local_manager._symbol_by_signal.get(sid) or pos.get("symbol") or signal.symbol or ""
             )
             try:
                 local_manager._trade_alert_position_closed(
@@ -177,7 +174,6 @@ def close_open_signal(
         reason=None if result.get("ok") else (str(reason) if reason else "close_failed"),
     )
     return result
-
 
 
 def _open_trade_ids(conn: sqlite3.Connection) -> list[str]:

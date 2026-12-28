@@ -22,6 +22,7 @@ def test_icon_slug_uses_vendored_svg_and_generic_fallback() -> None:
     assert icon_slug("BTC/USDT") == "btc"
     assert icon_slug("XBT/USDT") == "btc"
     from signalpilot.gui.symbol_icons import ICONS_DIR
+
     assert (ICONS_DIR / "btc.svg").is_file()
     # PEPE is not in the vendored upstream set — honest generic fallback.
     assert icon_slug("PEPE/USDT") == GENERIC_SLUG
@@ -62,12 +63,12 @@ def test_build_signal_cards_exposes_real_fields_and_icon(tmp_path: Path) -> None
         payload_json=payload,
     )
     conn.execute(
-        "INSERT INTO positions (signal_id, symbol, side, qty, entry_price, status, has_stop, updated_at) "
+        "INSERT INTO positions (signal_id, symbol, side, qty, entry_price, status, has_stop, updated_at) "  # noqa: E501
         "VALUES ('sig-eth', 'ETH/USDT', 'long', 0.25, 3001, 'open', 1, '2026-12-01T10:00:00+00:00')"
     )
     conn.execute(
         "INSERT INTO orders (client_order_id, signal_id, symbol, side, status, qty, filled, price, "
-        "leg, created_at, updated_at) VALUES ('c1', 'sig-eth', 'ETH/USDT', 'buy', 'filled', 0.25, 0.25, "
+        "leg, created_at, updated_at) VALUES ('c1', 'sig-eth', 'ETH/USDT', 'buy', 'filled', 0.25, 0.25, "  # noqa: E501
         "3001, 'entry', '2026-12-01T10:00:00+00:00', '2026-12-01T10:00:00+00:00')"
     )
     conn.commit()

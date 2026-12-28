@@ -215,5 +215,9 @@ def build_performance_view(
         total_loss=total_loss,
         account_scope=f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}",
         as_of=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        pnl_available=bool(exchange_synced and has_history and (pnl_series_json is not None or session_pnl is not None)),
+        pnl_available=bool(
+            exchange_synced
+            and has_history
+            and (pnl_series_json is not None or session_pnl is not None)
+        ),
     )

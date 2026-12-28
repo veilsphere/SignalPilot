@@ -32,17 +32,32 @@ def test_signal_feed_rows_with_position_and_orders(tmp_path: Path) -> None:
     conn = _conn(tmp_path)
     conn.execute(
         "INSERT INTO processed_signals(id, last_status, symbol, side, first_seen_at, last_seen_at) "
-        "VALUES ('s1', 'open', 'BTC/USDT', 'long', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+        "VALUES ('s1', 'open', 'BTC/USDT', 'long', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"  # noqa: E501
     )
     conn.commit()
     storage.upsert_position(
-        conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=1.0,
-        entry_price=100.0, status="closed", has_stop=False,
+        conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="closed",
+        has_stop=False,
     )
     for cid, leg, status in (("e1", "entry", "filled"), ("x1", "sl", "open")):
         storage.upsert_order(
-            conn, client_order_id=cid, exchange_order_id=None, signal_id="s1", leg=leg,
-            symbol="BTC/USDT", side="buy", status=status, qty=1.0, filled=1.0, price=100.0,
+            conn,
+            client_order_id=cid,
+            exchange_order_id=None,
+            signal_id="s1",
+            leg=leg,
+            symbol="BTC/USDT",
+            side="buy",
+            status=status,
+            qty=1.0,
+            filled=1.0,
+            price=100.0,
         )
     rows = storage.fetch_signal_feed_rows(conn, limit=10)
     assert len(rows) == 1
@@ -66,12 +81,27 @@ def test_guardian_fetch_error_is_not_treated_as_sl_removed(tmp_path: Path) -> No
 
     conn = _conn(tmp_path)
     storage.upsert_position(
-        conn, signal_id="g1", symbol="BTC/USDT", side="long", qty=1.0,
-        entry_price=100.0, status="protected", has_stop=True,
+        conn,
+        signal_id="g1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="protected",
+        has_stop=True,
     )
     storage.upsert_order(
-        conn, client_order_id="g1-sl", exchange_order_id="ex1", signal_id="g1", leg="sl",
-        symbol="BTC/USDT", side="sell", status="open", qty=1.0, filled=0.0, price=95.0,
+        conn,
+        client_order_id="g1-sl",
+        exchange_order_id="ex1",
+        signal_id="g1",
+        leg="sl",
+        symbol="BTC/USDT",
+        side="sell",
+        status="open",
+        qty=1.0,
+        filled=0.0,
+        price=95.0,
     )
 
     class _Flaky:
@@ -91,7 +121,7 @@ def test_guardian_fetch_error_is_not_treated_as_sl_removed(tmp_path: Path) -> No
 def test_queue_claim_is_conditional(tmp_path: Path) -> None:
     conn = _conn(tmp_path)
     conn.execute(
-        "INSERT INTO signal_queue(signal_id, idempotency_key, payload_json, received_at, updated_at) "
+        "INSERT INTO signal_queue(signal_id, idempotency_key, payload_json, received_at, updated_at) "  # noqa: E501
         "VALUES ('q1', 'idem-q1', '{}', '2026-12-01', '2026-12-01')"
     )
     conn.commit()

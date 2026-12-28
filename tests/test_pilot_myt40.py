@@ -25,9 +25,15 @@ def test_limit_traded_through_short_and_long() -> None:
 
 
 def test_unrealized_profit_r() -> None:
-    assert p40.unrealized_profit_r(side="short", entry=100.0, mark=95.0, initial_sl=110.0) == pytest.approx(0.5)
-    assert p40.unrealized_profit_r(side="long", entry=100.0, mark=105.0, initial_sl=90.0) == pytest.approx(0.5)
-    assert p40.unrealized_profit_r(side="long", entry=100.0, mark=99.0, initial_sl=90.0) == pytest.approx(-0.1)
+    assert p40.unrealized_profit_r(
+        side="short", entry=100.0, mark=95.0, initial_sl=110.0
+    ) == pytest.approx(0.5)
+    assert p40.unrealized_profit_r(
+        side="long", entry=100.0, mark=105.0, initial_sl=90.0
+    ) == pytest.approx(0.5)
+    assert p40.unrealized_profit_r(
+        side="long", entry=100.0, mark=99.0, initial_sl=90.0
+    ) == pytest.approx(-0.1)
 
 
 _SYM = "BTC/USDT:USDT"
@@ -56,7 +62,9 @@ class _Adapter:
     def fetch_ticker(self, symbol: str) -> dict[str, float]:
         return {"last": self.mark, "mark": self.mark}
 
-    def fetch_order(self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None):
+    def fetch_order(
+        self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ):
         return self.orders.get(client_order_id or "")
 
     def fetch_position(self, symbol: str):

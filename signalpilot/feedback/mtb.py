@@ -332,9 +332,7 @@ def verify_expired_unfilled(conn: sqlite3.Connection, signal_id: str) -> str | N
     return None
 
 
-def _http_client(
-    base_url: str, transport: httpx.BaseTransport | None = None
-) -> httpx.Client:
+def _http_client(base_url: str, transport: httpx.BaseTransport | None = None) -> httpx.Client:
     return httpx.Client(
         base_url=base_url.rstrip("/"),
         transport=transport,
@@ -423,9 +421,7 @@ def deliver_lifecycle_events(
             if mode != LIVE_MODE:
                 continue
             if signal_id and signal_is_explicitly_paper_or_shadow(conn, signal_id):
-                storage.mark_feedback_terminal(
-                    conn, int(row["id"]), error="paper_or_shadow_signal"
-                )
+                storage.mark_feedback_terminal(conn, int(row["id"]), error="paper_or_shadow_signal")
                 continue
             body, err = build_delivery_payload(conn, event_type, payload)
             if body is None:
@@ -507,9 +503,7 @@ def flush_outbox(
     transport: httpx.BaseTransport | None = None,
 ) -> int:
     """POST pending lifecycle events only. Legacy rows stay untouched."""
-    return deliver_lifecycle_events(
-        conn, base_url=base_url, api_key=api_key, transport=transport
-    )
+    return deliver_lifecycle_events(conn, base_url=base_url, api_key=api_key, transport=transport)
 
 
 class ExecutionEventDelivery:
@@ -668,8 +662,10 @@ def backfill_execution_events(
                 continue
             summary = _response_summary(resp)
             item.update(summary)
-            item["ok"] = bool(summary.get("ok")) if summary.get("ok") is not None else (
-                resp.status_code == 200
+            item["ok"] = (
+                bool(summary.get("ok"))
+                if summary.get("ok") is not None
+                else (resp.status_code == 200)
             )
             if resp.status_code == 200:
                 event_id = str(body["event_id"])

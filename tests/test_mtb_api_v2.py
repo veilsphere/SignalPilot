@@ -40,10 +40,7 @@ def _client(**kwargs: Any) -> MtbClient:
 def test_openapi_fixture_documents_cursor_contract() -> None:
     data = cast(dict[str, Any], json.loads(OPENAPI_FIXTURE.read_text(encoding="utf-8")))
     assert data["info"]["version"] == "2.0.0"
-    params = {
-        p["name"]: p
-        for p in data["paths"]["/api/v1/ext/signals"]["get"]["parameters"]
-    }
+    params = {p["name"]: p for p in data["paths"]["/api/v1/ext/signals"]["get"]["parameters"]}
     assert params["limit"]["schema"]["maximum"] == 200
     assert "inclusive" in params["updated_since"]["description"].lower()
     assert "partial" in params["only_open"]["description"].lower()
@@ -283,9 +280,7 @@ def test_cursor_pagination_client() -> None:
 @respx.mock
 def test_limit_clamped_to_200() -> None:
     route = respx.get(f"{BASE}/ext/signals").mock(
-        return_value=httpx.Response(
-            200, json={"items": [], "has_more": False, "server_time": "t"}
-        )
+        return_value=httpx.Response(200, json={"items": [], "has_more": False, "server_time": "t"})
     )
     client = _client()
     client.list_signals_page(limit=999)
@@ -333,9 +328,7 @@ def test_poller_never_infers_close_while_has_more(tmp_path: Path) -> None:
     # Seed prior open id that is missing from this incomplete page.
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
-    storage.upsert_processed(
-        conn, signal_id="gone", status="open", raw_hash="x", skip_reason=None
-    )
+    storage.upsert_processed(conn, signal_id="gone", status="open", raw_hash="x", skip_reason=None)
     cfg = SignalsFilterConfig(
         require_sl=True,
         require_at_least_one_tp=True,
@@ -386,9 +379,7 @@ def test_inclusive_updated_since_dedupe(tmp_path: Path) -> None:
         infer_close_when_missing=False,
     )
     client = _client()
-    poller = SignalPoller(
-        client, conn, cfg, refresh_truncated=False, incremental=True
-    )
+    poller = SignalPoller(client, conn, cfg, refresh_truncated=False, incremental=True)
     first = poller.poll_once()
     assert [e.kind for e in first] == ["SignalOpened"]
     # Watermark is max(updated_at) minus 2 minutes overlap.

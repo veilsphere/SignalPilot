@@ -138,9 +138,7 @@ def parse_webhook_body(raw_body: bytes) -> list[SignalEvent]:
         # Prefer envelope event; fall back to signal.status for bare payloads.
         item_kind = kind
         if isinstance(data, list) or (
-            isinstance(data, dict)
-            and not (data.get("event") or data.get("type"))
-            and item is data
+            isinstance(data, dict) and not (data.get("event") or data.get("type")) and item is data
         ):
             if signal.status == "closed":
                 item_kind = "SignalClosed"
@@ -176,9 +174,7 @@ def make_handler(
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length else b""
             if signing_secret:
-                header = self.headers.get("X-MTB-Signature") or self.headers.get(
-                    "X-Signature"
-                )
+                header = self.headers.get("X-MTB-Signature") or self.headers.get("X-Signature")
                 if not verify_mtb_signature(
                     raw_body=raw,
                     header_value=header,
@@ -191,9 +187,7 @@ def make_handler(
             except ValueError as exc:
                 self._send(400, {"detail": str(exc)})
                 return
-            delivery_id = self.headers.get("X-MTB-Delivery-Id") or self.headers.get(
-                "X-Delivery-Id"
-            )
+            delivery_id = self.headers.get("X-MTB-Delivery-Id") or self.headers.get("X-Delivery-Id")
             if delivery_id and check_delivery_id is not None:
                 if not check_delivery_id(str(delivery_id)):
                     self._send(409, {"detail": "replay"})

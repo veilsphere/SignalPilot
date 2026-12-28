@@ -268,8 +268,10 @@ def _snapshot_header_lines(
         "telegram_report_worker_running" if bot_running else "telegram_report_worker_stopped",
         lang,
     )
-    gate_status = t("telegram_report_gate_open", lang) if entry_open else t(
-        "telegram_report_gate_closed", lang
+    gate_status = (
+        t("telegram_report_gate_open", lang)
+        if entry_open
+        else t("telegram_report_gate_closed", lang)
     )
     gate_detail = _entry_reason_text(entry_reason, lang, open_gate=entry_open)
     worker_line = t("telegram_report_worker", lang).format(worker=_h(worker))
@@ -284,13 +286,19 @@ def _snapshot_header_lines(
         icon_line(mode_icon(mode), t("telegram_report_mode", lang).format(mode=_h(mode))),
         icon_line(worker_icon(bot_running), worker_line),
         icon_line(gate_icon(entry_open), gate_line),
-        icon_line(ICON_POSITIONS, t("telegram_report_open_positions", lang).format(n=open_positions)),
+        icon_line(
+            ICON_POSITIONS, t("telegram_report_open_positions", lang).format(n=open_positions)
+        ),
     ]
     if last_event:
         # last_event is already HTML-escaped by the caller.
-        lines.append(icon_line(ICON_LAST, t("telegram_report_last_event", lang).format(event=last_event)))
+        lines.append(
+            icon_line(ICON_LAST, t("telegram_report_last_event", lang).format(event=last_event))
+        )
     lines.append(
-        icon_line(ICON_TIME, t("telegram_report_updated", lang).format(time=_h(_berlin_time_short())))
+        icon_line(
+            ICON_TIME, t("telegram_report_updated", lang).format(time=_h(_berlin_time_short()))
+        )
     )
     return lines
 
@@ -304,16 +312,22 @@ def _snapshot_risk_lines(
     open_orders: int | None = None,
 ) -> list[str]:
     lines = [
-        icon_line(ICON_EMERGENCY, t("telegram_report_emergency", lang).format(level=int(emergency_level))),
+        icon_line(
+            ICON_EMERGENCY, t("telegram_report_emergency", lang).format(level=int(emergency_level))
+        ),
         icon_line(ICON_REGIME, t("telegram_report_regime", lang).format(regime=_h(regime))),
     ]
     if open_orders is not None:
-        lines.append(icon_line(ICON_ORDERS, t("telegram_report_open_orders", lang).format(n=open_orders)))
+        lines.append(
+            icon_line(ICON_ORDERS, t("telegram_report_open_orders", lang).format(n=open_orders))
+        )
     lines.append(
         icon_line(
             kill_icon(killed),
             t("telegram_report_killed", lang).format(
-                killed=_h(t("telegram_killed_on", lang) if killed else t("telegram_killed_off", lang))
+                killed=_h(
+                    t("telegram_killed_on", lang) if killed else t("telegram_killed_off", lang)
+                )
             ),
         )
     )
@@ -353,8 +367,13 @@ def format_operator_health_html(ctx: dict[str, Any], lang: str) -> str:
     return "\n".join(
         [
             icon_line(ICON_HEALTH, f"<b>{t('telegram_health_title', lang)}</b>"),
-            icon_line(ICON_REGIME, t("telegram_health_regime", lang).format(regime=_h(ctx.get("regime", "NORMAL")))),
-            icon_line(ICON_RECONCILE, t("telegram_health_reconciled", lang).format(reconciled=_h(rec))),
+            icon_line(
+                ICON_REGIME,
+                t("telegram_health_regime", lang).format(regime=_h(ctx.get("regime", "NORMAL"))),
+            ),
+            icon_line(
+                ICON_RECONCILE, t("telegram_health_reconciled", lang).format(reconciled=_h(rec))
+            ),
             icon_line(kill_icon(killed), t("telegram_health_killed", lang).format(killed=_h(kill))),
         ]
     )
@@ -383,7 +402,9 @@ def format_operator_positions_html(ctx: dict[str, Any], lang: str) -> str:
 
 def format_welcome_html(ctx: dict[str, Any], lang: str, *, reporting_enabled: bool) -> str:
     snapshot = format_operator_status_html(ctx, lang)
-    reporting = t("telegram_digest_worker_on" if reporting_enabled else "telegram_digest_worker_off", lang)
+    reporting = t(
+        "telegram_digest_worker_on" if reporting_enabled else "telegram_digest_worker_off", lang
+    )
     report_line = icon_line(
         ICON_REPORTING,
         t("telegram_welcome_reporting", lang).format(reporting=_h(reporting)),
@@ -413,9 +434,7 @@ def build_report_bundle(
     start_utc, end_utc = _day_window_berlin(day)
 
     day_rows = [
-        r
-        for r in feed
-        if r.get("last_seen_at") and start_utc <= str(r["last_seen_at"]) < end_utc
+        r for r in feed if r.get("last_seen_at") and start_utc <= str(r["last_seen_at"]) < end_utc
     ]
     if not day_rows and for_digest:
         cur = conn.execute(
@@ -451,9 +470,7 @@ def build_report_bundle(
         detail = (tr.get("detail") or "").strip()
         eid = str(tr.get("entity_id") or "")
         if et == "position" and to_s == "PARTIALLY_CLOSED":
-            targets.append(
-                f"• {_h(eid)}: {_h(detail or t('telegram_report_partial_close', lang))}"
-            )
+            targets.append(f"• {_h(eid)}: {_h(detail or t('telegram_report_partial_close', lang))}")
         if et == "position" and to_s == "CLOSED":
             if detail:
                 stops.append(f"• {_h(eid)}: {_h(detail)}")
@@ -482,7 +499,9 @@ def build_report_bundle(
         else:
             last_event = f"{_h(sid)} {_h(sym)} {_h(top.get('last_status') or '')}".strip()
 
-    entry_open, entry_reason = _entry_gate_from_conn(conn, bot_running=bot_running, killed=risk.killed)
+    entry_open, entry_reason = _entry_gate_from_conn(
+        conn, bot_running=bot_running, killed=risk.killed
+    )
     header = _snapshot_header_lines(
         lang=lang,
         mode=mode,
@@ -510,7 +529,10 @@ def build_report_bundle(
     report_sections = [
         *header,
         "",
-        icon_line(ICON_ACTIVITY, f"<b>{t('telegram_report_heading_activity', lang).format(date=_h(local_date))}</b>"),
+        icon_line(
+            ICON_ACTIVITY,
+            f"<b>{t('telegram_report_heading_activity', lang).format(date=_h(local_date))}</b>",
+        ),
         icon_line(ICON_ENTERED, t("telegram_report_entered", lang).format(n=len(entered))),
         *(entered or [none]),
         "",
@@ -535,21 +557,31 @@ def build_report_bundle(
     emerg_lines = _collapse_consecutive_lines(emerg_lines)
     if regime_lines:
         report_sections.extend(
-            ["", icon_line(ICON_REGIME, f"<b>{t('telegram_report_heading_regime', lang)}</b>"), *regime_lines]
+            [
+                "",
+                icon_line(ICON_REGIME, f"<b>{t('telegram_report_heading_regime', lang)}</b>"),
+                *regime_lines,
+            ]
         )
     if emerg_lines:
         report_sections.extend(
-            ["", icon_line(ICON_EMERGENCY, f"<b>{t('telegram_report_heading_emergency', lang)}</b>"), *emerg_lines]
+            [
+                "",
+                icon_line(ICON_EMERGENCY, f"<b>{t('telegram_report_heading_emergency', lang)}</b>"),
+                *emerg_lines,
+            ]
         )
 
-    worker_short = t("telegram_digest_worker_on" if bot_running else "telegram_digest_worker_off", lang)
+    worker_short = t(
+        "telegram_digest_worker_on" if bot_running else "telegram_digest_worker_off", lang
+    )
     digest_lines = [
-        icon_line(ICON_DIGEST, f"<b>{t('telegram_digest_title', lang).format(date=_h(local_date))}</b>"),
+        icon_line(
+            ICON_DIGEST, f"<b>{t('telegram_digest_title', lang).format(date=_h(local_date))}</b>"
+        ),
         icon_line(
             mode_icon(mode),
-            t("telegram_digest_mode_worker", lang).format(
-                mode=_h(mode), worker=_h(worker_short)
-            ),
+            t("telegram_digest_mode_worker", lang).format(mode=_h(mode), worker=_h(worker_short)),
         ),
         icon_line(
             ICON_ENTERED,

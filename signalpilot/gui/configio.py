@@ -8,10 +8,6 @@ import yaml
 
 from signalpilot.config import AppConfig, load_config
 from signalpilot.envfile import mask_secret, read_env_map, upsert_env_keys
-from signalpilot.signals.symbol_denylist import parse_symbol_list
-
-ENV_TELEGRAM_BOT_TOKEN = "SIGNALPILOT_TELEGRAM_BOT_TOKEN"
-
 from signalpilot.secrets import (
     ENV_EXCHANGE_API_KEY,
     ENV_EXCHANGE_API_SECRET,
@@ -19,6 +15,9 @@ from signalpilot.secrets import (
     ENV_EXCHANGE_UID,
     ENV_MTB_API_KEY,
 )
+from signalpilot.signals.symbol_denylist import parse_symbol_list
+
+ENV_TELEGRAM_BOT_TOKEN = "SIGNALPILOT_TELEGRAM_BOT_TOKEN"
 
 
 def default_config_path(root: Path | None = None) -> Path:

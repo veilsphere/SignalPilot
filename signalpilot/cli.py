@@ -336,7 +336,9 @@ def start(
             if n_markets:
                 typer.echo(f"markets-cache: stored increments for {n_markets} symbol(s)")
         except Exception as exc:
-            typer.echo(f"markets-cache: refresh failed ({exc}); orders will fetch per symbol", err=True)
+            typer.echo(
+                f"markets-cache: refresh failed ({exc}); orders will fetch per symbol", err=True
+            )
         rehydrated = manager.rehydrate_risk_book()
         if rehydrated:
             typer.echo(f"risk-book: restored {rehydrated} open trade(s) from the database")
@@ -927,9 +929,7 @@ def stop_all_cmd(
         conn.close()
     closed = result.get("closed") or []
     failed = result.get("failed") or []
-    typer.echo(
-        f"stop-all: halted={result.get('halted')} closed={len(closed)} failed={len(failed)}"
-    )
+    typer.echo(f"stop-all: halted={result.get('halted')} closed={len(closed)} failed={len(failed)}")
     if failed:
         for item in failed:
             typer.echo(f"  failed {item.get('signal_id')}: {item.get('reason')}", err=True)

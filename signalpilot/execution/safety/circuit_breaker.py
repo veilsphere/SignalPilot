@@ -129,9 +129,7 @@ def should_count_order_failure(
 ) -> bool:
     if outcome not in ("failure", "rejected"):
         return False
-    return is_systemic_order_failure(
-        definite=definite, venue_info=venue_info, detail=detail
-    )
+    return is_systemic_order_failure(definite=definite, venue_info=venue_info, detail=detail)
 
 
 def record_circuit_failure(

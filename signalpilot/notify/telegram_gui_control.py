@@ -112,9 +112,7 @@ class GuiTelegramControl:
         conn = storage.connect(cfg.db_path)
         try:
             storage.init_schema(conn)
-            return stop_all_open_trades(
-                cfg=cfg, conn=conn, actor=actor, source=source
-            )
+            return stop_all_open_trades(cfg=cfg, conn=conn, actor=actor, source=source)
         finally:
             conn.close()
 
@@ -139,4 +137,3 @@ class GuiTelegramControl:
             )
         finally:
             conn.close()
-

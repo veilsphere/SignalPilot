@@ -89,9 +89,7 @@ def test_adverse_decision_fuzz_matches_rule() -> None:
             last = entry * (1 + adv / 100.0)
         else:
             last = entry * (1 - adv / 100.0)
-        ok, reason = price_is_near_entry(
-            sig, last, max_slippage_pct=max_slip, max_adverse_r=max_ar
-        )
+        ok, reason = price_is_near_entry(sig, last, max_slippage_pct=max_slip, max_adverse_r=max_ar)
         expect = adv <= tol + 1e-12
         if last >= tp1 if side == "long" else last <= tp1:
             assert ok is False and reason == "entry_past_tp1"
@@ -128,6 +126,7 @@ def test_pre_trade_adverse_only_uses_r_aware_cap(tmp_path: Path) -> None:
         ok=True, quantity=1.0, notional_usdt=100.0, entry=100.0, stop=89.0, margin_usdt=10.0
     )
     sig = _sig(entry=100.0, sl=89.0, initial_sl=89.0, tps=[TakeProfitLevel(price=120.0)])
+
     def _check(last: float) -> str | None:
         ad.last = last
         return check_pre_trade(

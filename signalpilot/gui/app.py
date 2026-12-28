@@ -29,9 +29,9 @@ from signalpilot.gui.i18n import (
 )
 from signalpilot.gui.login_guard import LoginGuardMiddleware
 from signalpilot.gui.risk_ux_routes import router as risk_ux_router
-from signalpilot.gui.troubleshooting_routes import router as troubleshooting_router
 from signalpilot.gui.routes import POST_ONLY_FORM_TARGETS, router, safe_get_for_post_form
 from signalpilot.gui.symbol_deny_routes import router as symbol_deny_router
+from signalpilot.gui.troubleshooting_routes import router as troubleshooting_router
 from signalpilot.logging_setup import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -189,9 +189,7 @@ def create_app(
             time.sleep(5)
             _pnl_sync_loop()
 
-        threading.Thread(
-            target=_delayed_start, name="exchange-pnl-sync", daemon=True
-        ).start()
+        threading.Thread(target=_delayed_start, name="exchange-pnl-sync", daemon=True).start()
 
     @app.on_event("startup")
     def _telegram_operator_start() -> None:

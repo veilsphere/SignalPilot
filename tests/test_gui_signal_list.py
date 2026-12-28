@@ -77,7 +77,7 @@ def test_system_signals_shows_icon_and_complete_fields(client: TestClient, gui_r
     assert page.status_code == 200
     html = page.text
     assert "BTC/USDT" in html
-    assert '/static/icons/crypto/btc.svg' in html
+    assert "/static/icons/crypto/btc.svg" in html
     assert t("signal_outcome_skipped", "en") in html
     assert t("skip_reason_too_old", "en") in html
     assert t("col_entry", "en") in html
@@ -98,7 +98,7 @@ def test_pro_overview_signal_list_uses_local_icons(client: TestClient, gui_root:
     html = page.text
     assert "sp-pro-shell" in html
     assert "BTC/USDT" in html
-    assert '/static/icons/crypto/btc.svg' in html
+    assert "/static/icons/crypto/btc.svg" in html
     assert t("signal_outcome_skipped", "en") in html
     assert "sp-sig-row" in html
     assert "sparkline" not in html.lower()

@@ -17,7 +17,9 @@ class TelegramProbeResult:
     error: str | None = None
 
 
-def probe_bot_token(token: str, *, transport: httpx.BaseTransport | None = None) -> TelegramProbeResult:
+def probe_bot_token(
+    token: str, *, transport: httpx.BaseTransport | None = None
+) -> TelegramProbeResult:
     if not token or ":" not in token:
         return TelegramProbeResult(ok=False, error="invalid_format")
     url = f"{_TELEGRAM_API}/bot{token}/getMe"

@@ -32,7 +32,9 @@ CALLBACK_LANG_PREFIX = "sp:lang:"
 CALLBACK_CLOSE_ASK_PREFIX = "sp:closeask:"
 CMD_WORKER_START = "/worker_start"
 
-SENSITIVE_COMMANDS = frozenset({"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop", "/stop_all"})
+SENSITIVE_COMMANDS = frozenset(
+    {"/emergency", "/pause", "/resume", CMD_WORKER_START, "/stop", "/stop_all"}
+)
 PUBLIC_COMMANDS = frozenset(
     {
         "/start",
@@ -581,15 +583,26 @@ class TelegramNotifier:
         return {"text": text, "callback_data": f"{CALLBACK_PANEL_PREFIX}{action}"}
 
     def _admin_panel_keyboard(self, chat_id: int) -> dict[str, Any]:
-        btn = lambda key, action: self._panel_button(chat_id, key, action)
+        def btn(key, action):
+            return self._panel_button(chat_id, key, action)
+
         return {
             "inline_keyboard": [
                 [btn("telegram_panel_status", "status"), btn("telegram_panel_report", "report")],
-                [btn("telegram_panel_positions", "positions"), btn("telegram_panel_health", "health")],
+                [
+                    btn("telegram_panel_positions", "positions"),
+                    btn("telegram_panel_health", "health"),
+                ],
                 [btn("telegram_panel_language", "language"), btn("telegram_panel_help", "help")],
                 [btn("telegram_panel_pause", "pause"), btn("telegram_panel_resume", "resume")],
-                [btn("telegram_panel_worker_start", "worker_start"), btn("telegram_panel_stop", "stop")],
-                [btn("telegram_panel_emergency", "emergency"), btn("telegram_panel_stop_all", "stop_all")],
+                [
+                    btn("telegram_panel_worker_start", "worker_start"),
+                    btn("telegram_panel_stop", "stop"),
+                ],
+                [
+                    btn("telegram_panel_emergency", "emergency"),
+                    btn("telegram_panel_stop_all", "stop_all"),
+                ],
                 [btn("telegram_panel_home", "home")],
             ]
         }
@@ -682,7 +695,9 @@ class TelegramNotifier:
         if hasattr(self.execution_control, "start_worker"):
             ok, reason = self.execution_control.start_worker()
             if reason == "live_refused":
-                return CommandResponse(self._with_icon(chat_id, "telegram_live_start_refused", "⚡"))
+                return CommandResponse(
+                    self._with_icon(chat_id, "telegram_live_start_refused", "⚡")
+                )
             if ok:
                 return self._result_with_status(chat_id, "telegram_started", "🟢")
             fail = self._with_icon(chat_id, "telegram_start_failed", "⚠️")
@@ -732,7 +747,6 @@ class TelegramNotifier:
             self._tr(chat_id, "telegram_stop_all_failed"),
             reply_markup=self._admin_panel_keyboard(chat_id),
         )
-
 
     def _with_icon(self, chat_id: int, key: str, icon: str) -> str:
         msg = self._tr(chat_id, key)
@@ -787,7 +801,12 @@ class TelegramNotifier:
                 [{"text": caption[:64], "callback_data": f"{CALLBACK_CLOSE_ASK_PREFIX}{token}"}]
             )
         rows.append(
-            [{"text": f"🏠 {self._tr(chat_id, 'telegram_panel_home')}", "callback_data": f"{CALLBACK_PANEL_PREFIX}home"}]
+            [
+                {
+                    "text": f"🏠 {self._tr(chat_id, 'telegram_panel_home')}",
+                    "callback_data": f"{CALLBACK_PANEL_PREFIX}home",
+                }
+            ]
         )
         return {"inline_keyboard": rows}
 
@@ -844,8 +863,5 @@ class TelegramNotifier:
         reason = _h(result.get("reason") or "close_failed")
         if str(result.get("reason") or "") in {"not_found", "already_closed", "missing_signal_id"}:
             return CommandResponse(self._tr(chat_id, "telegram_close_missing"))
-        text = self._tr(chat_id, "telegram_close_failed").format(
-            signal_id=_h(sid), reason=reason
-        )
+        text = self._tr(chat_id, "telegram_close_failed").format(signal_id=_h(sid), reason=reason)
         return CommandResponse(text, reply_markup=self._admin_panel_keyboard(chat_id))
-

@@ -124,9 +124,7 @@ def test_invalid_position_transition_audited(tmp_path: Path) -> None:
         from_state=PositionState.closed.value,
         to_state=PositionState.open,
     )
-    cur = conn.execute(
-        "SELECT action FROM risk_audit WHERE action='invalid_position_transition'"
-    )
+    cur = conn.execute("SELECT action FROM risk_audit WHERE action='invalid_position_transition'")
     assert cur.fetchone() is not None
     conn.close()
 
@@ -134,12 +132,12 @@ def test_invalid_position_transition_audited(tmp_path: Path) -> None:
 def test_backtest_and_shadow_adapters_never_network() -> None:
     cfg_bt = AppConfig(mode=Mode.backtest)
     assert isinstance(create_adapter(cfg_bt, Secrets()), BacktestBroker)
-    cfg_sh = load_config(
+    _cfg_sh = load_config(
         overrides={"mode": "shadow", "exchange": {"name": "binance"}},
     )
     inner = MagicMock(venue="binance")
     wrapped = ShadowExchangeWrapper(inner)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         wrapped.create_order("BTC/USDT", "buy", "market", 1.0)
 
 

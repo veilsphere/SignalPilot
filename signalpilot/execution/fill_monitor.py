@@ -291,7 +291,9 @@ class FillMonitor:
         local_st = local_order_status(status, filled=order_fill)
         kept_fill = order_fill if order_fill > 0 else row.get("filled")
         self._touch(row, status=local_st, filled=kept_fill)
-        solo = abs(local_total - before) <= max(1e-9, before * 1e-9)  # only this signal on the symbol
+        solo = abs(local_total - before) <= max(
+            1e-9, before * 1e-9
+        )  # only this signal on the symbol
         if order_fill > 0:
             # Executed: this signal's position shrinks by exactly the order's fill.
             after = max(0.0, before - order_fill)
@@ -328,7 +330,9 @@ class FillMonitor:
                 status="open",
                 has_stop=bool(pos.get("has_stop")),
             )
-            self.manager.on_tp_executed(sid, idx, filled_qty=before - after, position_qty_before=before)
+            self.manager.on_tp_executed(
+                sid, idx, filled_qty=before - after, position_qty_before=before
+            )
             return ("tp_fill", sid)
         return None
 
@@ -349,7 +353,9 @@ class FillMonitor:
         self.manager.on_closed(sid)
         self.manager._symbol_by_signal.pop(sid, None)
         storage.mark_signal_locally_closed(self.conn, sid)
-        storage.append_risk_audit(self.conn, action="venue_flat", detail=f"signal={sid} via={reason}")
+        storage.append_risk_audit(
+            self.conn, action="venue_flat", detail=f"signal={sid} via={reason}"
+        )
         self.manager._trade_alert_position_closed(sid, sym, pos, reason=reason)
         return ("closed_on_venue", sid)
 

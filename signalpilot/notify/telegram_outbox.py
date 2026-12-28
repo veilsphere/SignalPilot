@@ -31,9 +31,7 @@ LOOP_INTERVAL_SEC = 0.25
 DIGEST_CHAR_CAP = 3500
 MAX_ATTEMPTS = 10
 ALERT_INFO_TTL_SEC = 86400.0
-_ALERT_FOREVER_KINDS = frozenset(
-    {"entry_filled", "tp_hit", "sl_hit", "position_closed"}
-)
+_ALERT_FOREVER_KINDS = frozenset({"entry_filled", "tp_hit", "sl_hit", "position_closed"})
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS outbox (
@@ -371,9 +369,7 @@ class TelegramOutbox:
         now = _now(self._clock)
         try:
             conn = self._connect()
-            row = conn.execute(
-                "SELECT sent_at FROM alert_keys WHERE key = ?", (key,)
-            ).fetchone()
+            row = conn.execute("SELECT sent_at FROM alert_keys WHERE key = ?", (key,)).fetchone()
             if row is None:
                 return False
             if kind in _ALERT_FOREVER_KINDS:
@@ -524,7 +520,7 @@ class TelegramOutbox:
                 [attempts, err[:300], _now(self._clock), *ids],
             )
         else:
-            backoff = min(300.0, 2.0 ** attempts)
+            backoff = min(300.0, 2.0**attempts)
             next_at = _now(self._clock) + backoff
             pending_sql = (
                 "UPDATE outbox SET status = 'pending', attempts = ?, next_attempt_at = ?, "

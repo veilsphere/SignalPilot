@@ -39,7 +39,9 @@ class FakeAdapter:
     def load_markets(self) -> dict:
         return self.markets
 
-    def fetch_order(self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None):
+    def fetch_order(
+        self, oid: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ):
         self.calls.append(("fetch_order", {"cid": client_order_id}))
         if self.raise_fetch is not None:
             raise self.raise_fetch
@@ -97,9 +99,16 @@ class FakeAdapter:
 
 def _sig(sid: str = "s1", **kw: Any) -> NormalizedSignal:
     base: dict[str, Any] = {
-        "id": sid, "symbol": "BTCUSDT", "side": "long", "entry": 100.0, "sl": 95.0,
-        "initial_sl": 95.0, "tps": [TakeProfitLevel(price=105.0), TakeProfitLevel(price=110.0)],
-        "status": "open", "created_at": datetime.now(UTC), "raw": {"id": sid},
+        "id": sid,
+        "symbol": "BTCUSDT",
+        "side": "long",
+        "entry": 100.0,
+        "sl": 95.0,
+        "initial_sl": 95.0,
+        "tps": [TakeProfitLevel(price=105.0), TakeProfitLevel(price=110.0)],
+        "status": "open",
+        "created_at": datetime.now(UTC),
+        "raw": {"id": sid},
     }
     base.update(kw)
     return NormalizedSignal(**base)
@@ -108,14 +117,16 @@ def _sig(sid: str = "s1", **kw: Any) -> NormalizedSignal:
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ExecutionManager, FakeAdapter]:
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(overrides={
-        "mode": "paper",
-        "data_dir": str(tmp_path / "data"),
-        "exchange": {"market_type": "usdt_swap"},
-        "exits": {"honor_site_close": True},
-        "recovery": {"block_entries_until_reconciled": False},
-        "sl": {"move_to_breakeven_after_tp": 1},
-    })
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            "exchange": {"market_type": "usdt_swap"},
+            "exits": {"honor_site_close": True},
+            "recovery": {"block_entries_until_reconciled": False},
+            "sl": {"move_to_breakeven_after_tp": 1},
+        }
+    )
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
     ad = FakeAdapter()
@@ -125,20 +136,43 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ExecutionManag
 
 
 def _open_position(mgr: ExecutionManager, sid: str = "s1", qty: float = 1.0) -> None:
-    storage.upsert_position(mgr.conn, signal_id=sid, symbol="BTC/USDT", side="long", qty=qty,
-                            entry_price=100.0, status="open", has_stop=True)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id=sid,
+        symbol="BTC/USDT",
+        side="long",
+        qty=qty,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
     for cid, leg, price in ((f"{sid}-sl", "sl", 95.0), (f"{sid}-tp1", "tp1", 105.0)):
-        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e-" + cid, signal_id=sid,
-                             leg=leg, symbol="BTC/USDT", side="sell", status="open", qty=qty, filled=0.0,
-                             price=price)
+        storage.upsert_order(
+            mgr.conn,
+            client_order_id=cid,
+            exchange_order_id="e-" + cid,
+            signal_id=sid,
+            leg=leg,
+            symbol="BTC/USDT",
+            side="sell",
+            status="open",
+            qty=qty,
+            filled=0.0,
+            price=price,
+        )
 
 
 def _queue(mgr: ExecutionManager, sig: NormalizedSignal) -> None:
-    storage.enqueue_signal(mgr.conn, signal_id=sig.id, idempotency_key=f"k-{sig.id}",
-                           payload_json=sig.model_dump_json())
+    storage.enqueue_signal(
+        mgr.conn,
+        signal_id=sig.id,
+        idempotency_key=f"k-{sig.id}",
+        payload_json=sig.model_dump_json(),
+    )
 
 
 # -- close path ------------------------------------------------------------------------
+
 
 def test_failed_close_keeps_stop_and_tp_on_venue(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
@@ -163,6 +197,7 @@ def test_successful_close_flattens_before_cancelling_protection(env) -> None:  #
 
 # -- reduce ------------------------------------------------------------------------------
 
+
 def test_full_reduce_cancels_venue_protection(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     _open_position(mgr)
@@ -175,27 +210,51 @@ def test_partial_reduce_shrinks_risk_by_position_fraction(env) -> None:  # type:
     mgr, ad = env
     _open_position(mgr, qty=1.0)
     # Book planned 2.0 but only 1.0 filled: closing half the position = half the risk.
-    mgr.sizer.book.add(OpenPosition("s1", None, initial_qty=2.0, remaining_qty=2.0, initial_risk_usdt=10.0))
+    mgr.sizer.book.add(
+        OpenPosition("s1", None, initial_qty=2.0, remaining_qty=2.0, initial_risk_usdt=10.0)
+    )
     mgr.handle_reduce(_sig(), reduce_pct=50.0)
     assert mgr.sizer.book.get("s1").open_risk_usdt == pytest.approx(5.0)
 
 
 # -- stop sizing -------------------------------------------------------------------------
 
+
 def test_stop_qty_never_rounds_below_position_on_reduce_only_venue() -> None:
-    info = MarketInfo(symbol="X/USDT", base="X", quote="USDT", amount_step=1.0, price_step=0.01, min_amount=1.0)
-    kw = dict(side="long", position_qty=2.4, entry_avg=100.0, stop_raw=95.0, tp_prices=[],
-              info=info, tp_split="even", tp_custom=None)
+    info = MarketInfo(
+        symbol="X/USDT", base="X", quote="USDT", amount_step=1.0, price_step=0.01, min_amount=1.0
+    )
+    kw = dict(
+        side="long",
+        position_qty=2.4,
+        entry_avg=100.0,
+        stop_raw=95.0,
+        tp_prices=[],
+        info=info,
+        tp_split="even",
+        tp_custom=None,
+    )
     assert plan_protective_orders(**kw).stop.qty == 2.0  # old behaviour (spot)
     assert plan_protective_orders(**kw, stop_cover_full=True).stop.qty == 3.0
 
 
 # -- late fills ---------------------------------------------------------------------------
 
+
 def _resting_entry(mgr: ExecutionManager, sid: str = "s1", qty: float = 2.0) -> None:
-    storage.upsert_order(mgr.conn, client_order_id=f"{sid}-entry", exchange_order_id="e1", signal_id=sid,
-                         leg="entry", symbol="BTC/USDT", side="buy", status="open", qty=qty, filled=0.0,
-                         price=100.0)
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id=f"{sid}-entry",
+        exchange_order_id="e1",
+        signal_id=sid,
+        leg="entry",
+        symbol="BTC/USDT",
+        side="buy",
+        status="open",
+        qty=qty,
+        filled=0.0,
+        price=100.0,
+    )
 
 
 def test_late_full_fill_gets_stop_and_tps(env) -> None:  # type: ignore[no-untyped-def]
@@ -284,6 +343,7 @@ def test_entry_cancelled_on_venue_releases_risk(env) -> None:  # type: ignore[no
 
 # -- SL / TP executions --------------------------------------------------------------------
 
+
 def test_sl_executed_closes_locally_and_cancels_tps(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     _open_position(mgr)
@@ -346,6 +406,7 @@ def test_lookup_error_or_empty_never_changes_state(env) -> None:  # type: ignore
 
 # -- API budget ------------------------------------------------------------------------------
 
+
 def test_monitor_respects_lookup_budget_and_interval(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     for i in range(6):
@@ -375,6 +436,7 @@ def test_monitor_stops_tick_on_rate_limit(env) -> None:  # type: ignore[no-untyp
 
 # -- restart -----------------------------------------------------------------------------------
 
+
 def test_risk_book_rehydrated_from_db(env) -> None:  # type: ignore[no-untyped-def]
     mgr, _ = env
     _open_position(mgr, qty=2.0)  # entry 100, SL row at 95
@@ -391,8 +453,16 @@ def test_risk_book_rehydrated_from_db(env) -> None:  # type: ignore[no-untyped-d
 
 def test_legacy_enum_status_positions_stay_visible(env) -> None:  # type: ignore[no-untyped-def]
     mgr, _ = env
-    storage.upsert_position(mgr.conn, signal_id="old", symbol="BTC/USDT", side="long", qty=1.0,
-                            entry_price=100.0, status="UNPROTECTED", has_stop=False)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id="old",
+        symbol="BTC/USDT",
+        side="long",
+        qty=1.0,
+        entry_price=100.0,
+        status="UNPROTECTED",
+        has_stop=False,
+    )
     assert any(p["signal_id"] == "old" for p in storage.list_open_positions(mgr.conn))
     assert storage.normalize_legacy_position_statuses(mgr.conn) == 1
     assert storage.get_position(mgr.conn, "old")["status"] == "open"
@@ -400,12 +470,24 @@ def test_legacy_enum_status_positions_stay_visible(env) -> None:  # type: ignore
 
 # -- unknown review / guardian repair ------------------------------------------------------------
 
+
 def test_unknown_review_keeps_unknown_if_still_open_on_venue(env) -> None:  # type: ignore[no-untyped-def]
     from signalpilot.execution.reconcile_unknown import review_unknown_order
 
     mgr, ad = env
-    storage.upsert_order(mgr.conn, client_order_id="u1", exchange_order_id="e-u1", signal_id="s9", leg="entry",
-                         symbol="BTC/USDT", side="buy", status="unknown", qty=1.0, filled=0.0, price=100.0)
+    storage.upsert_order(
+        mgr.conn,
+        client_order_id="u1",
+        exchange_order_id="e-u1",
+        signal_id="s9",
+        leg="entry",
+        symbol="BTC/USDT",
+        side="buy",
+        status="unknown",
+        qty=1.0,
+        filled=0.0,
+        price=100.0,
+    )
     ad.open_orders = [{"clientOrderId": "u1", "id": "e-u1"}]
     res = review_unknown_order(mgr.conn, ad, "u1")
     assert res["reason"] == "still_open_on_venue"
@@ -418,14 +500,16 @@ def test_guardian_repair_records_stop_with_unique_id(env) -> None:  # type: igno
     mgr, ad = env
     _open_position(mgr)
     for _ in range(2):
-        assert repair_stop_if_missing(mgr.conn, ad, signal_id="s1", symbol="BTC/USDT", side="long",
-                                      qty=1.0, stop_price=95.0)
+        assert repair_stop_if_missing(
+            mgr.conn, ad, signal_id="s1", symbol="BTC/USDT", side="long", qty=1.0, stop_price=95.0
+        )
     cids = [c[1]["cid"] for c in ad.calls if c[0] == "stop"]
     assert len(set(cids)) == 2
     assert all(storage.get_order_by_client_id(mgr.conn, c) for c in cids)
 
 
 # -- rate limits (mocked HTTP only) ------------------------------------------------------------
+
 
 def test_header_tickers_single_flight_and_failure_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     from signalpilot.gui import public_tickers as pt
@@ -468,9 +552,11 @@ def test_public_429_backs_off_without_retry() -> None:
         route = respx.get(f"{KUCOIN_SPOT_URL}/api/v1/market/allTickers").mock(
             return_value=httpx.Response(429, headers={"Retry-After": "7"}, json={"code": "429000"})
         )
-        ad = KuCoinAdapter(api_key="k", api_secret="s", passphrase="p", mode="live", market_type="spot")
+        ad = KuCoinAdapter(
+            api_key="k", api_secret="s", passphrase="p", mode="live", market_type="spot"
+        )
         ad.connect()
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # noqa: B017
             ad._request("GET", "/api/v1/market/allTickers", private=False)
         assert route.call_count == 1
         assert ad._rate._paused_until["public"] > time.monotonic() + 5
@@ -481,11 +567,16 @@ def test_full_stop_plus_tp_ladder_is_not_a_mismatch(env) -> None:  # type: ignor
 
     mgr, _ = env
     _open_position(mgr, qty=1.0)  # SL 1.0 + TP 1.0
-    assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=1.0).qty_mismatch == []
-    assert reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=2.0).qty_mismatch == ["s1"]
+    assert (
+        reconcile_fill_vs_protection(mgr.conn, signal_id="s1", position_qty=1.0).qty_mismatch == []
+    )
+    assert reconcile_fill_vs_protection(
+        mgr.conn, signal_id="s1", position_qty=2.0
+    ).qty_mismatch == ["s1"]
 
 
 # -- netted symbol: several signals on one symbol -------------------------------------------
+
 
 def _second_position(mgr: ExecutionManager) -> None:
     _open_position(mgr, "s2", qty=1.0)
@@ -531,9 +622,18 @@ def test_netted_symbol_cancelled_stop_is_replaced_for_that_signal(env) -> None: 
 
 # -- resize after reduce ---------------------------------------------------------------------
 
+
 def _lot_info(symbol: str = "BTC/USDT", step: float = 1.0) -> MarketInfo:
-    return MarketInfo(symbol=symbol, base="BTC", quote="USDT", amount_step=step, price_step=0.01,
-                      min_amount=step, amount_increment=str(step), price_increment="0.01")
+    return MarketInfo(
+        symbol=symbol,
+        base="BTC",
+        quote="USDT",
+        amount_step=step,
+        price_step=0.01,
+        min_amount=step,
+        amount_increment=str(step),
+        price_increment="0.01",
+    )
 
 
 def test_plan_tp_resize_keeps_proportions_and_never_exceeds_position() -> None:
@@ -555,20 +655,52 @@ def test_plan_tp_resize_drops_sub_lot_slices_and_keeps_remainder() -> None:
 def test_reduce_resizes_tps_and_stop_new_before_old(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     ad.markets = {"BTC/USDT": _lot_info()}
-    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=6.0,
-                            entry_price=100.0, status="open", has_stop=True)
-    for cid, leg, price in (("s1-sl", "sl", 95.0), ("s1-tp1", "tp1", 105.0), ("s1-tp2", "tp2", 110.0),
-                            ("s1-tp3", "tp3", 115.0)):
-        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e" + cid, signal_id="s1",
-                             leg=leg, symbol="BTC/USDT", side="sell", status="open",
-                             qty=6.0 if leg == "sl" else 2.0, filled=0.0, price=price)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=6.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
+    for cid, leg, price in (
+        ("s1-sl", "sl", 95.0),
+        ("s1-tp1", "tp1", 105.0),
+        ("s1-tp2", "tp2", 110.0),
+        ("s1-tp3", "tp3", 115.0),
+    ):
+        storage.upsert_order(
+            mgr.conn,
+            client_order_id=cid,
+            exchange_order_id="e" + cid,
+            signal_id="s1",
+            leg=leg,
+            symbol="BTC/USDT",
+            side="sell",
+            status="open",
+            qty=6.0 if leg == "sl" else 2.0,
+            filled=0.0,
+            price=price,
+        )
     res = mgr.handle_reduce(_sig(), reduce_pct=50.0)
     assert res["ok"] and res["remaining_qty"] == 3.0
     names = ad.names()
     # per group, every new order is placed before any old one is cancelled.
     # Stop replacement also fetches the new SL so a local-only row cannot cancel the old stop.
-    assert names == ["create_order", "tp", "tp", "tp", "cancel_order", "cancel_order", "cancel_order",
-                     "stop", "fetch_order", "cancel_order"]
+    assert names == [
+        "create_order",
+        "tp",
+        "tp",
+        "tp",
+        "cancel_order",
+        "cancel_order",
+        "cancel_order",
+        "stop",
+        "fetch_order",
+        "cancel_order",
+    ]
     open_rows = storage.list_open_orders(mgr.conn)
     tp_total = sum(o["qty"] for o in open_rows if o["leg"].startswith("tp"))
     sl_total = sum(o["qty"] for o in open_rows if o["leg"] == "sl")
@@ -579,12 +711,30 @@ def test_reduce_resizes_tps_and_stop_new_before_old(env) -> None:  # type: ignor
 def test_failed_tp_resize_keeps_old_ladder_and_rolls_back(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     ad.markets = {"BTC/USDT": _lot_info()}
-    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=4.0,
-                            entry_price=100.0, status="open", has_stop=True)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=4.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
     for cid, leg, price in (("s1-tp1", "tp1", 105.0), ("s1-tp2", "tp2", 110.0)):
-        storage.upsert_order(mgr.conn, client_order_id=cid, exchange_order_id="e" + cid, signal_id="s1",
-                             leg=leg, symbol="BTC/USDT", side="sell", status="open", qty=2.0, filled=0.0,
-                             price=price)
+        storage.upsert_order(
+            mgr.conn,
+            client_order_id=cid,
+            exchange_order_id="e" + cid,
+            signal_id="s1",
+            leg=leg,
+            symbol="BTC/USDT",
+            side="sell",
+            status="open",
+            qty=2.0,
+            filled=0.0,
+            price=price,
+        )
     ad.fail_tp_after = 1  # first new TP ok, second rejected
     mgr.handle_reduce(_sig(), reduce_pct=50.0)
     rows = [o for o in storage.list_open_orders(mgr.conn) if o["leg"].startswith("tp")]
@@ -595,13 +745,22 @@ def test_failed_tp_resize_keeps_old_ladder_and_rolls_back(env) -> None:  # type:
 def test_reduce_floors_to_whole_lots(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
     ad.markets = {"BTC/USDT": _lot_info()}
-    storage.upsert_position(mgr.conn, signal_id="s1", symbol="BTC/USDT", side="long", qty=3.0,
-                            entry_price=100.0, status="open", has_stop=True)
+    storage.upsert_position(
+        mgr.conn,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=3.0,
+        entry_price=100.0,
+        status="open",
+        has_stop=True,
+    )
     res = mgr.handle_reduce(_sig(), reduce_pct=50.0)  # 1.5 lots -> 1 lot
     assert res["reduced_qty"] == 1.0 and res["remaining_qty"] == 2.0
 
 
 # -- lot size / PEPE ---------------------------------------------------------------------------
+
 
 def test_one_lot_position_gets_single_tp_but_three_lots_get_a_ladder() -> None:
     pepe = MarketInfo(
@@ -614,8 +773,15 @@ def test_one_lot_position_gets_single_tp_but_three_lots_get_a_ladder() -> None:
         amount_increment="520000",
         price_increment="0.0000000001",
     )
-    kw = dict(side="short", entry_avg=3.471e-06, stop_raw=3.87e-06,
-              tp_prices=[3.17e-06, 2.87e-06, 2.57e-06], info=pepe, tp_split="even", tp_custom=None)
+    kw = dict(
+        side="short",
+        entry_avg=3.471e-06,
+        stop_raw=3.87e-06,
+        tp_prices=[3.17e-06, 2.87e-06, 2.57e-06],
+        info=pepe,
+        tp_split="even",
+        tp_custom=None,
+    )
     one = plan_protective_orders(position_qty=520000.0, **kw)
     assert len(one.take_profits) == 1 and one.take_profits[0].qty == 520000.0
     three = plan_protective_orders(position_qty=1560000.0, **kw)
@@ -628,13 +794,22 @@ def test_repair_stop_rounds_up_to_lot_step(env) -> None:  # type: ignore[no-unty
 
     mgr, ad = env
     _open_position(mgr, qty=2.4)
-    assert repair_stop_if_missing(mgr.conn, ad, signal_id="s1", symbol="BTC/USDT", side="long", qty=2.4,
-                                  stop_price=95.0, info=_lot_info())
+    assert repair_stop_if_missing(
+        mgr.conn,
+        ad,
+        signal_id="s1",
+        symbol="BTC/USDT",
+        side="long",
+        qty=2.4,
+        stop_price=95.0,
+        info=_lot_info(),
+    )
     assert next(c for c in ad.calls if c[0] == "stop")[1]["amount"] == 3.0
     assert storage.get_position(mgr.conn, "s1")["qty"] == pytest.approx(2.4)
 
 
 # -- entry that ended partially filled ----------------------------------------------------------
+
 
 def test_final_partial_entry_shrinks_book_to_filled(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
@@ -647,6 +822,7 @@ def test_final_partial_entry_shrinks_book_to_filled(env) -> None:  # type: ignor
 
 
 # -- empty lookups (stop-order lookup robustness) -------------------------------------------------
+
 
 def test_empty_stop_lookup_backs_off_then_cross_checks_open_lists(env) -> None:  # type: ignore[no-untyped-def]
     mgr, ad = env
@@ -676,7 +852,9 @@ def test_stop_missing_from_venue_lists_is_replaced_after_cross_check(env) -> Non
         mon.run_once()
         now[0] += 31
     assert any(c[0] == "stop" for c in ad.calls)
-    row = mgr.conn.execute("select count(*) from risk_audit where action='protective_order_not_found'").fetchone()
+    row = mgr.conn.execute(
+        "select count(*) from risk_audit where action='protective_order_not_found'"
+    ).fetchone()
     assert row[0] >= 1
 
 

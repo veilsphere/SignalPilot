@@ -111,9 +111,7 @@ def _positive_replay_payloads() -> list[dict[str, Any]]:
     return [_stamp_market_type(p, _REPLAY_MARKET_TYPE) for p in _load_payloads()]
 
 
-def _fresh_signal(
-    payload: dict[str, Any], *, align_market_type: bool = True
-) -> NormalizedSignal:
+def _fresh_signal(payload: dict[str, Any], *, align_market_type: bool = True) -> NormalizedSignal:
     raw = dict(payload)
     # Keep recorded prices/ids; only refresh timestamps so age gates do not bite.
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
@@ -360,9 +358,7 @@ def _make_env(tmp_path: Path) -> tuple[ExecutionManager, ReplayPaperBroker, Any]
     return mgr, broker, conn
 
 
-def _simulate_tp1(
-    mgr: ExecutionManager, broker: ReplayPaperBroker, sig: NormalizedSignal
-) -> None:
+def _simulate_tp1(mgr: ExecutionManager, broker: ReplayPaperBroker, sig: NormalizedSignal) -> None:
     sid = sig.id
     pos = storage.get_position(mgr.conn, sid)
     assert pos is not None and float(pos.get("qty") or 0.0) > 0
@@ -471,9 +467,7 @@ def _lifecycle_one(
         _assert_invariants(mgr, broker, signal_id=sig.id)
 
     pos_after_tp = storage.get_position(mgr.conn, sig.id)
-    still_open = (
-        pos_after_tp is not None and float(pos_after_tp.get("qty") or 0.0) > 0
-    )
+    still_open = pos_after_tp is not None and float(pos_after_tp.get("qty") or 0.0) > 0
     # Production MTB closes 100% at tp1; remainder path is only for multi-TP modes.
     if still_open:
         move_sig = sig.model_copy(update={"sl": _moved_sl(sig)})
@@ -561,8 +555,7 @@ def test_fixture_has_twenty_three_unique_ids() -> None:
     ids = [str(p["id"]) for p in payloads]
     assert len(ids) == len(set(ids))
     tiny = any(
-        math.isclose(float(p["entry"]), 2.154e-6, rel_tol=0, abs_tol=1e-12)
-        for p in payloads
+        math.isclose(float(p["entry"]), 2.154e-6, rel_tol=0, abs_tol=1e-12) for p in payloads
     )
     assert tiny
     # Historical capture: upstream classified every recorded row as spot.
@@ -768,7 +761,8 @@ def test_be_move_then_be_stop_close_replay(tmp_path: Path) -> None:
     live_after = [
         o
         for o in storage.list_open_orders(conn)
-        if o.get("signal_id") == sig.id and str(o.get("leg") or "").lower() == "sl"
+        if o.get("signal_id") == sig.id
+        and str(o.get("leg") or "").lower() == "sl"
         and str(o.get("status") or "").lower() in ("open", "partial", "submitted")
     ]
     assert len(live_after) == 1
@@ -779,9 +773,10 @@ def test_be_move_then_be_stop_close_replay(tmp_path: Path) -> None:
         force=True,
     )
     assert closed.get("ok") is True
-    assert storage.get_position(conn, sig.id) is None or float(
-        (storage.get_position(conn, sig.id) or {}).get("qty") or 0
-    ) == 0
+    assert (
+        storage.get_position(conn, sig.id) is None
+        or float((storage.get_position(conn, sig.id) or {}).get("qty") or 0) == 0
+    )
     assert not any(
         str(o.get("leg") or "").lower() in ("sl", "tp1", "tp2", "tp3")
         and str(o.get("status") or "").lower() in ("open", "partial")

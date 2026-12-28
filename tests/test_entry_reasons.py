@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from signalpilot.execution.entry_reasons import is_transient_entry_reason
 from signalpilot.gui.i18n import t
 from signalpilot.storage import db as storage
@@ -40,9 +42,6 @@ def test_locale_key_for_definite_reject() -> None:
 
 def test_locale_key_stop_beyond_liquidation() -> None:
     assert t("skip_reason_stop_beyond_liquidation", "fa")
-
-
-import pytest
 
 
 @pytest.fixture

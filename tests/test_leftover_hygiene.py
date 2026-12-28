@@ -51,9 +51,7 @@ def test_cancels_leftover_sl_tp(conn) -> None:
     n = cleanup_leftover_protective_orders(conn)
     assert n == 1
     adapter.cancel_order.assert_not_called()
-    row = conn.execute(
-        "SELECT status FROM orders WHERE client_order_id = ?", ("sl1",)
-    ).fetchone()
+    row = conn.execute("SELECT status FROM orders WHERE client_order_id = ?", ("sl1",)).fetchone()
     assert row[0] == OrderState.cancelled.value.lower()
 
 

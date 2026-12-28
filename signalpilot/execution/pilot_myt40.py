@@ -71,9 +71,7 @@ def auto_be_protect_ready(
         return False, "already_done"
     if initial_sl is None:
         return False, "no_initial_sl"
-    r = unrealized_profit_r(
-        side=side, entry=entry, mark=mark, initial_sl=float(initial_sl)
-    )
+    r = unrealized_profit_r(side=side, entry=entry, mark=mark, initial_sl=float(initial_sl))
     if r is None:
         return False, "no_r"
     threshold = float(config.sl.auto_be_protect_at_r)

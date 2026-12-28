@@ -15,9 +15,7 @@ from signalpilot.operator_audit import record_entry_gate_if_changed
 from signalpilot.regime.consumer import MarketRegimeConsumer
 from signalpilot.storage import db as storage
 
-_FILTERED_REASONS = frozenset(
-    {"paper_or_inactive", "site_paper", "signal_inactive"}
-)
+_FILTERED_REASONS = frozenset({"paper_or_inactive", "site_paper", "signal_inactive"})
 
 
 def _reconcile_state(conn: sqlite3.Connection, *, cfg: AppConfig, bot_running: bool) -> str:
@@ -26,8 +24,7 @@ def _reconcile_state(conn: sqlite3.Connection, *, cfg: AppConfig, bot_running: b
     if not cfg.recovery.block_entries_until_reconciled:
         return "ok"
     row = conn.execute(
-        "SELECT created_at FROM risk_audit WHERE action LIKE '%reconcile%' "
-        "ORDER BY id DESC LIMIT 1"
+        "SELECT created_at FROM risk_audit WHERE action LIKE '%reconcile%' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     return "ok" if row else "pending"
 
@@ -35,8 +32,7 @@ def _reconcile_state(conn: sqlite3.Connection, *, cfg: AppConfig, bot_running: b
 def _recent_filter_block(conn: sqlite3.Connection) -> str | None:
     """If recent signals were only skipped as paper/inactive, return that reason."""
     rows = conn.execute(
-        "SELECT skip_reason FROM processed_signals "
-        "ORDER BY last_seen_at DESC LIMIT 20"
+        "SELECT skip_reason FROM processed_signals ORDER BY last_seen_at DESC LIMIT 20"
     ).fetchall()
     skips = [str(r[0]) for r in rows if r[0]]
     if not skips:
@@ -71,7 +67,7 @@ def entry_gate_status(
     )
 
     emerg_engine = EmergencyEngine(conn)
-    level = int(emerg_engine.level)
+    _level = int(emerg_engine.level)
     follow = follow_api_enabled(cfg)
     if killed:
         reason = storage.load_risk_state(conn).reason
@@ -97,7 +93,7 @@ def operator_glance(
     bot: BotStatus,
     killed: bool,
 ) -> dict[str, Any]:
-    emerg_engine = EmergencyEngine(conn)
+    _emerg_engine = EmergencyEngine(conn)
     emerg = storage.load_emergency(conn)
     guardian = audit_protection(conn)
     open_positions = storage.list_open_positions(conn)

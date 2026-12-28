@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from signalpilot.config import AppConfig
@@ -38,7 +38,7 @@ _SECRET_RE = re.compile(
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _redact(text: str | None, max_len: int = 160) -> str:
@@ -511,13 +511,9 @@ def build_troubleshooting_report(
             1 for x in items if x["severity"] == "critical" and x["status"] == "detected"
         ),
         "high": sum(1 for x in items if x["severity"] == "high" and x["status"] == "detected"),
-        "medium": sum(
-            1 for x in items if x["severity"] == "medium" and x["status"] == "detected"
-        ),
+        "medium": sum(1 for x in items if x["severity"] == "medium" and x["status"] == "detected"),
         "info": sum(
-            1
-            for x in items
-            if x["severity"] == "info" and x["status"] in ("detected", "unknown")
+            1 for x in items if x["severity"] == "info" and x["status"] in ("detected", "unknown")
         ),
         "ok": sum(1 for x in items if x["status"] == "ok"),
         "detected": sum(1 for x in items if x["status"] == "detected"),

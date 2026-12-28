@@ -39,7 +39,11 @@ def _mgr(tmp_path: Path, *, entry_type: str = "limit") -> tuple[ExecutionManager
             "mode": "paper",
             "signals": {"follow_api": True, "max_age_seconds": 300},
             "recovery": {"block_entries_until_reconciled": True},
-            "risk": {"max_concurrent_positions": 10, "max_positions_per_symbol": 1, "max_portfolio_risk_pct": 2.0},
+            "risk": {
+                "max_concurrent_positions": 10,
+                "max_positions_per_symbol": 1,
+                "max_portfolio_risk_pct": 2.0,
+            },
             "entry": {
                 "type": entry_type,
                 "max_slippage_pct": 0.15,
@@ -75,7 +79,9 @@ def test_limit_places_at_signal_entry_when_last_beyond_slippage(tmp_path: Path) 
     broker.set_ticker("LINK/USDT", last=7.30, bid=7.29, ask=7.31)
     result = mgr.handle_signal_opened(sig)
     assert result["ok"] is True, result
-    entries = [o for o in storage.list_open_orders(mgr.conn) if str(o.get("leg") or "").startswith("entry")]
+    entries = [
+        o for o in storage.list_open_orders(mgr.conn) if str(o.get("leg") or "").startswith("entry")
+    ]
     if entries:
         assert float(entries[0]["price"]) == 7.414
     else:

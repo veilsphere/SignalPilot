@@ -10,7 +10,7 @@ def test_templates_escape_user_html() -> None:
         signal_id="abc",
         symbol='BTC<&>"',
         side="long",
-        reason='bad <tag>',
+        reason="bad <tag>",
         reason_code="x",
     )
     assert "&lt;" in text

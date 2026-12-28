@@ -120,9 +120,9 @@ def test_load_markets_and_ticker_public() -> None:
 @respx.mock
 def test_place_order_reduce_only_and_client_id() -> None:
     # No open hedge position → ONE_WAY reduceOnly only (no tradeSide).
-    respx.get(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions"
-    ).mock(return_value=httpx.Response(200, json={"code": 0, "data": []}))
+    respx.get(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions").mock(
+        return_value=httpx.Response(200, json={"code": 0, "data": []})
+    )
     place = respx.post(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/trade/place_order").mock(
         return_value=httpx.Response(
             200,
@@ -158,9 +158,7 @@ def test_place_order_reduce_only_and_client_id() -> None:
 
 @respx.mock
 def test_hedge_close_attaches_trade_side_and_position_id() -> None:
-    respx.get(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions"
-    ).mock(
+    respx.get(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -207,9 +205,7 @@ def test_set_leverage_and_margin_mode() -> None:
             },
         )
     )
-    lev = respx.post(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/account/change_leverage"
-    ).mock(
+    lev = respx.post(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/account/change_leverage").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -234,9 +230,9 @@ def test_set_leverage_and_margin_mode() -> None:
 
 @respx.mock
 def test_place_stop_and_tp_require_position() -> None:
-    respx.get(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions"
-    ).mock(return_value=httpx.Response(200, json={"code": 0, "data": []}))
+    respx.get(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions").mock(
+        return_value=httpx.Response(200, json={"code": 0, "data": []})
+    )
     adapter = BitunixFuturesAdapter(api_key="k", api_secret="s", mode="live")
     with pytest.raises(CapabilityError, match="positionId"):
         adapter.place_protective_stop("BTC/USDT:USDT", "sell", 0.01, 50_000.0)
@@ -245,9 +241,7 @@ def test_place_stop_and_tp_require_position() -> None:
 
 @respx.mock
 def test_place_stop_loss_tpsl_endpoint() -> None:
-    respx.get(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions"
-    ).mock(
+    respx.get(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/position/get_pending_positions").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -286,9 +280,7 @@ def test_place_stop_loss_tpsl_endpoint() -> None:
 
 @respx.mock
 def test_cancel_and_fetch_open_orders() -> None:
-    respx.get(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/trade/get_pending_orders"
-    ).mock(
+    respx.get(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/trade/get_pending_orders").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -313,9 +305,7 @@ def test_cancel_and_fetch_open_orders() -> None:
             },
         )
     )
-    cancel = respx.post(
-        f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/trade/cancel_orders"
-    ).mock(
+    cancel = respx.post(f"{BITUNIX_FUTURES_BASE_URL}/api/v1/futures/trade/cancel_orders").mock(
         return_value=httpx.Response(
             200,
             json={

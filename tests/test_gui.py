@@ -143,7 +143,7 @@ def test_auth_required_when_not_localhost(client_public: TestClient, gui_root: P
     assert r.status_code == 303
     assert "/login" in r.headers["location"]
 
-    login = client_public.get("/login")
+    _login = client_public.get("/login")
     first_run_set_password(client_public, "correct-horse")
     assert auth_store_path(gui_root / "data").is_file()
     home = client_public.get("/")
@@ -256,15 +256,11 @@ def test_start_stop_routes(client_loopback: TestClient, monkeypatch: pytest.Monk
     client_loopback.get("/view/pro", follow_redirects=False)
     page = client_loopback.get("/")
     token = _csrf(page.text)
-    r = client_loopback.post(
-        "/control/start", data={"csrf_token": token}, follow_redirects=False
-    )
+    r = client_loopback.post("/control/start", data={"csrf_token": token}, follow_redirects=False)
     assert r.status_code == 303 and "started" in r.headers["location"]
     page = client_loopback.get("/")
     token = _csrf(page.text)
-    r2 = client_loopback.post(
-        "/control/stop", data={"csrf_token": token}, follow_redirects=False
-    )
+    r2 = client_loopback.post("/control/stop", data={"csrf_token": token}, follow_redirects=False)
     assert r2.status_code == 303 and "flash=stopped" in r2.headers["location"]
     assert "error=stop_failed" not in r2.headers["location"]
     assert calls == ["start", "stop"]
@@ -290,9 +286,7 @@ def test_control_stop_is_honest_when_unit_stays_up(
     client_loopback.get("/view/pro", follow_redirects=False)
     page = client_loopback.get("/")
     token = _csrf(page.text)
-    r = client_loopback.post(
-        "/control/stop", data={"csrf_token": token}, follow_redirects=False
-    )
+    r = client_loopback.post("/control/stop", data={"csrf_token": token}, follow_redirects=False)
     assert r.status_code == 303
     assert "error=stop_failed" in r.headers["location"]
     assert "flash=stopped" not in r.headers["location"]

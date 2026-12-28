@@ -15,9 +15,7 @@ from signalpilot.storage import db as storage
 
 
 def test_send_uses_html_parse_mode() -> None:
-    transport = httpx.MockTransport(
-        lambda r: httpx.Response(200, json={"ok": True})
-    )
+    _transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"ok": True}))
 
     class T(httpx.MockTransport):
         def __init__(self) -> None:
@@ -155,6 +153,7 @@ def test_live_start_still_refused() -> None:
     out = bot.handle_command(CMD_WORKER_START, chat_id=1)
     assert t("telegram_live_start_refused", "en") in out.text
     assert 1 not in bot._pending_confirm
+
 
 def _visible(html: str) -> str:
     import re

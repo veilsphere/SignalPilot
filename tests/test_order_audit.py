@@ -255,6 +255,7 @@ def test_paper_place_records_event(tmp_path: Path) -> None:
     cur = conn.execute("SELECT COUNT(*) FROM exchange_order_events WHERE outcome='success'")
     assert int(cur.fetchone()[0]) >= 1
 
+
 @respx.mock
 def test_kucoin_business_error_persists_code_and_request_id() -> None:
     respx.post(f"{KUCOIN_SPOT_URL}/api/v1/orders").mock(
@@ -303,7 +304,8 @@ def test_execution_skip_is_recorded(tmp_path: Path) -> None:
     assert out["ok"] is False
     rows = conn.execute("SELECT intent, outcome, detail FROM exchange_order_events").fetchall()
     assert any(
-        r["intent"] == "skip" and r["outcome"] == "skipped" and "process_stopped" in str(r["detail"] or "")
+        r["intent"] == "skip"
+        and r["outcome"] == "skipped"
+        and "process_stopped" in str(r["detail"] or "")
         for r in rows
     )
-

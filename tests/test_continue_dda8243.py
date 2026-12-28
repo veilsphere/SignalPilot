@@ -69,9 +69,7 @@ def test_telegram_poll_handles_command(tmp_path: Path) -> None:
     notifier = TelegramNotifier(
         token="123",
         allowed_chat_ids=[chat_id],
-        context_provider=lambda: context_from_db(
-            conn, mode="paper", state=mgr.state.value
-        ),
+        context_provider=lambda: context_from_db(conn, mode="paper", state=mgr.state.value),
         execution_control=execution_control_for(mgr),
     )
     svc = TelegramPollService(token="123", notifier=notifier, transport=transport)
@@ -161,9 +159,7 @@ def test_invalid_signal_transition_audited(tmp_path: Path) -> None:
     transition_signal(
         conn, signal_id="s", from_state=SignalState.queued.value, to_state=SignalState.received
     )
-    cur = conn.execute(
-        "SELECT action FROM risk_audit WHERE action='invalid_signal_transition'"
-    )
+    cur = conn.execute("SELECT action FROM risk_audit WHERE action='invalid_signal_transition'")
     assert cur.fetchone() is not None
     conn.close()
 

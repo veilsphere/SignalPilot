@@ -195,9 +195,7 @@ def apply_safe_risk_defaults(
     before_pause = risk.get("losing_streak_pause_hours", None)
     if before_pause is None:
         risk["losing_streak_pause_hours"] = SAFE_LOSING_STREAK_PAUSE_HOURS
-        note(
-            f"risk.losing_streak_pause_hours: <missing> -> {SAFE_LOSING_STREAK_PAUSE_HOURS!r}"
-        )
+        note(f"risk.losing_streak_pause_hours: <missing> -> {SAFE_LOSING_STREAK_PAUSE_HOURS!r}")
     elif clamp_loose:
         clamped_pause = _clamp_min(before_pause, SAFE_LOSING_STREAK_PAUSE_HOURS)
         if float(clamped_pause) != float(before_pause):
@@ -208,9 +206,7 @@ def apply_safe_risk_defaults(
                 )
             else:
                 risk["losing_streak_pause_hours"] = clamped_pause
-                note(
-                    f"risk.losing_streak_pause_hours: {before_pause!r} -> {clamped_pause!r}"
-                )
+                note(f"risk.losing_streak_pause_hours: {before_pause!r} -> {clamped_pause!r}")
 
     if "mode" not in sizing:
         sizing["mode"] = "risk_pct"

@@ -59,7 +59,12 @@ def dispatch_vnext(
     manager: ExecutionManager,
 ) -> dict[str, Any]:
     action, revision, inner = parse_envelope(raw)
-    transition_signal(conn, signal_id=str(inner.get("id") or inner.get("signal_id") or "?"), from_state=None, to_state=SignalState.received)
+    transition_signal(
+        conn,
+        signal_id=str(inner.get("id") or inner.get("signal_id") or "?"),
+        from_state=None,
+        to_state=SignalState.received,
+    )
     signal = normalize_signal(inner)
     if signal is None:
         transition_signal(
@@ -109,11 +114,15 @@ def dispatch_vnext(
         return {"ok": True, "action": action.value, "applied": fired}
 
     if action == SignalAction.cancel:
-        transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled)
+        transition_signal(
+            conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled
+        )
         return manager.handle_site_close(signal, inferred=False)
 
     if action == SignalAction.close:
-        transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled)
+        transition_signal(
+            conn, signal_id=signal.id, from_state=None, to_state=SignalState.cancelled
+        )
         return manager.handle_site_close(signal, inferred=False)
 
     if action == SignalAction.reduce:
@@ -127,7 +136,12 @@ def dispatch_vnext(
 
     if action in (SignalAction.open, SignalAction.update, SignalAction.ingest):
         transition_signal(conn, signal_id=signal.id, from_state=None, to_state=SignalState.queued)
-        transition_signal(conn, signal_id=signal.id, from_state=SignalState.queued.value, to_state=SignalState.approved)
+        transition_signal(
+            conn,
+            signal_id=signal.id,
+            from_state=SignalState.queued.value,
+            to_state=SignalState.approved,
+        )
         if action == SignalAction.update:
             return manager.handle_signal_update(signal)
         return manager.handle_signal_opened(signal)

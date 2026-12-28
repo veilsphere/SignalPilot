@@ -21,9 +21,7 @@ def test_stale_alert_once_and_recovery(tmp_path: Path) -> None:
     stale_ts = datetime.now(UTC) - timedelta(seconds=STALE_SECONDS + 5)
     write_heartbeat(path, {"ts": stale_ts.isoformat(), "pid": 1, "mode": "live"})
 
-    with patch(
-        "signalpilot.notify.trader_stale_watch.BotController"
-    ) as botctl:
+    with patch("signalpilot.notify.trader_stale_watch.BotController") as botctl:
         botctl.return_value.status.return_value.running = True
         w = TraderStaleWatcher(
             data_dir=tmp_path,

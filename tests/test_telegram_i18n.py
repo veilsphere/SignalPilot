@@ -138,6 +138,7 @@ def test_resolve_chat_language_precedence_and_reload(tmp_path: Path) -> None:
 
 def test_gui_lang_route_writes_store_and_cookie(client: TestClient, gui_root: Path) -> None:
     import re
+
     r_get = client.get("/lang/fa", follow_redirects=False)
     assert r_get.status_code == 303
     assert r_get.cookies.get("lang") == "fa"

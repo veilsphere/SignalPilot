@@ -1,4 +1,5 @@
-"""Isolated Paper/Mock resilience (A14), reason glossary (A13), and dependency constraints (A11) tests."""
+"""Isolated Paper/Mock resilience (A14), reason glossary (A13), and dependency constraints
+(A11) tests."""
 
 from __future__ import annotations
 
@@ -87,7 +88,11 @@ def test_a14_worker_stopped_and_killed_fail_closed(tmp_path: Path) -> None:
     h = header_indicators(
         cfg=cfg,
         bot=stopped,
-        glance={"entry_gate_open": False, "entry_gate_reason": "worker_stopped", "reconcile_state": "ok"},
+        glance={
+            "entry_gate_open": False,
+            "entry_gate_reason": "worker_stopped",
+            "reconcile_state": "ok",
+        },
         conn=conn,
     )
     assert h["engine_status"] == "stopped"

@@ -241,9 +241,7 @@ class KuCoinAdapter:
             raise ExchangeError("KuCoin requires API passphrase (SIGNALPILOT_EXCHANGE_PASSPHRASE)")
         if self.market_type == "usdt_swap":
             if not self.caps.reduce_only:
-                raise CapabilityError(
-                    f"{UNSUPPORTED}:reduce_only_unverified for kucoin usdt_swap"
-                )
+                raise CapabilityError(f"{UNSUPPORTED}:reduce_only_unverified for kucoin usdt_swap")
             self.verify_futures_trading_guards()
 
     def close(self) -> None:
@@ -316,7 +314,9 @@ class KuCoinAdapter:
             headers["KC-API-PASSPHRASE"] = kucoin_passphrase(self.api_secret, self.passphrase)
         return headers
 
-    def _request_id_from_response(self, resp: httpx.Response, payload: Any | None = None) -> str | None:
+    def _request_id_from_response(
+        self, resp: httpx.Response, payload: Any | None = None
+    ) -> str | None:
         from signalpilot.exchange.venue_error import request_id_from_body, request_id_from_headers
 
         rid = request_id_from_headers(resp.headers)
@@ -324,7 +324,9 @@ class KuCoinAdapter:
             return rid
         if isinstance(payload, dict):
             return request_id_from_body(payload) or (
-                request_id_from_body(payload.get("data")) if isinstance(payload.get("data"), dict) else None
+                request_id_from_body(payload.get("data"))
+                if isinstance(payload.get("data"), dict)
+                else None
             )
         return None
 
@@ -411,9 +413,7 @@ class KuCoinAdapter:
                 # Public calls share the server IP with the trader: pace them too.
                 self._rate.acquire("public")
                 headers = {"Content-Type": "application/json"}
-            return self._client.request(
-                method, endpoint, content=body_s or None, headers=headers
-            )
+            return self._client.request(method, endpoint, content=body_s or None, headers=headers)
 
         return self._request_with_retries(
             method,
@@ -473,7 +473,9 @@ class KuCoinAdapter:
         mult = self._futures_multiplier(symbol)
         meta = self._contract_meta.get(symbol) or {}
         lot = float(meta.get("lotSize") or 1)
-        lot_inc = increment_from_raw(str(int(lot)) if lot == int(lot) else str(lot)) or increment_from_raw("1")
+        lot_inc = increment_from_raw(
+            str(int(lot)) if lot == int(lot) else str(lot)
+        ) or increment_from_raw("1")
         assert lot_inc is not None
         lots_raw = base_snapped / mult
         lots_snapped = snap_to_increment(lots_raw, lot_inc, mode="floor")
@@ -528,9 +530,7 @@ class KuCoinAdapter:
             "toAccountType": "CONTRACT",
             "amount": _format_usdt_transfer_amount(amount),
         }
-        data = self._spot_private_request(
-            "POST", "/api/v3/accounts/universal-transfer", body=body
-        )
+        data = self._spot_private_request("POST", "/api/v3/accounts/universal-transfer", body=body)
         return {"clientOid": cid, "data": data}
 
     _SCALED_CONTRACT_PREFIXES: tuple[int, ...] = (1_000_000, 10_000, 1_000)
@@ -585,11 +585,17 @@ class KuCoinAdapter:
                     base=item["baseCurrency"],
                     quote=item["quoteCurrency"],
                     amount_precision=increment_decimals(base_inc) if base_inc is not None else None,
-                    price_precision=increment_decimals(price_inc) if price_inc is not None else None,
+                    price_precision=increment_decimals(price_inc)
+                    if price_inc is not None
+                    else None,
                     amount_step=float(base_inc) if base_inc is not None else None,
                     price_step=float(price_inc) if price_inc is not None else None,
-                    amount_increment=format_increment(base_inc, base_inc) if base_inc is not None else None,
-                    price_increment=format_increment(price_inc, price_inc) if price_inc is not None else None,
+                    amount_increment=format_increment(base_inc, base_inc)
+                    if base_inc is not None
+                    else None,
+                    price_increment=format_increment(price_inc, price_inc)
+                    if price_inc is not None
+                    else None,
                     min_amount=float(item.get("baseMinSize") or 0),
                     min_cost=float(item.get("quoteMinSize") or 0),
                     active=True,
@@ -614,9 +620,7 @@ class KuCoinAdapter:
                 mult = float(mult_raw)
                 base_step = (lot * abs(mult)) if mult is not None and mult > 0 else None
                 base_inc = (
-                    increment_from_raw(format(base_step, "f"))
-                    if base_step is not None
-                    else None
+                    increment_from_raw(format(base_step, "f")) if base_step is not None else None
                 )
                 meta: dict[str, Any] = {
                     "venue_symbol": sym,
@@ -690,10 +694,9 @@ class KuCoinAdapter:
         cache_key = f"futures:overview:{quote.upper()}"
         data = self._cached_private(
             cache_key,
-            lambda: self._request(
-                "GET", "/api/v1/account-overview", params={"currency": quote}
-            )
-            or {},
+            lambda: (
+                self._request("GET", "/api/v1/account-overview", params={"currency": quote}) or {}
+            ),
         )
         return data if isinstance(data, dict) else {}
 
@@ -749,7 +752,13 @@ class KuCoinAdapter:
         snapped = snap_amount_for_market(amount, info)
         if not snapped.ok or snapped.amount is None:
             raise ExchangeError(snapped.reject_reason or "below_min_amount")
-        inc = increment_from_raw(getattr(info, "amount_increment", None) or getattr(info, "amount_step", None)) if info else None
+        inc = (
+            increment_from_raw(
+                getattr(info, "amount_increment", None) or getattr(info, "amount_step", None)
+            )
+            if info
+            else None
+        )
         if inc is None:
             return format(snapped.amount, "f")
         exact = snap_to_increment(snapped.amount, inc, mode="floor")
@@ -1030,9 +1039,7 @@ class KuCoinAdapter:
                 )
                 if delay > 0:
                     time.sleep(delay)
-        raise ExchangeError(
-            f"stop still active after cancel oid={order_id} cid={client_order_id}"
-        )
+        raise ExchangeError(f"stop still active after cancel oid={order_id} cid={client_order_id}")
 
     def _cancel_stop_order(
         self,
@@ -1158,7 +1165,9 @@ class KuCoinAdapter:
         reduce_only: bool = True,
     ) -> dict[str, Any]:
         if self.market_type == "spot":
-            return self._spot_stop(symbol, side, amount, stop_price, client_order_id, stop_type="loss")
+            return self._spot_stop(
+                symbol, side, amount, stop_price, client_order_id, stop_type="loss"
+            )
         if not reduce_only:
             raise CapabilityError(f"{UNSUPPORTED}:protective_stop_without_reduce_only")
         return self._futures_stop(symbol, side, amount, stop_price, client_order_id, reduce_only)
@@ -1174,10 +1183,14 @@ class KuCoinAdapter:
         reduce_only: bool = True,
     ) -> dict[str, Any]:
         if self.market_type == "spot":
-            return self._spot_stop(symbol, side, amount, tp_price, client_order_id, stop_type="entry")
+            return self._spot_stop(
+                symbol, side, amount, tp_price, client_order_id, stop_type="entry"
+            )
         if not reduce_only:
             raise CapabilityError(f"{UNSUPPORTED}:take_profit_without_reduce_only")
-        return self._futures_stop(symbol, side, amount, tp_price, client_order_id, reduce_only, take_profit=True)
+        return self._futures_stop(
+            symbol, side, amount, tp_price, client_order_id, reduce_only, take_profit=True
+        )
 
     def _spot_stop(
         self,

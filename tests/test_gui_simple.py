@@ -324,6 +324,7 @@ def test_simple_i18n_keys_exist() -> None:
         assert t(key, "en")
         assert t(key, "fa")
 
+
 def test_setup_complete_home_hides_preset_form(client: TestClient, gui_root: Path) -> None:
     cfg_path = gui_root / "configs" / "local.yaml"
     cfg = mark_setup_complete(default_config())
@@ -335,9 +336,7 @@ def test_setup_complete_home_hides_preset_form(client: TestClient, gui_root: Pat
     assert t("btn_change_config", "en") in page.text
 
 
-def test_setup_complete_skipped_symbol_without_queue(
-    client: TestClient, gui_root: Path
-) -> None:
+def test_setup_complete_skipped_symbol_without_queue(client: TestClient, gui_root: Path) -> None:
     cfg_path = gui_root / "configs" / "local.yaml"
     cfg = mark_setup_complete(default_config())
     save_app_config(cfg, cfg_path)
@@ -373,10 +372,8 @@ def test_setup_complete_shows_skip_reason_in_feed(client: TestClient, gui_root: 
         raw_hash="abc",
         skip_reason="paper_or_inactive",
     )
-  # payload for symbol enrichment
-    payload = (
-        '{"id":"sig-pepe","symbol":"PEPE/USDT","side":"long","status":"open","raw":{"id":"sig-pepe"}}'
-    )
+    # payload for symbol enrichment
+    payload = '{"id":"sig-pepe","symbol":"PEPE/USDT","side":"long","status":"open","raw":{"id":"sig-pepe"}}'  # noqa: E501
     storage.enqueue_signal(
         conn,
         signal_id="sig-pepe",
@@ -476,8 +473,8 @@ def test_simple_wizard_markup_and_preset_cards(client: TestClient) -> None:
     page = client.get("/")
     assert page.status_code == 200
     html = page.text
-    assert 'data-wizard' in html
-    assert 'class="wizard-pane active" data-step="1"' in html or 'wizard-pane active' in html
+    assert "data-wizard" in html
+    assert 'class="wizard-pane active" data-step="1"' in html or "wizard-pane active" in html
     assert 'data-step="2"' in html and 'data-step="3"' in html
     assert "data-wizard-back" in html
     assert "data-wizard-next" in html
@@ -494,15 +491,13 @@ def test_balance_empty_state_no_success_toggle(client: TestClient) -> None:
     assert "paper-mode-toggle" not in page.text
 
 
-def test_setup_route_simple_wizard_when_complete(
-    client: TestClient, gui_root: Path
-) -> None:
+def test_setup_route_simple_wizard_when_complete(client: TestClient, gui_root: Path) -> None:
     cfg = mark_setup_complete(default_config())
     save_app_config(cfg, gui_root / "configs" / "local.yaml")
     page = client.get("/setup")
     assert page.status_code == 200
     assert 'id="simple-start-form"' in page.text
-    assert 'data-wizard' in page.text
+    assert "data-wizard" in page.text
     assert t("simple_wizard_title", "en") in page.text
     home = client.get("/")
     assert 'id="simple-start-form"' not in home.text

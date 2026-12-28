@@ -18,11 +18,28 @@ from signalpilot.storage import db as storage
 
 
 def _sig(updated: str = "2026-12-02T10:00:00+00:00", entry: float = 100.0, **raw_extra: Any):
-    raw = {"id": "d1", "symbol": "DOGE/USDT", "side": "long", "entry": entry, "sl": 95.0,
-           "tps": [{"price": 105.0}], "status": "open", "updated_at": updated, **raw_extra}
-    return NormalizedSignal(id="d1", symbol="DOGEUSDT", side="long", entry=entry, sl=95.0,
-                            tps=[TakeProfitLevel(price=105.0)], status="open",
-                            created_at=datetime.now(UTC), raw=raw)
+    raw = {
+        "id": "d1",
+        "symbol": "DOGE/USDT",
+        "side": "long",
+        "entry": entry,
+        "sl": 95.0,
+        "tps": [{"price": 105.0}],
+        "status": "open",
+        "updated_at": updated,
+        **raw_extra,
+    }
+    return NormalizedSignal(
+        id="d1",
+        symbol="DOGEUSDT",
+        side="long",
+        entry=entry,
+        sl=95.0,
+        tps=[TakeProfitLevel(price=105.0)],
+        status="open",
+        created_at=datetime.now(UTC),
+        raw=raw,
+    )
 
 
 class _NoAdapter:
@@ -36,11 +53,14 @@ class _NoAdapter:
 @pytest.fixture
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
     monkeypatch.chdir(tmp_path)
-    cfg = load_config(overrides={
-        "mode": "paper", "data_dir": str(tmp_path / "data"),
-        "exchange": {"market_type": "usdt_swap"},
-        "recovery": {"block_entries_until_reconciled": False},
-    })
+    cfg = load_config(
+        overrides={
+            "mode": "paper",
+            "data_dir": str(tmp_path / "data"),
+            "exchange": {"market_type": "usdt_swap"},
+            "recovery": {"block_entries_until_reconciled": False},
+        }
+    )
     conn = storage.connect(tmp_path / "t.db")
     storage.init_schema(conn)
     mgr = ExecutionManager(cfg, _NoAdapter(), conn)
@@ -53,8 +73,12 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-unt
 
 
 def _queue_rows(mgr: ExecutionManager) -> list[tuple[str, str]]:
-    return [(r[0], r[1]) for r in mgr.conn.execute(
-        "SELECT idempotency_key, status FROM signal_queue ORDER BY id").fetchall()]
+    return [
+        (r[0], r[1])
+        for r in mgr.conn.execute(
+            "SELECT idempotency_key, status FROM signal_queue ORDER BY id"
+        ).fetchall()
+    ]
 
 
 def _reject(mgr: ExecutionManager, sig: NormalizedSignal, reason: str) -> None:
@@ -97,7 +121,8 @@ def test_repeated_skip_reason_is_logged_once(env) -> None:  # type: ignore[no-un
     for _ in range(3):
         _reject(mgr, _sig(), "price_not_near_entry_after_max_age")
     n = mgr.conn.execute(
-        "SELECT COUNT(*) FROM exchange_order_events WHERE intent = 'skip'").fetchone()[0]
+        "SELECT COUNT(*) FROM exchange_order_events WHERE intent = 'skip'"
+    ).fetchone()[0]
     assert n == 1
 
 

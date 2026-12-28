@@ -106,12 +106,12 @@ def ingest_json_line(conn: sqlite3.Connection, raw: dict[str, object]) -> tuple[
 
     action = str(raw.get("action") or "INGEST").upper()
     if action in ("CANCEL", "CLOSE", "PAUSE", "EMERGENCY"):
-        storage.append_risk_audit(conn, action=f"signal_action:{action}", detail=json.dumps(raw)[:500])
+        storage.append_risk_audit(
+            conn, action=f"signal_action:{action}", detail=json.dumps(raw)[:500]
+        )
     inner = raw.get("signal") if isinstance(raw.get("signal"), dict) else raw
     signal = normalize_signal(inner)
     if signal is None:
         return False, "normalize_failed"
-    is_new, _ = enqueue_signal(
-        conn, signal, priority=signal.rank if signal.rank is not None else 0
-    )
+    is_new, _ = enqueue_signal(conn, signal, priority=signal.rank if signal.rank is not None else 0)
     return is_new, None

@@ -129,9 +129,7 @@ class CcxtExchangeAdapter:
         try:
             ex.set_sandbox_mode(True)
         except Exception as exc:
-            raise SandboxUnsupportedError(
-                f"{self.venue} set_sandbox_mode failed: {exc}"
-            ) from exc
+            raise SandboxUnsupportedError(f"{self.venue} set_sandbox_mode failed: {exc}") from exc
         # Re-check after switch — WEEX previously mapped test==prod.
         if not sandbox_urls_are_distinct(getattr(ex, "urls", None) or {}):
             raise SandboxUnsupportedError(
@@ -310,9 +308,7 @@ class CcxtExchangeAdapter:
         # Prefer fetch_order with clientOrderId when supported; else scan open orders.
         try:
             if getattr(self.exchange, "has", {}).get("fetchOrder"):
-                order = self.exchange.fetch_order(
-                    None, symbol, {"clientOrderId": client_order_id}
-                )
+                order = self.exchange.fetch_order(None, symbol, {"clientOrderId": client_order_id})
                 if order:
                     return dict(order)
         except Exception:
@@ -356,7 +352,11 @@ class CcxtExchangeAdapter:
         return [dict(r) for r in rows or []]
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        self,
+        order_id: str,
+        symbol: str | None = None,
+        *,
+        client_order_id: str | None = None,
         stop: bool = False,
     ) -> dict[str, Any]:
         _ = stop

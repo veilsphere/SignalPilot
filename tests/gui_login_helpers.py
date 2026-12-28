@@ -46,6 +46,8 @@ def login_as_admin(client: TestClient, password: str = "correct-horse") -> None:
     assert r.status_code == 303
 
 
-def ensure_gui_password_and_login(client: TestClient, data_dir, password: str = "testpass123456") -> None:
+def ensure_gui_password_and_login(
+    client: TestClient, data_dir, password: str = "testpass123456"
+) -> None:
     set_password(data_dir, password)
     login_as_admin(client, password)

@@ -78,7 +78,7 @@ def run_telegram_worker(
 
             if handles is None:
                 logger.warning(
-                    "telegram-worker: not ready (token, chat id, or notifications disabled); retrying"
+                    "telegram-worker: not ready (token, chat id, or notifications disabled); retrying"  # noqa: E501
                 )
                 stop.wait(15.0)
                 continue

@@ -271,7 +271,11 @@ class PaperBroker:
         return out
 
     def cancel_order(
-        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None,
+        self,
+        order_id: str,
+        symbol: str | None = None,
+        *,
+        client_order_id: str | None = None,
         stop: bool = False,
     ) -> dict[str, Any]:
         _ = stop

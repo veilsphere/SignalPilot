@@ -8,9 +8,7 @@ from collections.abc import Iterable
 
 # Patterns that must never appear in logs.
 # Telegram bot tokens in API URLs (httpx logs "GET https://api.telegram.org/bot<token>/getUpdates").
-_TELEGRAM_BOT_TOKEN_IN_URL = re.compile(
-    r"(?i)(/bot)(\d+:[A-Za-z0-9_-]+)"
-)
+_TELEGRAM_BOT_TOKEN_IN_URL = re.compile(r"(?i)(/bot)(\d+:[A-Za-z0-9_-]+)")
 
 _REDACT_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"mtb_live_[A-Za-z0-9_\-]+", re.IGNORECASE),

@@ -516,9 +516,7 @@ def _tp_from_item(item: Any, default_id: str | None = None) -> TakeProfitLevel |
         tp_id = _as_str(_pick(item, "id", "tp_id", "name")) or default_id
         hit_at = _parse_dt(_pick(item, "hit_at", "hitAt"))
         active = _parse_optional_bool(_pick(item, "active", "is_active", "isActive"))
-        return TakeProfitLevel(
-            price=price, portion=portion, id=tp_id, hit_at=hit_at, active=active
-        )
+        return TakeProfitLevel(price=price, portion=portion, id=tp_id, hit_at=hit_at, active=active)
     price = _as_float(item)
     if price is None:
         return None
@@ -613,7 +611,8 @@ def _account_risk_pct_frac_agree(pct: float, frac: float) -> bool:
 def _parse_account_risk_fields(
     raw: dict[str, Any],
 ) -> tuple[float | None, float | None]:
-    """Parse account_risk_pct / account_risk_frac with cross-check (fail closed if both disagree)."""
+    """Parse account_risk_pct / account_risk_frac with cross-check (fail closed if both
+    disagree)."""
     pct = _as_float(_pick(raw, "account_risk_pct", "accountRiskPct"))
     frac = _parse_account_risk_frac_value(_pick(raw, "account_risk_frac", "accountRiskFrac"))
     pct_ok = pct is not None and math.isfinite(pct) and pct > 0
@@ -747,7 +746,9 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     market_type = _normalize_market_type(_pick(raw, "market_type", "marketType"))
     leverage = _as_float(_pick(raw, "leverage"))
     leverage_mode_raw = _pick(raw, "leverage_mode", "leverageMode")
-    leverage_mode = str(leverage_mode_raw).strip().lower() if leverage_mode_raw not in (None, "") else None
+    leverage_mode = (
+        str(leverage_mode_raw).strip().lower() if leverage_mode_raw not in (None, "") else None
+    )
     adaptive_raw = _pick(raw, "adaptive_sizing", "adaptiveSizing", "adaptive")
     adaptive_sizing = None
     if isinstance(adaptive_raw, bool):
@@ -776,9 +777,7 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
 
     side_raw = _pick(raw, "side", "direction", "action", "position_side")
     side = _normalize_side(side_raw)
-    entry = _as_float(
-        _pick(raw, "entry", "entry_price", "entryPrice", "reference_entry", "price")
-    )
+    entry = _as_float(_pick(raw, "entry", "entry_price", "entryPrice", "reference_entry", "price"))
     entry_zone = _parse_entry_zone(raw)
     entries = _parse_entries(raw)
     sl = _as_float(_pick(raw, "sl", "stop", "stop_loss", "stopLoss", "sl_price", "stop_price"))
@@ -887,9 +886,7 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         sl=sl,
         initial_sl=_parse_initial_sl(raw),
         sl_updated_at=_parse_dt(_pick(raw, "sl_updated_at", "slUpdatedAt")),
-        stop_moved_to_be=_parse_optional_bool(
-            _pick(raw, "stop_moved_to_be", "stopMovedToBe")
-        ),
+        stop_moved_to_be=_parse_optional_bool(_pick(raw, "stop_moved_to_be", "stopMovedToBe")),
         account_risk_pct=account_risk_pct,
         account_risk_frac=account_risk_frac,
         risk_pct=_as_float(_pick(raw, "risk_pct", "riskPct")),

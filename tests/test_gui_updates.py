@@ -81,9 +81,7 @@ def test_git_work_tree_reports_branch_and_commit(git_roots: tuple[Path, Path]) -
     assert snap.local_commit != "HEAD"
 
 
-def test_non_git_root_honest_status(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_non_git_root_honest_status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     app_root = tmp_path / "install"
     app_root.mkdir()
     monkeypatch.setattr(
@@ -107,9 +105,7 @@ def test_deploy_commit_shown_without_git(tmp_path: Path) -> None:
     assert snap.message_key == "updates_status_deployed_install"
 
 
-def test_dev_checkout_resolves_real_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_dev_checkout_resolves_real_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """App root may be a data dir while the package lives in a real git checkout."""
     repo_root = Path(__file__).resolve().parents[1]
     if resolve_git_root(repo_root) is None:

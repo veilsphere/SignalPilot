@@ -45,7 +45,9 @@ class MarketRegimeConsumer:
             state=state.value,
             source=str(payload.get("source")) if payload.get("source") else None,
             revision=int(payload["revision"]) if payload.get("revision") is not None else None,
-            confidence=float(payload["confidence"]) if payload.get("confidence") is not None else None,
+            confidence=float(payload["confidence"])
+            if payload.get("confidence") is not None
+            else None,
             expires_at=str(expires) if expires else None,
             received_at=received,
             label_v1=_optional_text(payload.get("label_v1")),

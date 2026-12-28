@@ -25,7 +25,9 @@ def enrich_unknown_row(conn: sqlite3.Connection, row: dict[str, Any]) -> dict[st
     filled = float(row.get("filled") or 0.0)
     exchange_id = str(row.get("exchange_order_id") or "").strip()
     detail_l = (detail or "").lower()
-    lookup_empty = any(hint in detail_l for hint in ("exchange_lookup_empty", "not found on the exchange"))
+    lookup_empty = any(
+        hint in detail_l for hint in ("exchange_lookup_empty", "not found on the exchange")
+    )
     definite_reject = any(hint in detail_l for hint in _DEFINITE_REJECT_HINTS)
     almost_never_existed = (not exchange_id) and filled == 0.0 and (lookup_empty or definite_reject)
     out.update(
@@ -40,5 +42,7 @@ def enrich_unknown_row(conn: sqlite3.Connection, row: dict[str, Any]) -> dict[st
     return out
 
 
-def enrich_unknown_rows(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def enrich_unknown_rows(
+    conn: sqlite3.Connection, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
     return [enrich_unknown_row(conn, row) for row in rows]

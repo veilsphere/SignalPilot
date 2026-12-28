@@ -204,14 +204,14 @@ def test_shadow_blocks_create_order() -> None:
     inner = PaperBroker()
     inner.connect()
     shadow = ShadowExchangeWrapper(inner)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         shadow.create_order("BTC/USDT", "buy", "market", 0.01)
 
 
 def test_backtest_no_lookahead() -> None:
     bt = BacktestBroker(underlying_venue="kucoin")
     bt.connect()
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         bt.create_order("BTC/USDT", "buy", "limit", 0.01, price=None)
 
 

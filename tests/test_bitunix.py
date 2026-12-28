@@ -45,9 +45,7 @@ def test_sign_double_sha256() -> None:
         query_params=None,
         body=body,
     )
-    digest = hashlib.sha256(
-        f"{nonce}{timestamp}{api_key}{compact_json(body)}".encode()
-    ).hexdigest()
+    digest = hashlib.sha256(f"{nonce}{timestamp}{api_key}{compact_json(body)}".encode()).hexdigest()
     expected = hashlib.sha256(f"{digest}{secret}".encode()).hexdigest()
     assert sign == expected
 

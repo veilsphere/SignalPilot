@@ -39,10 +39,12 @@ def gui_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SIGNALPILOT_ENV_FILE", str(tmp_path / ".env"))
     (tmp_path / "configs").mkdir()
     (tmp_path / "data").mkdir()
-    (tmp_path / ".env").write_text(f"{ENV_TELEGRAM_BOT_TOKEN}=123456789:ABCDEFghijklmnopqrstuvwxyz\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(
+        f"{ENV_TELEGRAM_BOT_TOKEN}=123456789:ABCDEFghijklmnopqrstuvwxyz\n", encoding="utf-8"
+    )
     cfg = tmp_path / "configs" / "local.yaml"
     cfg.write_text(
-        "mode: paper\nnotifications:\n  enabled: true\n  telegram: true\n  telegram_chat_ids: [42]\n",
+        "mode: paper\nnotifications:\n  enabled: true\n  telegram: true\n  telegram_chat_ids: [42]\n",  # noqa: E501
         encoding="utf-8",
     )
     return tmp_path
@@ -70,10 +72,12 @@ def test_unauth_redirects(client: TestClient) -> None:
 
 def test_page_masks_token(client: TestClient, gui_root: Path) -> None:
     ensure_gui_password_and_login(client, gui_root / "data")
-    transport = httpx.MockTransport(
-        lambda req: httpx.Response(200, json={"ok": True, "result": {"username": "testbot"}})
-        if req.url.path.endswith("/getMe")
-        else httpx.Response(404)
+    _transport = httpx.MockTransport(
+        lambda req: (
+            httpx.Response(200, json={"ok": True, "result": {"username": "testbot"}})
+            if req.url.path.endswith("/getMe")
+            else httpx.Response(404)
+        )
     )
     import signalpilot.gui.telegram_view as tv
 
@@ -102,13 +106,20 @@ def test_get_post_only_returns_html_303(client: TestClient, gui_root: Path) -> N
     assert "/system/telegram" in r.headers["location"]
 
 
-def test_save_validates_chat_id(client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_save_validates_chat_id(
+    client: TestClient, gui_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ensure_gui_password_and_login(client, gui_root / "data")
     page = client.get("/system/telegram")
     token = csrf_from_html(page.text)
     r = client.post(
         "/system/telegram/save",
-        data={"csrf_token": token, "chat_id": "not-a-number", "digest_hour": "8", "poll_seconds": "2"},
+        data={
+            "csrf_token": token,
+            "chat_id": "not-a-number",
+            "digest_hour": "8",
+            "poll_seconds": "2",
+        },
         follow_redirects=False,
     )
     assert r.status_code == 303
@@ -119,6 +130,7 @@ def test_i18n_nav_key(client: TestClient, gui_root: Path) -> None:
     ensure_gui_password_and_login(client, gui_root / "data")
     html = client.get("/system/telegram").text
     assert t("panel_heading_telegram", "en") in html
+
 
 def test_save_form_includes_csrf(client: TestClient, gui_root: Path) -> None:
     ensure_gui_password_and_login(client, gui_root / "data")

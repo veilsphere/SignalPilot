@@ -39,9 +39,7 @@ def _mock_transport(recorder: list[dict]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def _notifier(
-    tmp_path: Path, clock: FakeClock, recorder: list[dict]
-) -> TelegramNotifier:
+def _notifier(tmp_path: Path, clock: FakeClock, recorder: list[dict]) -> TelegramNotifier:
     tx = _mock_transport(recorder)
     ob = TelegramOutbox(tmp_path / "telegram_outbox.db", clock=clock)
     bot = TelegramNotifier(
@@ -120,9 +118,7 @@ def test_rate_cap_fifteen_per_minute(tmp_path: Path) -> None:
     window = [t for t in sent]  # noqa: F841 — count in minute via clock steps
     # After 15 sends within the same minute window, the 16th must wait until window rolls.
     conn = sqlite3.connect(db)
-    row = conn.execute(
-        "SELECT minute_count FROM chat_rate WHERE chat_id = 7"
-    ).fetchone()
+    row = conn.execute("SELECT minute_count FROM chat_rate WHERE chat_id = 7").fetchone()
     conn.close()
     assert row is not None
 
@@ -187,9 +183,13 @@ def test_network_backoff_then_fail(tmp_path: Path) -> None:
     status = "pending"
     for _ in range(30):
         ob._tick_send()  # noqa: SLF001
-        row = ob._connect().execute(  # noqa: SLF001
-            "SELECT attempts, status, next_attempt_at FROM outbox WHERE id = 1"
-        ).fetchone()
+        row = (
+            ob._connect()
+            .execute(  # noqa: SLF001
+                "SELECT attempts, status, next_attempt_at FROM outbox WHERE id = 1"
+            )
+            .fetchone()
+        )
         if row and int(row["attempts"] or 0) > prev:
             prev = int(row["attempts"])
             delays.append(float(row["next_attempt_at"]) - clock())

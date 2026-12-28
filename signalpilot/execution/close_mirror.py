@@ -444,9 +444,7 @@ class SiteCloseMirror:
                     # Delayed must not count toward the persistent unreachable alert.
                     kind = ml.lookup_error_kind(exc)
                     rc = getattr(self.manager.config, "reconciler", None)
-                    alert_checks = int(
-                        getattr(rc, "persistent_404_alert_checks", 3) or 3
-                    )
+                    alert_checks = int(getattr(rc, "persistent_404_alert_checks", 3) or 3)
                     pos_row = storage.get_position(self.conn, sid) or {}
                     held = self.has_exposure(sid)
                     notify = None
@@ -462,9 +460,7 @@ class SiteCloseMirror:
                         ) -> None:
                             # Prefer TradeAlerts so alert_keys dedupe across restarts.
                             if _alerts is not None:
-                                _alerts.alert(
-                                    "signal_unreachable", _sid, text, extra="404"
-                                )
+                                _alerts.alert("signal_unreachable", _sid, text, extra="404")
                             else:
                                 self._notify(text)
 

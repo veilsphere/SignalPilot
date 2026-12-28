@@ -64,9 +64,7 @@ def api_risk_export(request: Request) -> Any:
     try:
         risk = storage.load_risk_state(conn)
         glance = operator_glance(conn, cfg=cfg, bot=bot, killed=risk.killed)
-        payload = redacted_risk_export(
-            conn, cfg=cfg, glance=glance, balance=None, bot=bot
-        )
+        payload = redacted_risk_export(conn, cfg=cfg, glance=glance, balance=None, bot=bot)
     finally:
         conn.close()
     return JSONResponse(payload)
@@ -107,9 +105,21 @@ def api_signal_timeline(
         )
     finally:
         conn.close()
-    return JSONResponse({"rows": rows, "steps": [
-        "received", "validated", "sized", "reserved", "sent", "filled", "protected", "closed"
-    ]})
+    return JSONResponse(
+        {
+            "rows": rows,
+            "steps": [
+                "received",
+                "validated",
+                "sized",
+                "reserved",
+                "sent",
+                "filled",
+                "protected",
+                "closed",
+            ],
+        }
+    )
 
 
 @router.get("/api/signals/{signal_id}/why-rejected")

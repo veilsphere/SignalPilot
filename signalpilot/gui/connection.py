@@ -65,9 +65,7 @@ def probe_connections(cfg: AppConfig, secrets: Secrets | None = None) -> ProbeRe
             client.close()
 
     # --- Exchange (read-only) ---
-    if cfg.mode == Mode.paper and not (
-        secrets.exchange_api_key and secrets.exchange_api_secret
-    ):
+    if cfg.mode == Mode.paper and not (secrets.exchange_api_key and secrets.exchange_api_secret):
         result.add(
             "exchange",
             True,

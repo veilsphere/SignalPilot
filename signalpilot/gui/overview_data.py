@@ -31,9 +31,7 @@ def beginner_stats(conn: sqlite3.Connection, *, session_pnl: float) -> dict[str,
             "('closed', 'filled', 'done') AND COALESCE(filled, 0) > 0"
         ).fetchone()["n"]
     )
-    total_rows = int(
-        conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()["n"]
-    )
+    total_rows = int(conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()["n"])
     has_history = total_rows > 0
     profit = max(0.0, float(session_pnl))
     loss = max(0.0, -float(session_pnl))
@@ -115,9 +113,7 @@ _PROBE_TTL = 60.0
 
 
 def probe_cached(request: Request, cfg: AppConfig, env_path: Any) -> ProbeResult:
-    cache: dict[str, tuple[float, ProbeResult]] = getattr(
-        request.app.state, "probe_cache", {}
-    )
+    cache: dict[str, tuple[float, ProbeResult]] = getattr(request.app.state, "probe_cache", {})
     key = f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}"
     now = time.monotonic()
     hit = cache.get(key)
@@ -146,8 +142,7 @@ def setup_tip_key(venue: str, market_type: str) -> str | None:
 
 def queue_pending_count(conn: sqlite3.Connection) -> int:
     row = conn.execute(
-        "SELECT COUNT(*) AS n FROM signal_queue "
-        "WHERE status IN ('pending', 'processing')"
+        "SELECT COUNT(*) AS n FROM signal_queue WHERE status IN ('pending', 'processing')"
     ).fetchone()
     return int(row["n"]) if row else 0
 
@@ -159,9 +154,7 @@ def simple_result_tiles(
     stats: dict[str, Any],
     open_positions: int,
 ) -> dict[str, Any]:
-    total_signals = int(
-        conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()["n"]
-    )
+    total_signals = int(conn.execute("SELECT COUNT(*) AS n FROM processed_signals").fetchone()["n"])
     return {
         "total_profit": stats["total_profit"] if stats.get("has_history") else None,
         "session_pnl": session_pnl if stats.get("has_history") else None,

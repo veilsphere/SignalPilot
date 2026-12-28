@@ -40,8 +40,19 @@ def _order(conn, cid: str, sid: str, leg: str, filled: float = 0.0) -> None:
     conn.execute(
         "INSERT INTO orders(client_order_id,signal_id,leg,symbol,side,status,qty,filled,price,"
         "created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (cid, sid, leg, "WIF/USDT", "sell", "open", 10, filled, 1.0,
-         "2026-12-01T09:00:00+00:00", "2026-12-01T09:00:00+00:00"),
+        (
+            cid,
+            sid,
+            leg,
+            "WIF/USDT",
+            "sell",
+            "open",
+            10,
+            filled,
+            1.0,
+            "2026-12-01T09:00:00+00:00",
+            "2026-12-01T09:00:00+00:00",
+        ),
     )
 
 

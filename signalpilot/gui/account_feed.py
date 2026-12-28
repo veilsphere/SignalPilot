@@ -9,10 +9,9 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from signalpilot.gui.symbol_icons import icon_slug, icon_url
+from signalpilot.storage import db as storage
 
 _FEED_TZ = ZoneInfo("Europe/Berlin")
-
-from signalpilot.storage import db as storage
 
 OutcomeKind = Literal["entered", "skipped", "pending", "closed"]
 
@@ -293,35 +292,49 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
         last_status = str(row.get("last_status") or "").lower()
         site_status = str(row.get("site_status") or "").lower()
         locally_closed = bool(int(row.get("locally_closed") or 0))
-        if pos_status == "closed" or locally_closed or last_status in (
-            "closed",
-            "cancelled",
-            "expired",
+        if (
+            pos_status == "closed"
+            or locally_closed
+            or last_status
+            in (
+                "closed",
+                "cancelled",
+                "expired",
+            )
         ):
             # Prefer site terminal label when known; otherwise show local closed.
             if site_status in ("closed", "cancelled", "expired"):
                 status = row.get("site_status") or "closed"
             else:
-                status = "closed" if pos_status == "closed" or locally_closed else (
-                    row.get("last_status") or "closed"
+                status = (
+                    "closed"
+                    if pos_status == "closed" or locally_closed
+                    else (row.get("last_status") or "closed")
                 )
         else:
-            status = _pick(
-                row.get("site_status"),
-                row.get("last_status"),
-                payload.get("status"),
-                dlq.get("status"),
-            ) or "unknown"
+            status = (
+                _pick(
+                    row.get("site_status"),
+                    row.get("last_status"),
+                    payload.get("status"),
+                    dlq.get("status"),
+                )
+                or "unknown"
+            )
         outcome, reason_code = classify_outcome(row)
         entry = _pick(row.get("pos_entry_price"), payload.get("entry"), dlq.get("entry"))
-        sl = _pick(payload.get("initial_sl"), payload.get("sl"), dlq.get("initial_sl"), dlq.get("sl"))
+        sl = _pick(
+            payload.get("initial_sl"), payload.get("sl"), dlq.get("initial_sl"), dlq.get("sl")
+        )
         tps = payload.get("tps") or dlq.get("tps")
         leverage = _pick(payload.get("leverage"), dlq.get("leverage"))
         qty = _qty_value(row)
         exchange = _pick(payload.get("exchange"), dlq.get("exchange"))
         market_type = _pick(payload.get("market_type"), dlq.get("market_type"))
         timeframe = _pick(payload.get("timeframe"), dlq.get("timeframe"))
-        strategy_name = _pick(payload.get("strategy_name"), payload.get("strategy_id"), dlq.get("strategy_name"))
+        strategy_name = _pick(
+            payload.get("strategy_name"), payload.get("strategy_id"), dlq.get("strategy_name")
+        )
         score = _pick(payload.get("score"), dlq.get("score"))
         rank = _pick(payload.get("rank"), dlq.get("rank"))
         account_risk_pct = _pick(payload.get("account_risk_pct"), dlq.get("account_risk_pct"))
@@ -357,7 +370,9 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
             lev_text = format_compact_number(leverage)
             leverage_display = f"{lev_text}×" if lev_text else None
         entry_zone_display = None
-        if isinstance(entry_zone, dict) and (entry_zone.get("low") is not None or entry_zone.get("high") is not None):
+        if isinstance(entry_zone, dict) and (
+            entry_zone.get("low") is not None or entry_zone.get("high") is not None
+        ):
             low = format_compact_number(entry_zone.get("low")) or "—"
             high = format_compact_number(entry_zone.get("high")) or "—"
             entry_zone_display = f"{low} – {high}"

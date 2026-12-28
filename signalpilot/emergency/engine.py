@@ -81,9 +81,7 @@ class EmergencyEngine:
         market_type: str = "spot",
     ) -> dict[str, Any]:
         """Idempotent trigger plus immediate L2/L3 exchange actions when level rises."""
-        upgraded = self.trigger(
-            level, reason=reason, detail=detail, trigger_key=trigger_key
-        )
+        upgraded = self.trigger(level, reason=reason, detail=detail, trigger_key=trigger_key)
         actions: dict[str, Any] = {}
         if upgraded and level >= EmergencyLevel.level_2:
             actions = self.apply_actions(

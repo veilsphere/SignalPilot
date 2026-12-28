@@ -73,7 +73,5 @@ def remember_order(
     )
 
 
-def find_existing(
-    conn: sqlite3.Connection, client_order_id: str
-) -> dict[str, Any] | None:
+def find_existing(conn: sqlite3.Connection, client_order_id: str) -> dict[str, Any] | None:
     return storage.get_order_by_client_id(conn, client_order_id)

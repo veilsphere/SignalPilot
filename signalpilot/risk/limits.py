@@ -189,7 +189,10 @@ class OpenRiskBook:
                     snapshot=snap,
                 )
             self._fence += 1
-            key = position.reservation_key or f"{venue}:{account}:{mode}:{position.signal_id}:{uuid.uuid4().hex[:12]}"
+            key = (
+                position.reservation_key
+                or f"{venue}:{account}:{mode}:{position.signal_id}:{uuid.uuid4().hex[:12]}"
+            )
             position.reservation_key = key
             position.fence = self._fence
             position.venue = venue

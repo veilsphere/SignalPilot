@@ -220,8 +220,7 @@ class LifecycleReconciler:
                     self.conn,
                     action="reconciler_reentry",
                     detail=(
-                        f"signal={signal.id} ok={result.get('ok')} "
-                        f"reason={result.get('reason')}"
+                        f"signal={signal.id} ok={result.get('ok')} reason={result.get('reason')}"
                     ),
                 )
                 out["actions"] += 1
@@ -594,8 +593,7 @@ class LifecycleReconciler:
                     code_i = None
                 kind = ml.lookup_error_kind(exc)
                 alert_checks = int(
-                    getattr(self.manager.config.reconciler, "persistent_404_alert_checks", 3)
-                    or 3
+                    getattr(self.manager.config.reconciler, "persistent_404_alert_checks", 3) or 3
                 )
                 pos = storage.get_position(self.conn, signal_id) or {}
                 held_sid = signal_id
@@ -646,7 +644,9 @@ class LifecycleReconciler:
             market_type = None
             cfg = getattr(self.manager, "config", None)
             if cfg is not None:
-                market_type = str(getattr(getattr(cfg, "exchange", None), "market_type", "") or "") or None
+                market_type = (
+                    str(getattr(getattr(cfg, "exchange", None), "market_type", "") or "") or None
+                )
             pages = self.client.iter_signal_pages(only_open=True, market_type=market_type)
         except Exception as exc:  # noqa: BLE001
             self.last_mtb_error = str(exc)[:300]

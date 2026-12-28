@@ -66,5 +66,7 @@ def test_amount_helper_uses_market_size_step_not_price_tick() -> None:
     res = snap_amount_for_market(19.214315, ETHFI)
     assert res.ok and res.amount == 19.21
     # A price with the size step would be wrongly coarse (1.23); price tick keeps 1.2346/1.2345.
-    px = snap_market_price(1.23456, price_step=ETHFI.price_increment, side="long", kind="take_profit")
+    px = snap_market_price(
+        1.23456, price_step=ETHFI.price_increment, side="long", kind="take_profit"
+    )
     assert px.price == 1.2346

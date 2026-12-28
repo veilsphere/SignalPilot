@@ -122,9 +122,7 @@ def _patch_set_cookie(headers: list[tuple[bytes, bytes]], add_secure: bool) -> N
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         for key, val in build_security_headers().items():
             if key not in response.headers:

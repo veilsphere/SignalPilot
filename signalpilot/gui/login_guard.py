@@ -29,9 +29,7 @@ def login_redirect_target(request: Request) -> str:
 class LoginGuardMiddleware(BaseHTTPMiddleware):
     """Require a logged-in session for all routes except the public allowlist."""
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         if path_is_public(path):
             if not (path.startswith("/lang/") and request.method != "GET"):

@@ -300,9 +300,12 @@ def test_venue_stop_fetch_error_is_unknown_not_duplicate(
     audit = run_venue_stop_audit_cycle(mgr.conn, mgr, alert=None)
     assert "s-safe" in (audit.skipped_unknown or [])
     assert "stop" not in ad.calls
-    assert venue_stop_covers_position(
-        ad, symbol="BTC/USDT", side="long", position_qty=1.0, tolerance=1e-9
-    ) is None
+    assert (
+        venue_stop_covers_position(
+            ad, symbol="BTC/USDT", side="long", position_qty=1.0, tolerance=1e-9
+        )
+        is None
+    )
 
 
 def test_tp_stop_does_not_count_as_sl_coverage(

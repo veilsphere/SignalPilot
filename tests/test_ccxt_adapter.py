@@ -140,9 +140,7 @@ def test_timeout_then_reconcile_does_not_double() -> None:
     fake = _FakeExchange()
     fake.fail_next_create = True
     adapter._exchange = fake  # noqa: SLF001
-    order = adapter.create_order(
-        "BTC/USDT", "buy", "limit", 0.01, 100.0, client_order_id="mtbcid1"
-    )
+    order = adapter.create_order("BTC/USDT", "buy", "limit", 0.01, 100.0, client_order_id="mtbcid1")
     assert order["clientOrderId"] == "mtbcid1"
     # Second call with same client id after successful path would create new —
     # ensure first uncertain call reconciled rather than raising.

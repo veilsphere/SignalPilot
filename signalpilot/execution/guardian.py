@@ -225,12 +225,16 @@ def repair_stop_if_missing(
         remember_order(
             conn,
             client_order_id=cid,
-            exchange_order_id=str(order.get("id")) if isinstance(order, dict) and order.get("id") else None,
+            exchange_order_id=str(order.get("id"))
+            if isinstance(order, dict) and order.get("id")
+            else None,
             signal_id=signal_id,
             leg="sl",
             symbol=symbol,
             side=close_side,
-            status=str((order or {}).get("status") or "open") if isinstance(order, dict) else "open",
+            status=str((order or {}).get("status") or "open")
+            if isinstance(order, dict)
+            else "open",
             qty=qty,
             price=stop_price,
         )

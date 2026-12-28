@@ -241,7 +241,9 @@ def test_38_market_halt_regime(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "38.db")
     storage.init_schema(conn)
     mc = MarketRegimeConsumer(conn)
-    mc.ingest({"state": "CRISIS", "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()})
+    mc.ingest(
+        {"state": "CRISIS", "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()}
+    )
     assert not mc.allows_new_entries()
     conn.close()
 

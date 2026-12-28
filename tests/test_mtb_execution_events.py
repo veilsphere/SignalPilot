@@ -163,22 +163,25 @@ def test_retry_backoff_on_5xx_and_network(tmp_path: Path) -> None:
 
     transport = CaptureTransport(handler_5xx)
     now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    assert deliver_lifecycle_events(
-        conn, base_url=BASE, api_key=KEY, transport=transport, now=now
-    ) == 0
+    assert (
+        deliver_lifecycle_events(conn, base_url=BASE, api_key=KEY, transport=transport, now=now)
+        == 0
+    )
     row = _outbox_rows(conn)[0]
     assert row["status"] == "pending"
     assert int(row["attempts"]) == 1
     assert row["next_attempt_at"]
-    assert deliver_lifecycle_events(
-        conn, base_url=BASE, api_key=KEY, transport=transport, now=now
-    ) == 0
+    assert (
+        deliver_lifecycle_events(conn, base_url=BASE, api_key=KEY, transport=transport, now=now)
+        == 0
+    )
     assert calls["n"] == 1
     later = now + timedelta(seconds=2)
     transport.handler = _ok_handler()
-    assert deliver_lifecycle_events(
-        conn, base_url=BASE, api_key=KEY, transport=transport, now=later
-    ) == 1
+    assert (
+        deliver_lifecycle_events(conn, base_url=BASE, api_key=KEY, transport=transport, now=later)
+        == 1
+    )
 
     conn2 = storage.connect(tmp_path / "net.db")
     storage.init_schema(conn2)
@@ -188,9 +191,7 @@ def test_retry_backoff_on_5xx_and_network(tmp_path: Path) -> None:
         raise httpx.ConnectError("offline", request=request)
 
     net = CaptureTransport(boom)
-    assert deliver_lifecycle_events(
-        conn2, base_url=BASE, api_key=KEY, transport=net, now=now
-    ) == 0
+    assert deliver_lifecycle_events(conn2, base_url=BASE, api_key=KEY, transport=net, now=now) == 0
     nrow = _outbox_rows(conn2)[0]
     assert nrow["status"] == "pending"
     assert int(nrow["attempts"]) == 1
@@ -201,9 +202,10 @@ def test_auth_errors_keep_events(tmp_path: Path) -> None:
     record_event(conn, "ORDER_FILLED", _fill_payload("auth1"), execution_mode="live")
     transport = CaptureTransport(lambda r: httpx.Response(401, json={"ok": False}))
     now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    assert deliver_lifecycle_events(
-        conn, base_url=BASE, api_key=KEY, transport=transport, now=now
-    ) == 0
+    assert (
+        deliver_lifecycle_events(conn, base_url=BASE, api_key=KEY, transport=transport, now=now)
+        == 0
+    )
     row = _outbox_rows(conn)[0]
     assert row["status"] == "pending"
     assert int(row["attempts"]) == 1
@@ -254,15 +256,18 @@ def test_redirects_not_followed(tmp_path: Path) -> None:
 
     transport = CaptureTransport(handler)
     now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
-    assert deliver_lifecycle_events(
-        conn, base_url=BASE, api_key=KEY, transport=transport, now=now
-    ) == 0
+    assert (
+        deliver_lifecycle_events(conn, base_url=BASE, api_key=KEY, transport=transport, now=now)
+        == 0
+    )
     assert len(transport.requests) == 1
     assert _outbox_rows(conn)[0]["status"] == "pending"
 
 
 def _seed_live_open(conn, sid: str, *, filled_at: str | None = None) -> None:
-    storage.upsert_processed(conn, signal_id=sid, status="open", raw_hash="h", symbol="BTC/USDT", side="long")
+    storage.upsert_processed(
+        conn, signal_id=sid, status="open", raw_hash="h", symbol="BTC/USDT", side="long"
+    )
     if filled_at:
         storage.mark_signal_filled(conn, sid, filled_at=filled_at)
     storage.upsert_order(
@@ -292,7 +297,9 @@ def _seed_live_open(conn, sid: str, *, filled_at: str | None = None) -> None:
 
 
 def _seed_expired(conn, sid: str, *, mode: str = "live") -> None:
-    storage.upsert_processed(conn, signal_id=sid, status="open", raw_hash="h", symbol="ETH/USDT", side="long")
+    storage.upsert_processed(
+        conn, signal_id=sid, status="open", raw_hash="h", symbol="ETH/USDT", side="long"
+    )
     storage.upsert_order(
         conn,
         client_order_id=f"{sid}-entry",
@@ -384,7 +391,10 @@ def test_backfill_cli_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     cfg = tmp_path / "cfg.yaml"
-    cfg.write_text(f"mode: live\ndata_dir: {data_dir}\ndb_path: {data_dir / 'signalpilot.db'}\n", encoding="utf-8")
+    cfg.write_text(
+        f"mode: live\ndata_dir: {data_dir}\ndb_path: {data_dir / 'signalpilot.db'}\n",
+        encoding="utf-8",
+    )
     conn = storage.connect(data_dir / "signalpilot.db")
     storage.init_schema(conn)
     _seed_expired(conn, "cli-exp")
@@ -415,8 +425,13 @@ def test_backfill_historical_expiry_from_audit_log(tmp_path: Path) -> None:
     conn.commit()
     transport = CaptureTransport(_ok_handler())
     result = backfill_execution_events(
-        conn, expired_ids=[sid], open_positions=False, dry_run=False,
-        base_url=BASE, api_key=KEY, transport=transport,
+        conn,
+        expired_ids=[sid],
+        open_positions=False,
+        dry_run=False,
+        base_url=BASE,
+        api_key=KEY,
+        transport=transport,
     )
     assert result[0]["ok"]
     body = json.loads(transport.requests[0].content)
@@ -431,8 +446,13 @@ def test_backfill_historical_expiry_from_audit_log(tmp_path: Path) -> None:
     conn.commit()
     transport.requests.clear()
     result = backfill_execution_events(
-        conn, expired_ids=["aa02790f"], open_positions=False, dry_run=False,
-        base_url=BASE, api_key=KEY, transport=transport,
+        conn,
+        expired_ids=["aa02790f"],
+        open_positions=False,
+        dry_run=False,
+        base_url=BASE,
+        api_key=KEY,
+        transport=transport,
     )
     assert result[0]["reason"] == "not_marked_expired"
     assert not transport.requests

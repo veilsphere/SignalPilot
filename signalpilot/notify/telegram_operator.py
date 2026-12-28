@@ -112,9 +112,10 @@ class TelegramOperatorService:
         self._notifier = handles.notifier
         self._poll_service = handles.poll
         self._poll_thread = handles.poll.start_background(
-            self._stop, interval_seconds=load_app_config(
+            self._stop,
+            interval_seconds=load_app_config(
                 self._config_path if self._config_path.is_file() else None
-            ).notifications.telegram_poll_seconds
+            ).notifications.telegram_poll_seconds,
         )
         cfg = load_app_config(self._config_path if self._config_path.is_file() else None)
         if cfg.notifications.telegram_reporting and cfg.notifications.telegram_chat_ids:

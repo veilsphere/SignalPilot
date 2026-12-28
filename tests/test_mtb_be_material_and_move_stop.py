@@ -73,8 +73,7 @@ def test_normalize_parses_stop_moved_to_be() -> None:
 def test_stop_move_allowed_rejects_loosen_keeps_envelope() -> None:
     # short: lower SL is tighter; higher is looser / widens past initial.
     assert (
-        _stop_move_allowed(side="short", new_sl=105.0, current_sl=110.0, initial_sl=110.0)
-        is None
+        _stop_move_allowed(side="short", new_sl=105.0, current_sl=110.0, initial_sl=110.0) is None
     )
     assert (
         _stop_move_allowed(side="short", new_sl=112.0, current_sl=110.0, initial_sl=110.0)
@@ -84,9 +83,7 @@ def test_stop_move_allowed_rejects_loosen_keeps_envelope() -> None:
         _stop_move_allowed(side="short", new_sl=108.0, current_sl=105.0, initial_sl=110.0)
         == "sl_loosens"
     )
-    assert (
-        _stop_move_allowed(side="long", new_sl=97.0, current_sl=95.0, initial_sl=95.0) is None
-    )
+    assert _stop_move_allowed(side="long", new_sl=97.0, current_sl=95.0, initial_sl=95.0) is None
     assert (
         _stop_move_allowed(side="long", new_sl=96.0, current_sl=97.0, initial_sl=95.0)
         == "sl_loosens"
@@ -322,7 +319,8 @@ def test_move_stop_alerts_once_when_old_cancel_fails_then_reconciler_retries(
     open_sl = [
         o
         for o in storage.list_open_orders(mgr.conn)
-        if o.get("signal_id") == "be1" and str(o.get("leg")).lower() == "sl"
+        if o.get("signal_id") == "be1"
+        and str(o.get("leg")).lower() == "sl"
         and str(o.get("status")).lower() in ("open", "partial", "submitted")
     ]
     assert len(open_sl) == 2
@@ -333,7 +331,8 @@ def test_move_stop_alerts_once_when_old_cancel_fails_then_reconciler_retries(
     live = [
         o
         for o in storage.list_open_orders(mgr.conn)
-        if o.get("signal_id") == "be1" and str(o.get("leg")).lower() == "sl"
+        if o.get("signal_id") == "be1"
+        and str(o.get("leg")).lower() == "sl"
         and str(o.get("status")).lower() in ("open", "partial", "submitted")
     ]
     assert len(live) == 1
@@ -494,15 +493,11 @@ def test_lookup_error_kind_prefers_structured_body() -> None:
     from signalpilot.execution import mtb_lookup as ml
 
     assert (
-        ml.lookup_error_kind(
-            MtbClientError("x", status_code=404, body={"detail": "delayed"})
-        )
+        ml.lookup_error_kind(MtbClientError("x", status_code=404, body={"detail": "delayed"}))
         == "delayed"
     )
     assert (
-        ml.lookup_error_kind(
-            MtbClientError("x", status_code=404, body={"detail": "not_found"})
-        )
+        ml.lookup_error_kind(MtbClientError("x", status_code=404, body={"detail": "not_found"}))
         == "not_found"
     )
     assert (
@@ -627,9 +622,7 @@ def test_get_by_id_403_404_never_close_and_persistent_alert(
             kind="not_found",
         )
     unreachable = [
-        s
-        for s in sent
-        if "unreachable" in s.lower() or "404" in s or "signal" in s.lower()
+        s for s in sent if "unreachable" in s.lower() or "404" in s or "signal" in s.lower()
     ]
     assert len(unreachable) == 1
     # Clear on success; need another full streak for a second alert.
@@ -854,8 +847,7 @@ def test_synthetic_be_stop_normalize_and_sizing_and_tp_plan() -> None:
     assert legacy.single_full_tp is True
     assert legacy.portions == [1.0]
     absent_tps = [
-        TakeProfitLevel(price=tp.price, portion=tp.portion, id=tp.id, active=None)
-        for tp in sig.tps
+        TakeProfitLevel(price=tp.price, portion=tp.portion, id=tp.id, active=None) for tp in sig.tps
     ]
     absent = resolve_tp_plan(
         sig.model_copy(update={"tp_management_mode": None, "tps": absent_tps}),

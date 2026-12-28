@@ -110,7 +110,8 @@ def header_indicators(
         except Exception:  # noqa: BLE001
             last_sync = None
     age = _age_seconds(last_sync)
-    # A02/A08: Separate signal feed freshness from reconciliation and entry gate; never green on unknown/timeout.
+    # A02/A08: Separate signal feed freshness from reconciliation and entry gate; never green on
+    # unknown/timeout.
     fresh_limit = 300 if bot.running else 900
     if last_sync is None or age is None:
         signal_feed_state = "unknown"
@@ -137,12 +138,9 @@ def header_indicators(
     else:
         entry_gate_state = "blocked"
 
-    # Fail closed: orders are only allowed when entry gate is explicitly open, not killed, and reconcile is not unknown.
-    orders_allowed = (
-        entry_gate_state == "open"
-        and not killed
-        and reconcile_state != "unknown"
-    )
+    # Fail closed: orders are only allowed when entry gate is explicitly open, not killed, and
+    # reconcile is not unknown.
+    orders_allowed = entry_gate_state == "open" and not killed and reconcile_state != "unknown"
     status_reliable = reconcile_state == "healthy" and signal_feed_state != "unknown"
 
     unprotected = 0
@@ -278,7 +276,9 @@ def risk_breakdown(
         except json.JSONDecodeError:
             contributors = {}
     positions = {p["signal_id"]: p for p in storage.list_open_positions(conn)}
-    signal_ids = list(dict.fromkeys(list(positions.keys()) + list(contributors.get("signal_ids") or [])))
+    signal_ids = list(
+        dict.fromkeys(list(positions.keys()) + list(contributors.get("signal_ids") or []))
+    )
     open_total_raw = contributors.get("open")
     open_total: float | None = None
     if open_total_raw is not None:
@@ -288,7 +288,9 @@ def risk_breakdown(
                 open_total = val
         except (TypeError, ValueError):
             open_total = None
-    per_est = (open_total / max(1, len(signal_ids))) if (signal_ids and open_total is not None) else None
+    per_est = (
+        (open_total / max(1, len(signal_ids))) if (signal_ids and open_total is not None) else None
+    )
     scope = f"{cfg.exchange.name}:{cfg.mode.value}:{cfg.exchange.market_type}" if cfg else ""
     for sid in signal_ids:
         pos = positions.get(sid) or {}
@@ -328,7 +330,9 @@ def risk_breakdown(
                 "account_scope": scope,
                 "exchange": cfg.exchange.name if cfg else "",
                 "mode": cfg.mode.value if cfg else "",
-                "href": f"/system/positions?signal_id={sid}" if pos else f"/system/orders?signal_id={sid}",
+                "href": f"/system/positions?signal_id={sid}"
+                if pos
+                else f"/system/orders?signal_id={sid}",
             }
         )
     rows.sort(
@@ -403,12 +407,20 @@ def build_timeline_row(
     ).fetchone()
     pos_d = dict(pos) if pos else None
     received = True
-    validated = not skip or skip not in {"invalid_account_risk", "unknown_side", "no_entry", "no_stop"}
-    sized = bool(snap) and (snap.get("qty_after_rounding") is not None or snap.get("outcome") == "accepted")
+    validated = not skip or skip not in {
+        "invalid_account_risk",
+        "unknown_side",
+        "no_entry",
+        "no_stop",
+    }
+    sized = bool(snap) and (
+        snap.get("qty_after_rounding") is not None or snap.get("outcome") == "accepted"
+    )
     reserved = bool(snap) and snap.get("outcome") in {"accepted", "reserved", "rejected"}
     sent = any(str(o.get("leg")) == "entry" for o in order_rows)
     filled = bool(pos_d) or any(
-        str(o.get("leg")) == "entry" and str(o.get("status")) in {"filled", "closed"} for o in order_rows
+        str(o.get("leg")) == "entry" and str(o.get("status")) in {"filled", "closed"}
+        for o in order_rows
     )
     protected = bool(pos_d and pos_d.get("has_stop"))
     closed = bool(row.get("locally_closed")) or (
@@ -422,7 +434,9 @@ def build_timeline_row(
         "reserved": _step_state(reserved and not skipped_after, skipped_after and not sent),
         "sent": _step_state(sent, skipped_after and not sent),
         "filled": _step_state(filled, skipped_after and not filled),
-        "protected": _step_state(protected, (filled and not protected and closed) or (skipped_after and not filled)),
+        "protected": _step_state(
+            protected, (filled and not protected and closed) or (skipped_after and not filled)
+        ),
         "closed": _step_state(closed, skipped_after and not filled),
     }
     if skip and not sized:

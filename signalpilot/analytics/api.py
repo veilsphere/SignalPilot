@@ -37,9 +37,7 @@ def _metrics(conn: sqlite3.Connection) -> dict[str, Any]:
     reject = conn.execute(
         "SELECT COUNT(*) FROM risk_audit WHERE action LIKE '%reject%' OR action = 'RISK_REJECTED'"
     ).fetchone()
-    unprot = conn.execute(
-        "SELECT COUNT(*) FROM positions WHERE status = 'UNPROTECTED'"
-    ).fetchone()
+    unprot = conn.execute("SELECT COUNT(*) FROM positions WHERE status = 'UNPROTECTED'").fetchone()
     return {
         "orders_by_status": {r["status"]: r["c"] for r in orders},
         "positions_by_status": {r["status"]: r["c"] for r in positions},

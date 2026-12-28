@@ -33,9 +33,7 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
 
     caps = get_capabilities(venue)
     if mode == Mode.testnet and not caps.sandbox_supported:
-        raise SandboxUnsupportedError(
-            f"{venue} has no verified distinct sandbox; refusing testnet"
-        )
+        raise SandboxUnsupportedError(f"{venue} has no verified distinct sandbox; refusing testnet")
     if mode == Mode.shadow and not caps.sandbox_supported:
         paper = PaperBroker(
             starting_balance_usdt=config.paper.starting_balance_usdt,
@@ -66,9 +64,7 @@ def create_adapter(config: AppConfig, secrets: Secrets) -> Any:
                     api_secret=secrets.exchange_api_secret,
                     mode=live_or_test,
                 )
-            raise ExchangeError(
-                f"Bitunix unsupported market_type={config.exchange.market_type}"
-            )
+            raise ExchangeError(f"Bitunix unsupported market_type={config.exchange.market_type}")
         raise ExchangeError(f"Native venue not implemented: {venue}")
 
     inner: Any

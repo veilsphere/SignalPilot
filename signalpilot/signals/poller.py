@@ -573,15 +573,11 @@ class SignalPoller:
             else:
                 # Held signals missing from the seed open list → GET-by-id (never infer).
                 events.extend(
-                    self._refresh_stale_held(
-                        seen_ids=seen_ids, now=now, seed_open_only=True
-                    )
+                    self._refresh_stale_held(seen_ids=seen_ids, now=now, seed_open_only=True)
                 )
         elif self.incremental:
             events.extend(
-                self._refresh_stale_held(
-                    seen_ids=seen_ids, now=now, seed_open_only=False
-                )
+                self._refresh_stale_held(seen_ids=seen_ids, now=now, seed_open_only=False)
             )
 
         if self.incremental and completed:

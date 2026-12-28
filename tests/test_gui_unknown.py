@@ -71,7 +71,9 @@ def _seed_phantom(conn) -> None:
     )
 
 
-def test_unknown_page_shows_stored_error_and_review_button(gui_client: TestClient, gui_root: Path) -> None:
+def test_unknown_page_shows_stored_error_and_review_button(
+    gui_client: TestClient, gui_root: Path
+) -> None:
     conn = storage.connect(gui_root / "data" / "signalpilot.db")
     _seed_phantom(conn)
     conn.close()

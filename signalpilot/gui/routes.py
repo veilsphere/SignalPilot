@@ -337,9 +337,7 @@ def safe_get_for_post_form(path: str, *, error: str | None = None) -> str:
 def redirect_post_only_form_get(request: Request) -> RedirectResponse:
     """GET handler for POST-only forms: redirect to a safe page, do not mutate state."""
     return RedirectResponse(
-        safe_get_for_post_form(
-            request.url.path, error=request.query_params.get("error")
-        ),
+        safe_get_for_post_form(request.url.path, error=request.query_params.get("error")),
         status_code=303,
     )
 
@@ -438,7 +436,11 @@ def _status_payload(request: Request) -> dict[str, Any]:
                 "has_history": perf_view.has_history,
             }
         tile_pnl = perf_view.session_pnl if perf_view.session_pnl is not None else pnl
-        if perf_view.use_exchange_pnl and perf_view.exchange_synced and perf_view.session_pnl is not None:
+        if (
+            perf_view.use_exchange_pnl
+            and perf_view.exchange_synced
+            and perf_view.session_pnl is not None
+        ):
             pnl = perf_view.session_pnl  # real exchange realized PnL (display only)
         result_tiles = simple_result_tiles(
             conn,
@@ -594,9 +596,7 @@ def healthz(request: Request) -> dict[str, str | float | bool]:
         trader_expected = BotController(Path(data_dir)).status().running
         if age is not None:
             out["trader_heartbeat_age_seconds"] = round(age, 1)
-        out["trader_stale"] = bool(
-            trader_expected and (age is None or age > 180.0)
-        )
+        out["trader_stale"] = bool(trader_expected and (age is None or age > 180.0))
     return out
 
 
@@ -652,7 +652,8 @@ def _lang_cookie_response(request: Request, lang: str) -> RedirectResponse:
 
 @router.get("/lang/{code}")
 def set_lang(request: Request, code: str) -> RedirectResponse:
-    """Guest-safe language switcher: sets cookie and redirects safely, never mutates server state."""
+    """Guest-safe language switcher: sets cookie and redirects safely, never mutates server
+    state."""
     return _lang_cookie_response(request, _resolve_lang_code(code))
 
 
@@ -731,12 +732,20 @@ def login_submit(
     data_dir: Path = request.app.state.data_dir
     ip = client_ip(request)
     if is_login_locked(ip):
-        _audit_event(request, action="login_fail", category="auth", detail=f"lockout ip={ip}", source="login")
+        _audit_event(
+            request, action="login_fail", category="auth", detail=f"lockout ip={ip}", source="login"
+        )
         return RedirectResponse("/login?error=lockout", status_code=303)
     if not password_is_set(data_dir):
         if not verify_username(username):
             record_login_failure(ip)
-            _audit_event(request, action="login_fail", category="auth", detail=f"bad_username ip={ip}", source="login")
+            _audit_event(
+                request,
+                action="login_fail",
+                category="auth",
+                detail=f"bad_username ip={ip}",
+                source="login",
+            )
             return RedirectResponse("/login?error=wrong", status_code=303)
         chosen = (new_password or password).strip()
         confirm = (confirm_password or new_password or password).strip()
@@ -748,11 +757,19 @@ def login_submit(
             return RedirectResponse("/login?error=password", status_code=303)
         clear_login_failures(ip)
         mark_authenticated(request)
-        _audit_event(request, action="login_ok", category="auth", detail="password_set", source="login")
+        _audit_event(
+            request, action="login_ok", category="auth", detail="password_set", source="login"
+        )
         return RedirectResponse("/?flash=saved", status_code=303)
     if not verify_username(username):
         record_login_failure(ip)
-        _audit_event(request, action="login_fail", category="auth", detail=f"bad_username ip={ip}", source="login")
+        _audit_event(
+            request,
+            action="login_fail",
+            category="auth",
+            detail=f"bad_username ip={ip}",
+            source="login",
+        )
         return RedirectResponse("/login?error=wrong", status_code=303)
     if verify_password(data_dir, password):
         clear_login_failures(ip)
@@ -760,7 +777,13 @@ def login_submit(
         _audit_event(request, action="login_ok", category="auth", detail=f"ip={ip}", source="login")
         return RedirectResponse("/", status_code=303)
     record_login_failure(ip)
-    _audit_event(request, action="login_fail", category="auth", detail=f"bad_password ip={ip}", source="login")
+    _audit_event(
+        request,
+        action="login_fail",
+        category="auth",
+        detail=f"bad_password ip={ip}",
+        source="login",
+    )
     return RedirectResponse("/login?error=wrong", status_code=303)
 
 
@@ -1027,7 +1050,9 @@ def risk_page(request: Request) -> Any:
             cfg=cfg,
             ui_view="pro",
             risk_guards=risk_guards_panel(cfg),
-            risk_editor=__import__("signalpilot.gui.risk_ux", fromlist=["risk_editor_state"]).risk_editor_state(cfg),
+            risk_editor=__import__(
+                "signalpilot.gui.risk_ux", fromlist=["risk_editor_state"]
+            ).risk_editor_state(cfg),
         ),
     )
 
@@ -1112,9 +1137,7 @@ def risk_save(
     if failed:
         return failed
 
-    reload = BotController(data_dir).reload_running_trader(
-        config_path, mode=new_cfg.mode, cwd=root
-    )
+    reload = BotController(data_dir).reload_running_trader(config_path, mode=new_cfg.mode, cwd=root)
     detail = "risk settings saved"
     flash = "saved"
     if reload == "reloaded":
@@ -1263,9 +1286,21 @@ def simple_start(
         return _config_write_redirect("/")
     started = BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
     if not started.running:
-        _audit_event(request, action="worker_start_failed", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+        _audit_event(
+            request,
+            action="worker_start_failed",
+            category="system",
+            detail=f"mode={cfg.mode.value}",
+            source="dashboard",
+        )
         return RedirectResponse("/?error=start_failed", status_code=303)
-    _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+    _audit_event(
+        request,
+        action="worker_start",
+        category="system",
+        detail=f"mode={cfg.mode.value}",
+        source="dashboard",
+    )
     flash = "started"
     if mode_choice == "paper" and not trading_keys_ready(env_path, cfg):
         flash = "started_keys_warn"
@@ -1282,17 +1317,27 @@ def control_start(request: Request, csrf_token: str = Form(...)) -> RedirectResp
         return bad
     root, config_path, data_dir = _paths(request)
     if not config_path.is_file():
-        failed = _save_config_or_redirect(
-            load_app_config(None), config_path, error_target="/"
-        )
+        failed = _save_config_or_redirect(load_app_config(None), config_path, error_target="/")
         if failed:
             return failed
     cfg = load_app_config(config_path)
     started = BotController(data_dir).start(config_path, mode=cfg.mode, cwd=root)
     if not started.running:
-        _audit_event(request, action="worker_start_failed", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+        _audit_event(
+            request,
+            action="worker_start_failed",
+            category="system",
+            detail=f"mode={cfg.mode.value}",
+            source="dashboard",
+        )
         return RedirectResponse("/?error=start_failed", status_code=303)
-    _audit_event(request, action="worker_start", category="system", detail=f"mode={cfg.mode.value}", source="dashboard")
+    _audit_event(
+        request,
+        action="worker_start",
+        category="system",
+        detail=f"mode={cfg.mode.value}",
+        source="dashboard",
+    )
     return RedirectResponse("/?flash=started", status_code=303)
 
 
@@ -1307,9 +1352,7 @@ def control_stop(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
     _, _, data_dir = _paths(request)
     stopped = BotController(data_dir).stop()
     if stopped.running:
-        _audit_event(
-            request, action="worker_stop_failed", category="errors", source="dashboard"
-        )
+        _audit_event(request, action="worker_stop_failed", category="errors", source="dashboard")
         return RedirectResponse("/?error=stop_failed", status_code=303)
     _audit_event(request, action="worker_stop", category="system", source="dashboard")
     return RedirectResponse("/?flash=stopped", status_code=303)
@@ -1343,9 +1386,7 @@ def control_kill(request: Request, csrf_token: str = Form(...)) -> RedirectRespo
 
 
 @router.post("/test-connection")
-def test_connection_route(
-    request: Request, csrf_token: str = Form(...)
-) -> Any:
+def test_connection_route(request: Request, csrf_token: str = Form(...)) -> Any:
     denied = _need_auth(request)
     if denied:
         return denied
@@ -1578,7 +1619,6 @@ def _safe_close_redirect(next_path: str, *, query: str) -> RedirectResponse:
     return RedirectResponse(dest, status_code=303)
 
 
-
 @router.get("/system/positions/stop-all")
 def system_positions_stop_all_get(request: Request) -> RedirectResponse:
     denied = _need_auth(request)
@@ -1607,9 +1647,7 @@ def system_positions_stop_all(
     try:
         from signalpilot.execution.operator_close import stop_all_open_trades
 
-        result = stop_all_open_trades(
-            cfg=cfg, conn=conn, actor="admin", source="dashboard"
-        )
+        result = stop_all_open_trades(cfg=cfg, conn=conn, actor="admin", source="dashboard")
     finally:
         conn.close()
     if result.get("ok"):
@@ -1747,9 +1785,9 @@ def system_unknown(request: Request) -> Any:
     conn = db_conn_for_cfg(cfg, data_dir)
     try:
         unresolved = count_unresolved_unknown(conn)
-        raw_rows = storage.list_orders_with_status(conn, "unknown") + storage.list_orders_with_status(
-            conn, "UNKNOWN"
-        )
+        raw_rows = storage.list_orders_with_status(
+            conn, "unknown"
+        ) + storage.list_orders_with_status(conn, "UNKNOWN")
         from signalpilot.execution.unknown_explain import enrich_unknown_rows
 
         rows = enrich_unknown_rows(conn, raw_rows)
@@ -1790,7 +1828,9 @@ def system_unknown_review(
     adapter = None
     try:
         try:
-            secrets = load_secrets(require_mtb=False, require_exchange=cfg.mode.value in {"live", "testnet"})
+            secrets = load_secrets(
+                require_mtb=False, require_exchange=cfg.mode.value in {"live", "testnet"}
+            )
             adapter = create_adapter(cfg, secrets)
             if hasattr(adapter, "connect"):
                 adapter.connect()
@@ -1825,15 +1865,18 @@ def system_unknown_review(
         if reason in {"not_found", "missing_client_order_id", "not_unknown"}:
             return RedirectResponse("/system/unknown?error=unknown_missing", status_code=303)
         from urllib.parse import quote as _quote
+
         err = result.get("error") or reason
         return RedirectResponse(
             f"/system/unknown?error=unknown_review_failed&reason={_quote(str(err), safe='')}",
             status_code=303,
         )
-    flash = "unknown_not_on_exchange" if result.get("outcome") == "not_on_exchange" else "unknown_reviewed"
+    flash = (
+        "unknown_not_on_exchange"
+        if result.get("outcome") == "not_on_exchange"
+        else "unknown_reviewed"
+    )
     return RedirectResponse(f"/system/unknown?flash={flash}", status_code=303)
-
-
 
 
 @router.get("/system/transitions", response_class=HTMLResponse, response_model=None)
@@ -1928,7 +1971,6 @@ def _updates_post_response(request: Request, *, do_fetch: bool) -> Any:
     return RedirectResponse("/system/updates", status_code=303)
 
 
-
 @router.get("/partials/tickers", response_class=HTMLResponse, response_model=None)
 def tickers_partial(request: Request) -> Any:
     denied = _need_auth(request)
@@ -1953,7 +1995,9 @@ def positions_live_pnl_partial(request: Request) -> Any:
     if cfg.mode != Mode.live:
         title = html.escape(t("upnl_unavailable_paper", lang))
         body = dash.format(title=title)
-        return HTMLResponse(body + '<span id="upnl-total" hx-swap-oob="true" class="muted">—</span>')
+        return HTMLResponse(
+            body + '<span id="upnl-total" hx-swap-oob="true" class="muted">—</span>'
+        )
 
     now = time.monotonic()
     cache: dict[str, Any] = getattr(request.app.state, "positions_live_cache", {})
@@ -1994,9 +2038,7 @@ def positions_live_pnl_partial(request: Request) -> Any:
         title = html.escape(t("upnl_unavailable_error", lang))
         parts = [dash.format(title=title)]
         parts.append(
-            '<span id="upnl-total" hx-swap-oob="true" class="muted" title="'
-            + title
-            + '">—</span>'
+            '<span id="upnl-total" hx-swap-oob="true" class="muted" title="' + title + '">—</span>'
         )
         return HTMLResponse("".join(parts))
 
@@ -2019,9 +2061,7 @@ def positions_live_pnl_partial(request: Request) -> Any:
         sign = "+" if upnl >= 0 else "−"
         val = f"{sign}{abs(upnl):.4f} USDT"
         mark_html = (
-            f' <small class="muted tabular-nums" dir="ltr">@ {mark:.6g}</small>'
-            if mark > 0
-            else ""
+            f' <small class="muted tabular-nums" dir="ltr">@ {mark:.6g}</small>' if mark > 0 else ""
         )
         parts.append(
             f'<span id="upnl-{sid}" hx-swap-oob="true" class="pnl-pill {css}" dir="ltr">'
@@ -2053,6 +2093,7 @@ def session_pnl_partial(request: Request) -> Any:
         "partials/session_pnl_chart.html",
         _ctx(request, perf_view=view),
     )
+
 
 @router.get("/system/telegram", response_class=HTMLResponse, response_model=None)
 def system_telegram(request: Request) -> Any:
@@ -2116,12 +2157,16 @@ def system_telegram_save(
     if failed:
         return failed
     load_env_file(request.app.state.env_path)
-    save_telegram_token_from_form(bot_token=token_clean or None, env_path=request.app.state.env_path)
+    save_telegram_token_from_form(
+        bot_token=token_clean or None, env_path=request.app.state.env_path
+    )
     load_env_file(request.app.state.env_path)
     svc = getattr(request.app.state, "telegram_operator", None)
     if svc is not None:
         svc.reload()
-    _audit_event(request, action="config_change", category="changes", detail="telegram settings saved")
+    _audit_event(
+        request, action="config_change", category="changes", detail="telegram settings saved"
+    )
     return RedirectResponse("/system/telegram?flash=telegram_saved", status_code=303)
 
 

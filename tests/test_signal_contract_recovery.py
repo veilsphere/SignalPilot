@@ -168,7 +168,11 @@ def test_duplicate_payloads_do_not_reemit(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "d.db")
     storage.init_schema(conn)
     poller = SignalPoller(
-        _FakeMtb(), conn, SignalsFilterConfig(max_age_seconds=0), refresh_truncated=False, poll_regime=False
+        _FakeMtb(),
+        conn,
+        SignalsFilterConfig(max_age_seconds=0),
+        refresh_truncated=False,
+        poll_regime=False,
     )
     sig = _sig("dup1")
     first = poller.process_signal(sig)
@@ -231,10 +235,18 @@ def test_revision_ordering_drops_stale_update(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "rev.db")
     storage.init_schema(conn)
     poller = SignalPoller(
-        _FakeMtb(), conn, SignalsFilterConfig(max_age_seconds=0), refresh_truncated=False, poll_regime=False
+        _FakeMtb(),
+        conn,
+        SignalsFilterConfig(max_age_seconds=0),
+        refresh_truncated=False,
+        poll_regime=False,
     )
-    newer = _sig("rev1", revision=3, sl=96.0, raw={"id": "rev1", "revision": 3, "sl": 96.0, "status": "open"})
-    older = _sig("rev1", revision=2, sl=94.0, raw={"id": "rev1", "revision": 2, "sl": 94.0, "status": "open"})
+    newer = _sig(
+        "rev1", revision=3, sl=96.0, raw={"id": "rev1", "revision": 3, "sl": 96.0, "status": "open"}
+    )
+    older = _sig(
+        "rev1", revision=2, sl=94.0, raw={"id": "rev1", "revision": 2, "sl": 94.0, "status": "open"}
+    )
     assert poller.process_signal(newer)
     assert poller.process_signal(older) == []
     assert storage.get_signal_revision(conn, "rev1") == 3
@@ -303,11 +315,15 @@ def test_restart_checkpoint_persists_updated_since(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "ckpt.db")
     cfg = SignalsFilterConfig(max_age_seconds=0, infer_close_when_missing=False)
     client = _client()
-    poller = SignalPoller(client, conn, cfg, refresh_truncated=False, incremental=True, poll_regime=False)
+    poller = SignalPoller(
+        client, conn, cfg, refresh_truncated=False, incremental=True, poll_regime=False
+    )
     poller.poll_once()
     watermark = poller.updated_since_watermark
     assert watermark == "2026-12-01T09:58:00+00:00"
-    restarted = SignalPoller(client, conn, cfg, refresh_truncated=False, incremental=True, poll_regime=False)
+    restarted = SignalPoller(
+        client, conn, cfg, refresh_truncated=False, incremental=True, poll_regime=False
+    )
     assert restarted.updated_since_watermark == watermark
     client.close()
     conn.close()
@@ -317,7 +333,11 @@ def test_expiration_and_cancellation_emit_after_open(tmp_path: Path) -> None:
     conn = storage.connect(tmp_path / "term.db")
     storage.init_schema(conn)
     poller = SignalPoller(
-        _FakeMtb(), conn, SignalsFilterConfig(max_age_seconds=0), refresh_truncated=False, poll_regime=False
+        _FakeMtb(),
+        conn,
+        SignalsFilterConfig(max_age_seconds=0),
+        refresh_truncated=False,
+        poll_regime=False,
     )
     poller.process_signal(_sig("term1"))
     expired = poller.process_signal(
@@ -465,9 +485,7 @@ def test_risk_skip_is_persisted_and_reconciler_does_not_retry(tmp_path: Path) ->
 def test_reconsider_flag_defaults_off_and_is_paper_only(tmp_path: Path) -> None:
     cfg = load_config(overrides={"mode": "paper"})
     assert cfg.reconciler.reconsider_risk_skips is False
-    live = load_config(
-        overrides={"mode": "live", "reconciler": {"reconsider_risk_skips": True}}
-    )
+    live = load_config(overrides={"mode": "live", "reconciler": {"reconsider_risk_skips": True}})
     assert live.reconciler.reconsider_risk_skips is False
 
 
@@ -489,7 +507,12 @@ def test_paper_reconsider_bounded_and_respects_pause(tmp_path: Path) -> None:
     )
     sig = _sig("recon1")
     storage.upsert_processed(
-        conn, signal_id=sig.id, status="open", raw_hash=sig.raw_hash(), symbol=sig.symbol, side=sig.side
+        conn,
+        signal_id=sig.id,
+        status="open",
+        raw_hash=sig.raw_hash(),
+        symbol=sig.symbol,
+        side=sig.side,
     )
     assert mgr.handle_signal_opened(sig).get("ok") is False
     mgr.pause()
@@ -513,11 +536,19 @@ def test_reconsider_never_replays_expired_or_closed(tmp_path: Path) -> None:
     mgr, broker, conn = _paper_mgr(
         tmp_path,
         reconciler={"reconsider_risk_skips": True, "reentry": True},
-        risk={"max_portfolio_risk_pct": 0.01, "max_concurrent_positions": 10, "max_positions_per_symbol": 5},
+        risk={
+            "max_portfolio_risk_pct": 0.01,
+            "max_concurrent_positions": 10,
+            "max_positions_per_symbol": 5,
+        },
     )
     sig = _sig("dead1")
     storage.upsert_processed(
-        conn, signal_id=sig.id, status="open", raw_hash=sig.raw_hash(), skip_reason="max_portfolio_risk_pct"
+        conn,
+        signal_id=sig.id,
+        status="open",
+        raw_hash=sig.raw_hash(),
+        skip_reason="max_portfolio_risk_pct",
     )
     broker.account.balance_usdt = 80_000.0  # type: ignore[attr-defined]
     closed = _sig("dead1", status="closed", raw={"id": "dead1", "status": "closed"})
@@ -531,9 +562,7 @@ def test_reconsider_never_replays_expired_or_closed(tmp_path: Path) -> None:
 
 
 def test_post_disconnect_blocks_entries_but_allows_protective_exit(tmp_path: Path) -> None:
-    mgr, _broker, conn = _paper_mgr(
-        tmp_path, recovery={"block_entries_until_reconciled": True}
-    )
+    mgr, _broker, conn = _paper_mgr(tmp_path, recovery={"block_entries_until_reconciled": True})
     assert mgr.handle_signal_opened(_sig("hold1")).get("ok") is True
     mgr.mark_unreconciled(reason="disconnect")
     blocked = mgr.handle_signal_opened(_sig("hold2"))
@@ -547,7 +576,9 @@ def test_post_disconnect_blocks_entries_but_allows_protective_exit(tmp_path: Pat
 
 
 class _UnconfirmedStopBroker(PaperBroker):
-    def fetch_order(self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None):
+    def fetch_order(
+        self, order_id: str, symbol: str | None = None, *, client_order_id: str | None = None
+    ):
         row = super().fetch_order(order_id, symbol, client_order_id=client_order_id)
         if client_order_id and str(client_order_id).endswith("sl1"):
             return None
@@ -584,14 +615,14 @@ def test_sl_replacement_keeps_old_stop_until_exchange_confirms(tmp_path: Path) -
     moved = mgr.handle_move_stop(_sig("slkeep", sl=97.0, initial_sl=95.0))
     assert moved.get("ok") is False
     assert moved.get("reason") == "sl_verify_failed"
-    still = storage.get_order_by_client_id(conn, old_cid) if hasattr(storage, "get_order_by_client_id") else None
+    still = (
+        storage.get_order_by_client_id(conn, old_cid)
+        if hasattr(storage, "get_order_by_client_id")
+        else None
+    )
     if still is None:
         still = next(
-            (
-                o
-                for o in storage.list_open_orders(conn)
-                if str(o.get("client_order_id")) == old_cid
-            ),
+            (o for o in storage.list_open_orders(conn) if str(o.get("client_order_id")) == old_cid),
             None,
         )
     assert still is not None

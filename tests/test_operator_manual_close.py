@@ -90,10 +90,7 @@ def gui_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Test
     (tmp_path / "data").mkdir()
     db_path = (tmp_path / "data" / "signalpilot.db").resolve()
     (tmp_path / "configs" / "local.yaml").write_text(
-        "mode: paper\n"
-        f"data_dir: {tmp_path / 'data'}\n"
-        f"db_path: {db_path}\n"
-        "process_state: stopped\n",
+        f"mode: paper\ndata_dir: {tmp_path / 'data'}\ndb_path: {db_path}\nprocess_state: stopped\n",
         encoding="utf-8",
     )
     from signalpilot.gui.botctl import BotStatus
@@ -217,7 +214,9 @@ def test_telegram_close_callback_allowlist_and_confirm(tmp_path: Path) -> None:
             "mode": "paper",
             "state": "running",
             "open_positions": 1,
-            "positions": [{"signal_id": "sig-close", "symbol": "BTC/USDT", "side": "long", "qty": 0.01}],
+            "positions": [
+                {"signal_id": "sig-close", "symbol": "BTC/USDT", "side": "long", "qty": 0.01}
+            ],
             "killed": False,
         },
     )

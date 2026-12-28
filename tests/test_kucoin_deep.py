@@ -17,7 +17,10 @@ def test_detect_classic_account() -> None:
     respx.get(f"{KUCOIN_SPOT_URL}/api/v1/accounts").mock(
         return_value=httpx.Response(
             200,
-            json={"code": "200000", "data": [{"type": "trade", "currency": "USDT", "available": "1"}]},
+            json={
+                "code": "200000",
+                "data": [{"type": "trade", "currency": "USDT", "available": "1"}],
+            },
         )
     )
     ad = KuCoinAdapter(

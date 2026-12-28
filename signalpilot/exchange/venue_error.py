@@ -175,8 +175,7 @@ def parse_from_exception(exc: BaseException | str) -> VenueErrorInfo:
         request_id = getattr(exc, "request_id", None)
         retry_after = getattr(exc, "retry_after", None)
         if any(
-            x is not None
-            for x in (http_status, official_code, message, request_id, retry_after)
+            x is not None for x in (http_status, official_code, message, request_id, retry_after)
         ):
             safe = _cap(str(exc)) or ""
             is_rate = http_status == 429 or (
@@ -263,8 +262,10 @@ def parse_api_error(code: Any, msg: Any, *, request_id: str | None = None) -> Ve
 
 def build_exchange_error(info: VenueErrorInfo) -> ExchangeError:
     """Backward-compatible ``str(exc)`` plus structured attributes."""
-    if info.http_status is not None and info.official_code is None and not _KUCOIN_API.search(
-        info.safe_text
+    if (
+        info.http_status is not None
+        and info.official_code is None
+        and not _KUCOIN_API.search(info.safe_text)
     ):
         text = f"KuCoin HTTP {info.http_status}: {(info.message or '')[:200]}"
     elif info.official_code is not None:
@@ -293,6 +294,7 @@ def should_retry_order_lookup(exc: BaseException) -> bool:
     if info.is_definite_reject:
         return False
     return False
+
 
 # Public aliases used by the KuCoin adapter.
 request_id_from_headers = _request_id_from_headers
