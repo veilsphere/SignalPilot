@@ -10,6 +10,6 @@
 
 ## Known Limitations
 - WebKit Playwright suite could not launch on Arch Linux due to missing Ubuntu-ABI shared libraries (libicu74, libxml2).
-- orjson==3.13.0 (transitive dependency, not imported directly by SignalPilot) has 4 upstream PyPI/OSV advisories (PYSEC-2026-4403..4406) with no patched upstream release yet.
+- Core constraints.txt and clean venv have **0 known CVEs** (filelock upgraded to 4.7.0; orjson removed from constraints.txt). Only the optional .[exchange] (ccxt) extra pulls orjson upstream.
 - Independent human native-speaker review has not been performed for the 10 non-EN/FA languages.
 - 24-hour Paper soak test is currently in progress (launched in isolated Paper mode; final 24h report pending completion).

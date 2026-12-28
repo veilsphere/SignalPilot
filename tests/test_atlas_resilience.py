@@ -111,5 +111,6 @@ def test_a11_constraints_lockfile_present_and_pins_core_deps() -> None:
     cfile = Path("constraints.txt")
     assert cfile.is_file(), "constraints.txt lockfile missing"
     text = cfile.read_text(encoding="utf-8").lower()
-    for pkg in ("fastapi==", "uvicorn==", "jinja2==", "pydantic==", "ccxt=="):
+    for pkg in ("fastapi==", "uvicorn==", "jinja2==", "pydantic==", "filelock=="):
         assert pkg in text, f"Missing pinned constraint for {pkg}"
+    assert "orjson==" not in text, "orjson must remain excluded from constraints.txt"

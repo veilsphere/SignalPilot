@@ -16,3 +16,8 @@
 ## Real Screenshots Inventory (42 PNGs in docs/qa-screenshots/)
 - 15 Desktop (1440x900) + 15 Mobile (390x844) covering: Login, Dashboard (Pro), Simple Dashboard, Signals, Positions, Orders, Performance, Risk Management, Guardian, Troubleshooting Center, Exchange Setup, Telegram, System Health, Emergency Controls, Settings.
 - 12 Language Dashboards (1440x900): en, fa, ar, de, fr, es, tr, ru, zh, ja, ko, pt.
+
+## WebKit Blocker Evidence
+- Checked Arch host (admin): neither docker nor podman is installed, and Playwright WebKit 27.2 requires Ubuntu-ABI libicu74/libxml2.
+- Checked sandboxed Debian 13 box: Playwright WebKit requires system libraries (libevent-2.1.so.7, libgstgl-1.0.so.0, libgstcodecparsers-1.0.so.0, libavif.so.16, libmanette-0.2.so.0, libenchant-2.so.2) without root/Docker.
+- Resolution: Run the 44 WebKit combinations in CI using mcr.microsoft.com/playwright container without altering host OS libraries.
