@@ -161,7 +161,12 @@ def init_schema(conn: sqlite3.Connection) -> None:
             payload_json TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending',
             created_at TEXT NOT NULL,
-            sent_at TEXT
+            sent_at TEXT,
+            execution_mode TEXT,
+            event_id TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TEXT,
+            last_error TEXT
         );
 
         CREATE TABLE IF NOT EXISTS emergency_triggers (
@@ -361,6 +366,28 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE risk_audit ADD COLUMN {col} TEXT")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_risk_audit_id ON risk_audit(id DESC)"
+    )
+    cur = conn.execute("PRAGMA table_info(mtb_feedback_outbox)")
+    fcols = {row[1] for row in cur.fetchall()}
+    if "execution_mode" not in fcols:
+        conn.execute("ALTER TABLE mtb_feedback_outbox ADD COLUMN execution_mode TEXT")
+    if "event_id" not in fcols:
+        conn.execute("ALTER TABLE mtb_feedback_outbox ADD COLUMN event_id TEXT")
+    if "attempts" not in fcols:
+        conn.execute(
+            "ALTER TABLE mtb_feedback_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"
+        )
+    if "next_attempt_at" not in fcols:
+        conn.execute("ALTER TABLE mtb_feedback_outbox ADD COLUMN next_attempt_at TEXT")
+    if "last_error" not in fcols:
+        conn.execute("ALTER TABLE mtb_feedback_outbox ADD COLUMN last_error TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_mtb_feedback_lifecycle "
+        "ON mtb_feedback_outbox(status, event_type, id)"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_mtb_feedback_event_id "
+        "ON mtb_feedback_outbox(event_id) WHERE event_id IS NOT NULL"
     )
     conn.execute(
         """
@@ -1705,22 +1732,47 @@ def save_emergency(conn: sqlite3.Connection, state: PersistedEmergency) -> None:
 # -- MTB feedback outbox --------------------------------------------------------
 
 
+LIFECYCLE_FEEDBACK_EVENTS = ("ORDER_FILLED", "ENTRY_EXPIRED")
+
+
 def enqueue_feedback(
     conn: sqlite3.Connection,
     *,
     event_type: str,
     payload_json: str,
+    execution_mode: str | None = None,
+    event_id: str | None = None,
 ) -> int:
     init_schema(conn)
+    if event_id:
+        existing = conn.execute(
+            "SELECT id FROM mtb_feedback_outbox WHERE event_id = ?",
+            (event_id,),
+        ).fetchone()
+        if existing is not None:
+            return int(existing[0])
     now = _utc_now_iso()
-    conn.execute(
-        """
-        INSERT INTO mtb_feedback_outbox (event_type, payload_json, status, created_at)
-        VALUES (?, ?, 'pending', ?)
-        """,
-        (event_type, payload_json, now),
-    )
-    conn.commit()
+    try:
+        conn.execute(
+            """
+            INSERT INTO mtb_feedback_outbox (
+                event_type, payload_json, status, created_at, execution_mode, event_id
+            )
+            VALUES (?, ?, 'pending', ?, ?, ?)
+            """,
+            (event_type, payload_json, now, execution_mode, event_id),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        if event_id:
+            existing = conn.execute(
+                "SELECT id FROM mtb_feedback_outbox WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()
+            if existing is not None:
+                return int(existing[0])
+        raise
     return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
 
 
@@ -1733,12 +1785,86 @@ def list_pending_feedback(conn: sqlite3.Connection, limit: int = 100) -> list[di
     return [dict(r) for r in cur.fetchall()]
 
 
+def list_pending_lifecycle_feedback(
+    conn: sqlite3.Connection,
+    *,
+    limit: int = 100,
+    now_iso: str | None = None,
+    live_only: bool = True,
+) -> list[dict[str, Any]]:
+    """Pending ORDER_FILLED / ENTRY_EXPIRED rows. Filter in SQL before LIMIT."""
+    init_schema(conn)
+    now = now_iso or _utc_now_iso()
+    placeholders = ",".join("?" for _ in LIFECYCLE_FEEDBACK_EVENTS)
+    sql = (
+        "SELECT id, event_type, payload_json, created_at, execution_mode, event_id, "
+        "attempts, next_attempt_at, status FROM mtb_feedback_outbox "
+        f"WHERE status = 'pending' AND event_type IN ({placeholders}) "
+        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) "
+    )
+    params: list[Any] = [*LIFECYCLE_FEEDBACK_EVENTS, now]
+    if live_only:
+        sql += "AND execution_mode = 'live' "
+    sql += "ORDER BY id ASC LIMIT ?"
+    params.append(int(limit))
+    cur = conn.execute(sql, params)
+    return [dict(r) for r in cur.fetchall()]
+
+
+def get_feedback_by_event_id(
+    conn: sqlite3.Connection, event_id: str
+) -> dict[str, Any] | None:
+    init_schema(conn)
+    row = conn.execute(
+        "SELECT * FROM mtb_feedback_outbox WHERE event_id = ?",
+        (event_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def mark_feedback_sent(conn: sqlite3.Connection, row_id: int) -> None:
     conn.execute(
-        "UPDATE mtb_feedback_outbox SET status = 'sent', sent_at = ? WHERE id = ?",
+        "UPDATE mtb_feedback_outbox SET status = 'sent', sent_at = ?, last_error = NULL "
+        "WHERE id = ?",
         (_utc_now_iso(), row_id),
     )
     conn.commit()
+
+
+def mark_feedback_terminal(
+    conn: sqlite3.Connection, row_id: int, *, error: str | None = None
+) -> None:
+    conn.execute(
+        "UPDATE mtb_feedback_outbox SET status = 'terminal', last_error = ? WHERE id = ?",
+        (error, row_id),
+    )
+    conn.commit()
+
+
+def schedule_feedback_retry(
+    conn: sqlite3.Connection,
+    row_id: int,
+    *,
+    attempts: int,
+    next_attempt_at: str,
+    error: str | None = None,
+) -> None:
+    conn.execute(
+        "UPDATE mtb_feedback_outbox SET attempts = ?, next_attempt_at = ?, last_error = ? "
+        "WHERE id = ? AND status = 'pending'",
+        (int(attempts), next_attempt_at, error, row_id),
+    )
+    conn.commit()
+
+
+def list_orders_for_signal(
+    conn: sqlite3.Connection, signal_id: str
+) -> list[dict[str, Any]]:
+    cur = conn.execute(
+        "SELECT * FROM orders WHERE signal_id = ? ORDER BY created_at ASC",
+        (signal_id,),
+    )
+    return [dict(r) for r in cur.fetchall()]
 
 
 _SNAPSHOT_SECRET_HINTS = (

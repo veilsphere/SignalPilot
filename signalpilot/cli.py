@@ -450,6 +450,28 @@ def start(
             notify=None if once else telegram_notifier_from_env(cfg),
         )
 
+        event_delivery = None
+        if not once:
+            from signalpilot.feedback.mtb import (
+                ExecutionEventDelivery,
+                load_execution_events_api_key,
+            )
+
+            delivery_key = load_execution_events_api_key() if cfg.mode == Mode.live else None
+            if delivery_key:
+                event_delivery = ExecutionEventDelivery(
+                    db_path=cfg.db_path,
+                    base_url=cfg.mtb_base_url,
+                    api_key=delivery_key,
+                )
+                event_delivery.start()
+                typer.echo("MTB execution-event delivery enabled (background)")
+            else:
+                typer.echo(
+                    "MTB execution-event delivery disabled "
+                    "(set SIGNALPILOT_MTB_EXECUTION_EVENTS_API_KEY)"
+                )
+
         def _on_event(event: SignalEvent) -> None:
             inferred = " inferred" if event.inferred else ""
             reason = f" reason={event.reason}" if event.reason else ""
@@ -569,6 +591,8 @@ def start(
         except KeyboardInterrupt:
             typer.echo("Stopped.")
         finally:
+            if event_delivery is not None:
+                event_delivery.stop()
             tg_stop.set()
             if tg_service is not None:
                 tg_service.close()
@@ -581,6 +605,74 @@ def start(
             pass
         conn.close()
         lock.release()
+
+
+@app.command("backfill-execution-events")
+def backfill_execution_events_cmd(
+    config: Path | None = typer.Option(None, "--config", "-c"),
+    expired: list[str] | None = typer.Option(
+        None,
+        "--expired",
+        help="Expired signal id to send ENTRY_EXPIRED for (repeatable).",
+    ),
+    open_positions: bool = typer.Option(
+        False,
+        "--open-positions",
+        help="Send ORDER_FILLED for currently open live positions.",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Reconstruct and print; do not POST."),
+) -> None:
+    """Send named ENTRY_EXPIRED events and/or ORDER_FILLED for open live positions."""
+    from signalpilot.feedback.mtb import (
+        backfill_execution_events,
+        load_execution_events_api_key,
+    )
+
+    expired_ids = [str(s) for s in (expired or []) if str(s).strip()]
+    if not expired_ids and not open_positions:
+        typer.echo("Specify --expired SIGNAL_ID and/or --open-positions.", err=True)
+        raise typer.Exit(code=2)
+    cfg = _load_cfg(config)
+    assert cfg.db_path is not None
+    if cfg.mode != Mode.live:
+        typer.echo("Execution-event backfill requires live mode.", err=True)
+        raise typer.Exit(code=2)
+    api_key = None if dry_run else load_execution_events_api_key()
+    if not dry_run and not api_key:
+        typer.echo(
+            "Missing dedicated execution-events key. Set "
+            "SIGNALPILOT_MTB_EXECUTION_EVENTS_API_KEY or "
+            "SIGNALPILOT_MTB_EXECUTION_EVENTS_API_KEY_FILE.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    conn = storage.connect(cfg.db_path)
+    storage.init_schema(conn)
+    try:
+        results = backfill_execution_events(
+            conn,
+            expired_ids=expired_ids,
+            open_positions=open_positions,
+            dry_run=dry_run,
+            base_url=cfg.mtb_base_url,
+            api_key=api_key,
+        )
+    finally:
+        conn.close()
+    sent_ok = 0
+    for item in results:
+        status = item.get("http_status")
+        status_s = "-" if status is None else str(status)
+        typer.echo(
+            f"{item.get('event_type')} {item.get('signal_id')} "
+            f"HTTP {status_s} ok={item.get('ok')} applied={item.get('applied')} "
+            f"reason={item.get('reason')}"
+        )
+        if item.get("ok"):
+            sent_ok += 1
+    typer.echo(f"backfill: {sent_ok}/{len(results)} ok dry_run={dry_run}")
+    if not dry_run and any(not item.get("ok") for item in results):
+        raise typer.Exit(code=1)
 
 
 @app.command("status")

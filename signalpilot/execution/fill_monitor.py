@@ -592,11 +592,15 @@ class FillMonitor:
                 "ENTRY_EXPIRED",
                 {
                     "signal_id": sid,
+                    "event_type": "ENTRY_EXPIRED",
                     "filled": 0.0,
                     "filled_at": None,
                     "close_reason": "entry_expired",
                     "unfilled": True,
+                    "expired_at": datetime.now(UTC).isoformat(),
+                    "reason": "entry_expired",
                 },
+                execution_mode=self.manager.config.mode.value,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("ENTRY_EXPIRED feedback failed signal=%s: %s", sid, exc)

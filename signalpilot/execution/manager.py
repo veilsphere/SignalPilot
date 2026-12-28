@@ -1176,9 +1176,12 @@ class ExecutionManager:
                     "ORDER_FILLED",
                     {
                         "signal_id": signal.id,
+                        "event_type": "ORDER_FILLED",
                         "filled": fill_qty,
                         "filled_at": datetime.now(UTC).isoformat(),
+                        "fill_price": avg,
                     },
+                    execution_mode=self.config.mode.value,
                 )
             except Exception as exc:  # noqa: BLE001 - never block the stop for feedback
                 logger.warning("ORDER_FILLED feedback failed signal=%s: %s", signal.id, exc)
@@ -2864,9 +2867,12 @@ class ExecutionManager:
                         "ORDER_FILLED",
                         {
                             "signal_id": signal_id,
+                            "event_type": "ORDER_FILLED",
                             "filled": total_filled,
                             "filled_at": datetime.now(UTC).isoformat(),
+                            "fill_price": entry_avg,
                         },
+                        execution_mode=self.config.mode.value,
                     )
             except Exception as exc:  # noqa: BLE001 - stop is already placed
                 logger.warning("ORDER_FILLED feedback failed signal=%s: %s", signal_id, exc)
