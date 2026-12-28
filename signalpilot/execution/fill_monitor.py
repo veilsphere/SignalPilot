@@ -186,7 +186,12 @@ class FillMonitor:
         sid = str(row["signal_id"])
         sym = str(row.get("symbol") or "")
         status = str(remote.get("status") or "").lower()
-        filled = float(remote.get("filled") or 0.0)
+        local_filled = float(row.get("filled") or 0.0)
+        remote_filled = remote.get("filled")
+        if remote_filled in (None, ""):
+            filled = local_filled
+        else:
+            filled = max(float(remote_filled or 0.0), local_filled)
         avg = float(remote.get("average") or remote.get("price") or row.get("price") or 0.0)
         if status in _DONE and filled <= 0:
             status = "cancelled"  # KuCoin reports cancelled orders as "done" with no fill
@@ -202,9 +207,14 @@ class FillMonitor:
             return ("entry_fill", sid)
         if status in _GONE:
             pos = storage.get_position(self.conn, sid)
-            if not storage.is_position_open(pos):
-                self.manager.sizer.close(sid)
-                self.manager._symbol_by_signal.pop(sid, None)
+            if storage.is_position_open(pos):
+                return ("entry_gone", sid)
+            due, age = self._entry_should_expire(row, sid)
+            if due:
+                self._finalize_unfilled_entry_expired(sid, row, age=age, filled=0.0)
+                return ("entry_expired", sid)
+            self.manager.sizer.close(sid)
+            self.manager._symbol_by_signal.pop(sid, None)
             return ("entry_gone", sid)
         return None
 
@@ -435,9 +445,42 @@ class FillMonitor:
             created = created.replace(tzinfo=UTC)
         return (datetime.now(UTC) - created).total_seconds()
 
-    def _expire_stale_entries(self, report: dict[str, Any]) -> list[tuple[str, str]]:
+    def _entry_should_expire(self, row: dict[str, Any], sid: str) -> tuple[bool, float | None]:
+        """True when the signal deadline has passed, or the fallback timeout elapsed.
+
+        ``unfilled_timeout_seconds`` never shortens a Studio ``entry_expires_at`` /
+        ``expires_at`` window. It applies only when the signal has no deadline.
+        """
+        from signalpilot.execution.entry_expiry import deadline_for_signal_id
+
+        age = self._order_age_seconds(row)
+        deadline = deadline_for_signal_id(self.conn, sid)
+        if deadline is not None:
+            return datetime.now(UTC) >= deadline, age
         timeout = int(getattr(self.manager.config.entry, "unfilled_timeout_seconds", 0) or 0)
-        if timeout <= 0 or not self.adapter.supports_client_order_id():
+        if timeout <= 0 or age is None:
+            return False, age
+        return age >= timeout, age
+
+    def _confirm_entry_after_cancel(
+        self, row: dict[str, Any], *, cid: str, sym: Any
+    ) -> dict[str, Any] | None:
+        """Re-read the venue after cancel. None means unknown — do not treat as unfilled."""
+        try:
+            remote = self.adapter.fetch_order(
+                str(row.get("exchange_order_id") or ""),
+                sym,
+                client_order_id=cid,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("entry expiry confirm %s failed: %s", cid, exc)
+            return None
+        if not remote:
+            return None
+        return remote
+
+    def _expire_stale_entries(self, report: dict[str, Any]) -> list[tuple[str, str]]:
+        if not self.adapter.supports_client_order_id():
             return []
         from signalpilot.execution.adapter_lock import adapter_order_lock
 
@@ -449,8 +492,8 @@ class FillMonitor:
             sid = str(row.get("signal_id") or "")
             if not sid:
                 continue
-            age = self._order_age_seconds(row)
-            if age is None or age < timeout:
+            due, age = self._entry_should_expire(row, sid)
+            if not due:
                 continue
             qty = float(row.get("qty") or 0.0)
             local_filled = float(row.get("filled") or 0.0)
@@ -474,18 +517,31 @@ class FillMonitor:
             st = str(remote.get("status") or "").lower()
             if qty > 0 and filled >= qty - 1e-12 and st in _DONE:
                 continue
-            try:
-                with adapter_order_lock():
-                    self.adapter.cancel_order(
-                        str(row.get("exchange_order_id") or ""),
-                        sym,
-                        client_order_id=cid,
-                        stop=False,
-                    )
-            except Exception as exc:  # noqa: BLE001
-                # Never mark it cancelled locally while it may still rest on the venue.
-                logger.warning("entry expiry cancel %s failed: %s", cid, exc)
-                continue
+            if st not in _GONE:
+                try:
+                    with adapter_order_lock():
+                        self.adapter.cancel_order(
+                            str(row.get("exchange_order_id") or ""),
+                            sym,
+                            client_order_id=cid,
+                            stop=False,
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    # Never mark it cancelled locally while it may still rest on the venue.
+                    logger.warning("entry expiry cancel %s failed: %s", cid, exc)
+                    continue
+                confirmed = self._confirm_entry_after_cancel(row, cid=cid, sym=sym)
+                if confirmed is None:
+                    continue
+                remote = confirmed
+                confirm_filled = remote.get("filled")
+                if confirm_filled in (None, "") or float(confirm_filled or 0.0) <= 0:
+                    filled = max(filled, local_filled)
+                else:
+                    filled = max(float(confirm_filled), filled, local_filled)
+                st = str(remote.get("status") or "").lower()
+                if st not in _GONE and st not in _DONE:
+                    continue
             if filled > 0:
                 avg = float(
                     (remote or {}).get("average")
@@ -495,48 +551,94 @@ class FillMonitor:
                 )
                 self.manager.shrink_book_to_fill(sid, filled)
                 self.manager.protect_entry_fill(sid, str(sym or ""), filled, avg)
+                clear_entry_recheck(self.conn, sid)
+                remember_order(
+                    self.conn,
+                    client_order_id=cid,
+                    exchange_order_id=row.get("exchange_order_id"),
+                    signal_id=sid,
+                    leg=row.get("leg") or "entry",
+                    symbol=sym,
+                    side=row.get("side"),
+                    status="cancelled",
+                    qty=row.get("qty"),
+                    filled=filled,
+                    price=row.get("price"),
+                )
             else:
-                self.manager.sizer.close(sid)
-                self.manager._symbol_by_signal.pop(sid, None)
-            clear_entry_recheck(self.conn, sid)
-            remember_order(
-                self.conn,
-                client_order_id=cid,
-                exchange_order_id=row.get("exchange_order_id"),
-                signal_id=sid,
-                leg=row.get("leg") or "entry",
-                symbol=sym,
-                side=row.get("side"),
-                status="cancelled",
-                qty=row.get("qty"),
-                filled=filled,
-                price=row.get("price"),
-            )
-            storage.append_risk_audit(
-                self.conn, action="entry_expired", detail=f"signal={sid} age_s={int(age)}"
-            )
-            cfg = self.manager.config
-            if cfg.notifications.trade_alerts:
-                alerts = getattr(self.manager, "trade_alerts", None)
-                if alerts is not None:
-                    from signalpilot.notify import templates as tpl
-                    from signalpilot.notify.telegram_lang import alert_lang_for_config
-
-                    lang = alert_lang_for_config(cfg)
-                    text = tpl.render_entry_skipped(
-                        signal_id=sid,
-                        symbol=sym or "?",
-                        side=None,
-                        reason=f"Entry order expired after {int(age)}s",
-                        reason_code="entry_expired",
-                        lang=lang,
-                    )
-                    try:
-                        alerts.alert("entry_skipped", sid, text, extra="entry_expired")
-                    except Exception as exc:  # noqa: BLE001
-                        logger.warning("entry_expired alert failed signal=%s: %s", sid, exc)
-            events.append(("entry_expired", sid))
+                pos = storage.get_position(self.conn, sid)
+                if storage.is_position_open(pos):
+                    continue
+                self._finalize_unfilled_entry_expired(sid, row, age=age, filled=0.0)
+                events.append(("entry_expired", sid))
         return events
+
+    def _finalize_unfilled_entry_expired(
+        self,
+        sid: str,
+        row: dict[str, Any],
+        *,
+        age: float | None,
+        filled: float,
+    ) -> None:
+        self.manager.sizer.close(sid)
+        self.manager._symbol_by_signal.pop(sid, None)
+        storage.mark_entry_expired_unfilled(self.conn, sid)
+        try:
+            from signalpilot.feedback.mtb import record_event
+
+            record_event(
+                self.conn,
+                "ENTRY_EXPIRED",
+                {
+                    "signal_id": sid,
+                    "filled": 0.0,
+                    "filled_at": None,
+                    "close_reason": "entry_expired",
+                    "unfilled": True,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ENTRY_EXPIRED feedback failed signal=%s: %s", sid, exc)
+        clear_entry_recheck(self.conn, sid)
+        remember_order(
+            self.conn,
+            client_order_id=str(row["client_order_id"]),
+            exchange_order_id=row.get("exchange_order_id"),
+            signal_id=sid,
+            leg=row.get("leg") or "entry",
+            symbol=row.get("symbol"),
+            side=row.get("side"),
+            status="cancelled",
+            qty=row.get("qty"),
+            filled=filled,
+            price=row.get("price"),
+        )
+        storage.append_risk_audit(
+            self.conn,
+            action="entry_expired",
+            detail=f"signal={sid} age_s={int(age or 0)} filled={filled}",
+        )
+        cfg = self.manager.config
+        if cfg.notifications.trade_alerts:
+            alerts = getattr(self.manager, "trade_alerts", None)
+            if alerts is not None:
+                from signalpilot.notify import templates as tpl
+                from signalpilot.notify.telegram_lang import alert_lang_for_config
+
+                lang = alert_lang_for_config(cfg)
+                text = tpl.render_entry_skipped(
+                    signal_id=sid,
+                    symbol=row.get("symbol") or "?",
+                    side=None,
+                    reason=f"Entry order expired after {int(age or 0)}s",
+                    reason_code="entry_expired",
+                    lang=lang,
+                )
+                try:
+                    alerts.alert("entry_skipped", sid, text, extra="entry_expired")
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("entry_expired alert failed signal=%s: %s", sid, exc)
 
     def _stop_missing(
         self, sid: str, sym: str, pos: dict[str, Any], venue_qty: float, stop_px: float

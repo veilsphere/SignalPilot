@@ -347,6 +347,9 @@ class SignalPoller:
             # otherwise the next cycle would treat the accepted row as skipped.
             clear_skip=True,
         )
+        from signalpilot.execution.entry_expiry import persist_signal_deadline
+
+        persist_signal_deadline(self.conn, signal)
 
         if is_new or (existing and existing.skip_reason):
             signal_gateway.enqueue_signal(

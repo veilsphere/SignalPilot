@@ -6,6 +6,7 @@ import dataclasses
 import logging
 import math
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1167,6 +1168,19 @@ class ExecutionManager:
             self._trade_alert_entry_filled(
                 signal.id, symbol, signal.side, fill_qty, avg
             )
+            try:
+                storage.mark_signal_filled(self.conn, signal.id)
+                record_event(
+                    self.conn,
+                    "ORDER_FILLED",
+                    {
+                        "signal_id": signal.id,
+                        "filled": fill_qty,
+                        "filled_at": datetime.now(UTC).isoformat(),
+                    },
+                )
+            except Exception as exc:  # noqa: BLE001 - never block the stop for feedback
+                logger.warning("ORDER_FILLED feedback failed signal=%s: %s", signal.id, exc)
             if protect.get("stop_ok"):
                 record_event(self.conn, "PROTECTION_CONFIRMED", {"signal_id": signal.id})
                 sl_raw = signal.initial_sl if signal.initial_sl is not None else signal.sl
@@ -2762,6 +2776,7 @@ class ExecutionManager:
         self.sizer.book.mark_confirmed(signal_id)
         pos = storage.get_position(self.conn, signal_id)
         prev_qty = float(pos.get("qty") or 0.0) if storage.is_position_open(pos) else 0.0
+        first_fill = prev_qty <= 0
         has_sl_row = any(
             o.get("signal_id") == signal_id and str(o.get("leg") or "").lower() == "sl"
             for o in storage.list_open_orders(self.conn)
@@ -2839,6 +2854,21 @@ class ExecutionManager:
             self._trade_alert_entry_filled(
                 signal_id, symbol, signal.side, total_filled, entry_avg
             )
+        if first_fill or total_filled > prev_qty + 1e-12:
+            try:
+                storage.mark_signal_filled(self.conn, signal_id)
+                if first_fill:
+                    record_event(
+                        self.conn,
+                        "ORDER_FILLED",
+                        {
+                            "signal_id": signal_id,
+                            "filled": total_filled,
+                            "filled_at": datetime.now(UTC).isoformat(),
+                        },
+                    )
+            except Exception as exc:  # noqa: BLE001 - stop is already placed
+                logger.warning("ORDER_FILLED feedback failed signal=%s: %s", signal_id, exc)
         return {"ok": stop_ok, "stop": stop, "tps": tps, "prev_qty": prev_qty}
 
     def on_tp_executed(

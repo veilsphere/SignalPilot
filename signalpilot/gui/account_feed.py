@@ -188,6 +188,11 @@ def format_feed_timestamp(iso_str: str | None) -> str:
 
 def classify_outcome(row: dict[str, Any]) -> tuple[OutcomeKind, str | None]:
     """Return outcome bucket and machine reason code for i18n lookup."""
+    from signalpilot.execution.entry_expiry import is_confirmed_unfilled_expired
+
+    if is_confirmed_unfilled_expired(row):
+        return "skipped", "entry_expired"
+
     pos_status = str(row.get("pos_status") or "").lower()
     if pos_status == "closed":
         return "closed", None
@@ -326,8 +331,22 @@ def build_signal_cards(conn, *, limit: int = 40, offset: int = 0) -> list[dict[s
         )
         channel = _pick(payload.get("channel"), dlq.get("channel"))
         tp_plan_display = _resolved_tp_display(payload) or _resolved_tp_display(dlq)
-        close_reason = _pick(payload.get("close_reason"), dlq.get("close_reason"))
+        close_reason = _pick(
+            row.get("local_close_reason"),
+            payload.get("close_reason"),
+            dlq.get("close_reason"),
+        )
         close_price = _pick(payload.get("close_price"), dlq.get("close_price"))
+        from signalpilot.execution.entry_expiry import (
+            is_confirmed_unfilled_expired,
+            sanitize_unfilled_close_reason,
+        )
+
+        feed_row = dict(row)
+        feed_row.setdefault("entry_filled", row.get("order_filled"))
+        if is_confirmed_unfilled_expired(feed_row):
+            close_reason = sanitize_unfilled_close_reason(close_reason)
+            close_price = None
         entry_zone = payload.get("entry_zone") or dlq.get("entry_zone")
         tps_display = tp_plan_display
         if tps_display is None and tps:

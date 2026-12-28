@@ -336,6 +336,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         )
     if "site_updated_at" not in pcols:
         conn.execute("ALTER TABLE processed_signals ADD COLUMN site_updated_at TEXT")
+    if "entry_expires_at" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN entry_expires_at TEXT")
+    if "filled_at" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN filled_at TEXT")
+    if "local_close_reason" not in pcols:
+        conn.execute("ALTER TABLE processed_signals ADD COLUMN local_close_reason TEXT")
     cur = conn.execute("PRAGMA table_info(market_regime)")
     rcols = {row[1] for row in cur.fetchall()}
     for col in (
@@ -450,6 +456,9 @@ class ProcessedSignalRow:
     site_status: str | None = None
     locally_closed: bool = False
     site_updated_at: str | None = None
+    entry_expires_at: str | None = None
+    filled_at: str | None = None
+    local_close_reason: str | None = None
 
 
 def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
@@ -473,7 +482,8 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
 def get_processed(conn: sqlite3.Connection, signal_id: str) -> ProcessedSignalRow | None:
     cur = conn.execute(
         "SELECT id, first_seen_at, last_seen_at, last_status, raw_hash, "
-        "skip_reason, skipped_raw_hash, site_status, locally_closed, site_updated_at "
+        "skip_reason, skipped_raw_hash, site_status, locally_closed, site_updated_at, "
+        "entry_expires_at, filled_at, local_close_reason "
         "FROM processed_signals WHERE id = ?",
         (signal_id,),
     )
@@ -492,6 +502,9 @@ def get_processed(conn: sqlite3.Connection, signal_id: str) -> ProcessedSignalRo
         site_status=row["site_status"] if "site_status" in keys else row["last_status"],
         locally_closed=bool(int(row["locally_closed"] or 0)) if "locally_closed" in keys else False,
         site_updated_at=row["site_updated_at"] if "site_updated_at" in keys else None,
+        entry_expires_at=row["entry_expires_at"] if "entry_expires_at" in keys else None,
+        filled_at=row["filled_at"] if "filled_at" in keys else None,
+        local_close_reason=row["local_close_reason"] if "local_close_reason" in keys else None,
     )
 
 
@@ -705,6 +718,63 @@ def mark_signal_locally_closed(
     conn.commit()
 
 
+def get_processed_entry_expires_at(conn: sqlite3.Connection, signal_id: str) -> str | None:
+    init_schema(conn)
+    row = conn.execute(
+        "SELECT entry_expires_at FROM processed_signals WHERE id = ?",
+        (signal_id,),
+    ).fetchone()
+    if row is None or row["entry_expires_at"] in (None, ""):
+        return None
+    return str(row["entry_expires_at"])
+
+
+def set_processed_entry_expires_at(
+    conn: sqlite3.Connection, signal_id: str, expires_at: str | None
+) -> None:
+    """Persist the entry deadline so restarts/retries still see Studio 4/6/12h."""
+    if not signal_id or not expires_at:
+        return
+    init_schema(conn)
+    conn.execute(
+        "UPDATE processed_signals SET entry_expires_at = ? WHERE id = ?",
+        (expires_at, signal_id),
+    )
+    conn.commit()
+
+
+def mark_signal_filled(
+    conn: sqlite3.Connection, signal_id: str, *, filled_at: str | None = None
+) -> None:
+    init_schema(conn)
+    stamp = filled_at or _utc_now_iso()
+    conn.execute(
+        "UPDATE processed_signals SET filled_at = COALESCE(filled_at, ?) WHERE id = ?",
+        (stamp, signal_id),
+    )
+    conn.commit()
+
+
+def mark_entry_expired_unfilled(
+    conn: sqlite3.Connection, signal_id: str, *, now_iso: str | None = None
+) -> None:
+    """Unfilled entry window ended. Local terminal state is expired, never a scored close."""
+    now = now_iso or _utc_now_iso()
+    init_schema(conn)
+    conn.execute(
+        """
+        UPDATE processed_signals
+        SET locally_closed = 1,
+            last_status = 'expired',
+            local_close_reason = 'entry_expired',
+            last_seen_at = ?
+        WHERE id = ?
+        """,
+        (now, signal_id),
+    )
+    conn.commit()
+
+
 def mark_inferred_closed(
     conn: sqlite3.Connection, signal_id: str, *, now_iso: str | None = None
 ) -> None:
@@ -775,6 +845,9 @@ def fetch_signal_feed_rows(
             ps.last_status,
             ps.site_status,
             ps.locally_closed,
+            ps.entry_expires_at,
+            ps.filled_at,
+            ps.local_close_reason,
             ps.skip_reason,
             ps.symbol,
             ps.side,
@@ -877,6 +950,8 @@ def fetch_signal_feed_rows(
 
 _SIGNAL_OUTCOME_CASE = """
     CASE
+        WHEN LOWER(COALESCE(ps.local_close_reason, '')) = 'entry_expired'
+             AND (ps.filled_at IS NULL OR TRIM(ps.filled_at) = '') THEN 'skipped'
         WHEN LOWER(COALESCE(pos.status, '')) IN ('closed') THEN 'closed'
         WHEN COALESCE(ps.locally_closed, 0) != 0 THEN 'closed'
         WHEN ps.skip_reason IS NOT NULL AND TRIM(ps.skip_reason) != '' THEN 'skipped'
@@ -1347,7 +1422,18 @@ def ensure_signal_payload(conn: sqlite3.Connection, signal: Any) -> None:
     ``protect_entry_fill`` cannot load SL/TP after a resting limit fills.
     """
     init_schema(conn)
+    deadline = getattr(signal, "entry_expires_at", None) or getattr(signal, "expires_at", None)
+    iso = None
+    if deadline is not None:
+        iso = deadline.isoformat() if hasattr(deadline, "isoformat") else str(deadline)
+        set_processed_entry_expires_at(conn, signal.id, iso)
     if latest_signal_payload(conn, signal.id):
+        if iso:
+            conn.execute(
+                "UPDATE signal_queue SET expires_at = COALESCE(expires_at, ?) WHERE signal_id = ?",
+                (iso, signal.id),
+            )
+            conn.commit()
         return
     from signalpilot.signals.gateway import idempotency_key_for
 
@@ -1368,6 +1454,14 @@ def ensure_signal_payload(conn: sqlite3.Connection, signal: Any) -> None:
         ),
     )
     conn.commit()
+    deadline = getattr(signal, "entry_expires_at", None) or getattr(signal, "expires_at", None)
+    if deadline is not None:
+        iso = deadline.isoformat() if hasattr(deadline, "isoformat") else str(deadline)
+        conn.execute(
+            "UPDATE signal_queue SET expires_at = ? WHERE signal_id = ? AND expires_at IS NULL",
+            (iso, signal.id),
+        )
+        set_processed_entry_expires_at(conn, signal.id, iso)
 
 
 def claim_next_queue_row(conn: sqlite3.Connection) -> dict[str, Any] | None:

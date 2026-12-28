@@ -94,6 +94,8 @@ def test_fa_reason_phrases_localized() -> None:
         lang="fa",
     )
     assert t("tg_reason_entry_expired", "fa").format(seconds=3600) in expired
+    assert "3600 ثانیه" in expired
+    assert "3600ثانیه" not in expired
     assert "Entry order expired after 3600s" not in expired
     close = tpl.render_position_closed(
         signal_id="c",

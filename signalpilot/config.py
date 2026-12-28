@@ -60,7 +60,9 @@ class EntryConfig(BaseModel):
     # max(max_slippage_pct, max_adverse_r * stop_distance_pct), never above 0.25R.
     max_adverse_r: float = Field(default=0.10, ge=0.0, le=0.25)
     staleness_seconds: int = Field(default=300, ge=0)
-    # Cancel resting entry orders with no fill after this many seconds (0 = off).
+    # Fallback cancel for resting entries with no fill when the signal has no
+    # ``entry_expires_at`` / ``expires_at``. Ignored when the signal deadline is
+    # set (Studio 4/6/12h). 0 = off for the fallback only.
     unfilled_timeout_seconds: int = Field(default=1800, ge=0)
     use_all_entry_levels: bool = False
     # MYT-40: cancel+replace resting limits when mark trades through favorably.

@@ -37,7 +37,12 @@ class FakeAdapter:
         return []
 
     def cancel_order(self, oid, symbol=None, **kw):  # type: ignore[no-untyped-def]
-        self.calls.append(f"cancel:{kw.get('client_order_id')}")
+        cid = kw.get("client_order_id")
+        self.calls.append(f"cancel:{cid}")
+        if cid and cid in self.orders:
+            prev = dict(self.orders[cid])
+            prev["status"] = "cancelled"
+            self.orders[cid] = prev
         return {}
 
 

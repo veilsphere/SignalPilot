@@ -498,6 +498,7 @@
   "skip_reason_missing_tp": "Take-profit missing",
   "skip_reason_too_old": "Signal is older than the 5-minute entry window",
   "skip_reason_queue_expired": "Signal expired before execution",
+  "skip_reason_entry_expired": "Entry expired unfilled",
   "skip_reason_parse_error": "Could not parse queued payload",
   "skip_reason_max_portfolio_risk_pct": "エントリー拒否: 合計オープンリスクがポートフォリオ上限を超えます",
   "skip_reason_max_concurrent_positions": "エントリー拒否: 同時ポジション数の上限に達しました",

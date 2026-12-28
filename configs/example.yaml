@@ -29,7 +29,8 @@ entry:
   # and never past TP1/SL. Favorable moves still use the stop bound.
   max_adverse_r: 0.10
   staleness_seconds: 300
-  # Cancel unfilled resting entries after N seconds (0 = disabled).
+  # Fallback only: cancel unfilled entries after N seconds when the signal has
+  # no entry_expires_at / expires_at. Studio 4/6/12h deadlines always win.
   unfilled_timeout_seconds: 1800
   use_all_entry_levels: false
   # MYT-40 pilot: re-place resting limits when mark trades through favorably.

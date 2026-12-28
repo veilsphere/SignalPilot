@@ -92,6 +92,9 @@ class NormalizedSignal(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     expires_at: datetime | None = None
+    # Studio / lifecycle entry window. Worker prefers this over ``expires_at``.
+    entry_expires_at: datetime | None = None
+    filled_at: datetime | None = None
     closed_at: datetime | None = None
     close_reason: str | None = None
     close_price: float | None = None
@@ -203,6 +206,11 @@ def material_payload(raw: dict[str, Any]) -> dict[str, Any]:
             out["tps"] = [_material_tp_item(item) for item in value]
             break
     return out
+
+
+def entry_deadline(signal: NormalizedSignal) -> datetime | None:
+    """When a resting entry may be cancelled: ``entry_expires_at``, else ``expires_at``."""
+    return signal.entry_expires_at or signal.expires_at
 
 
 def material_hash(raw: dict[str, Any]) -> str:
@@ -785,6 +793,16 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
     created_at = _parse_dt(_pick(raw, "created_at", "createdAt", "opened_at", "timestamp", "ts"))
     updated_at = _parse_dt(_pick(raw, "updated_at", "updatedAt", "modified_at"))
     expires_at = _parse_dt(_pick(raw, "expires_at", "expiresAt", "expiry", "valid_until"))
+    entry_expires_at = _parse_dt(
+        _pick(
+            raw,
+            "entry_expires_at",
+            "entryExpiresAt",
+            "entry_expiration",
+            "entryExpiration",
+        )
+    )
+    filled_at = _parse_dt(_pick(raw, "filled_at", "filledAt", "entry_filled_at"))
     closed_at = _parse_dt(_pick(raw, "closed_at", "closedAt"))
     close_reason = _as_str(
         _pick(raw, "close_reason", "closeReason", "exit_reason", "lifecycle_status", "reason")
@@ -888,6 +906,8 @@ def normalize_signal(raw: Any) -> NormalizedSignal | None:
         created_at=created_at,
         updated_at=updated_at,
         expires_at=expires_at,
+        entry_expires_at=entry_expires_at,
+        filled_at=filled_at,
         closed_at=closed_at,
         close_reason=close_reason,
         close_price=close_price,

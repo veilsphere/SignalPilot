@@ -19,6 +19,7 @@ ALLOWED_EVENTS = frozenset(
         "SIGNAL_REJECTED",
         "ORDER_SUBMITTED",
         "ORDER_FILLED",
+        "ENTRY_EXPIRED",
         "POSITION_OPENED",
         "PROTECTION_CONFIRMED",
         "RISK_REJECTED",

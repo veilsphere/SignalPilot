@@ -8,7 +8,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from signalpilot.signals.models import NormalizedSignal
+from signalpilot.signals.models import NormalizedSignal, entry_deadline
 from signalpilot.storage import db as storage
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,8 @@ def enqueue_signal(
     *,
     priority: int = 0,
 ) -> tuple[bool, int | None]:
-    expires = signal.expires_at.isoformat() if signal.expires_at else None
+    deadline = entry_deadline(signal)
+    expires = deadline.isoformat() if deadline else None
     payload = signal.model_dump_json()
     key = idempotency_key_for(signal)
     is_new, row_id = storage.enqueue_signal(
@@ -36,6 +37,7 @@ def enqueue_signal(
         priority=priority,
         expires_at=expires,
     )
+    storage.set_processed_entry_expires_at(conn, signal.id, expires)
     if not is_new:
         # Same material payload re-checked (e.g. price came back near entry):
         # reuse its one queue row instead of inserting a new one each poll.
@@ -68,7 +70,8 @@ def drain_queue(
                 attempts=int(row["attempts"]),
             )
             continue
-        if signal.expires_at and signal.expires_at <= datetime.now(UTC):
+        deadline = entry_deadline(signal)
+        if deadline and deadline <= datetime.now(UTC):
             storage.complete_queue_row(conn, int(row["id"]), status="expired")
             continue
         try:
