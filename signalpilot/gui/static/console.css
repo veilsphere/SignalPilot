@@ -282,3 +282,94 @@ header.operator.sp-safety-bar .sp-safety-cluster{flex:1 1 600px}
 .risk-metrics .sp-metric{padding:10px}
 @media (max-width:900px){.sp-header-indicators .sp-ind{flex:0 1 auto}.sp-header-indicators .btn{margin-inline-start:0}.atlas-header-details,.atlas-op-details{align-self:center;flex:0 1 auto}.atlas-op-details[open],.atlas-header-details[open]{flex:1 1 100%}header.operator.sp-safety-bar .sp-safety-cluster{flex:1 1 100%}.sp-safety-cluster .sp-safety-card{flex:1 1 135px}.sp-safety-cluster .operator-metrics>div{flex:1 1 135px}}
 @media (max-width:600px){.sp-header-indicators .btn{min-height:36px}.sp-header-indicators .sp-ind{font-size:.7rem}.atlas-header-details summary,.atlas-op-details summary{font-size:.72rem;padding:6px 9px}}
+
+/* === Troubleshooting Center (Section 6) & Mobile/RTL Polish === */
+.ts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.ts-toolbar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+}
+.ts-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+}
+.ts-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border-inline-start: 4px solid var(--border, #334155);
+}
+.ts-card.ts-sev-critical { border-inline-start-color: var(--danger, #ef4444); }
+.ts-card.ts-sev-high { border-inline-start-color: var(--warn, #f59e0b); }
+.ts-card.ts-sev-medium { border-inline-start-color: var(--warn, #eab308); }
+.ts-card.ts-sev-info { border-inline-start-color: var(--accent, #38bdf8); }
+.ts-card.ts-sev-ok { border-inline-start-color: var(--ok, #22c55e); }
+.ts-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.ts-card-title {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.ts-code-tag {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+.ts-badges {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.ts-badge-critical { background: rgba(239, 68, 68, 0.16); color: #f87171; }
+.ts-badge-high { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+.ts-badge-medium { background: rgba(234, 179, 8, 0.16); color: #facc15; }
+.ts-badge-info { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+.ts-badge-ok { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+.ts-explain {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.ts-action-box {
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.5rem;
+  background: rgba(148, 163, 184, 0.08);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.ts-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.45rem;
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.78rem;
+}
+.ts-meta dt { opacity: 0.7; margin-bottom: 0.15rem; }
+.ts-meta dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .ts-toolbar-actions { width: 100%; }
+  .ts-toolbar-actions > * { flex: 1 1 auto; text-align: center; }
+}

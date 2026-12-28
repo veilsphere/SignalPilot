@@ -66,6 +66,7 @@
             <a class="side-link sp-nav-link{% if path == '/setup' %} active{% endif %}" href="/setup" {% if path == "/setup" %}aria-current="page"{% endif %}>{{ nav_ico('setup') }} {{ t("nav_setup") }}</a>
             <a class="side-link sp-nav-link{% if path == '/filters' %} active{% endif %}" href="/filters" {% if path == "/filters" %}aria-current="page"{% endif %}>{{ nav_ico('filter') }} {{ t("nav_strategies") }}</a>
             <a class="side-link sp-nav-link side-sub" href="/#connections">{{ nav_ico('link') }} {{ t("nav_connections") }}</a>
+            <a class="side-link sp-nav-link side-sub{% if path == '/system/troubleshooting' %} active{% endif %}" href="/system/troubleshooting" {% if path == "/system/troubleshooting" %}aria-current="page"{% endif %}>{{ nav_ico('monitor') }} {{ t("nav_troubleshooting") }}</a>
           </div>
         </div>
         {% else %}
@@ -94,6 +95,7 @@
             <a class="side-link sp-nav-link{% if path == '/system/guardian' %} active{% endif %}" href="/system/guardian" {% if path == "/system/guardian" %}aria-current="page"{% endif %}>{{ nav_ico('guardian') }} {{ t("nav_guardian") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/emergency' %} active{% endif %}" href="/system/emergency" {% if path == "/system/emergency" %}aria-current="page"{% endif %}>{{ nav_ico('emergency') }} {{ t("nav_emergency") }}</a>
             <a class="side-link sp-nav-link{% if path == '/system/health' %} active{% endif %}" href="/system/health" {% if path == "/system/health" %}aria-current="page"{% endif %}>{{ nav_ico('monitor') }} {{ t("nav_monitoring") }}</a>
+            <a class="side-link sp-nav-link side-sub{% if path == '/system/troubleshooting' %} active{% endif %}" href="/system/troubleshooting" {% if path == "/system/troubleshooting" %}aria-current="page"{% endif %}>{{ nav_ico('monitor') }} {{ t("nav_troubleshooting") }}</a>
           </div>
         </div>
         <div class="sp-nav-group" data-nav-group="signals">

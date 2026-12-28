@@ -763,16 +763,18 @@
       function schedule() {
         if (!node.isConnected) return;
         if (timer) window.clearTimeout(timer);
+        if (document.hidden || document.visibilityState !== "visible") {
+          timer = null;
+          return;
+        }
         var jitter = Math.floor(Math.random() * 400);
         timer = window.setTimeout(tick, delay + jitter);
       }
       function tick() {
         if (!node.isConnected || inFlight) return;
         if (timer) window.clearTimeout(timer);
-        if (document.visibilityState === "visible") {
-          /* refresh only while the tab is visible */
-        } else {
-          schedule();
+        if (document.hidden || document.visibilityState !== "visible") {
+          timer = null;
           return;
         }
         var url = node.getAttribute("data-visible-refresh");
@@ -788,11 +790,14 @@
           var done = function () {
             delay = base;
             inFlight = false;
+            node.setAttribute("data-poll-state", "connected");
+            node.setAttribute("data-last-ok-at", new Date().toISOString());
             restoreUiState(node, state);
             schedule();
           };
           var fail = function () {
             inFlight = false;
+            node.setAttribute("data-poll-state", "disconnected");
             delay = Math.min(delay * 2, 60000);
             schedule();
           };
@@ -933,5 +938,29 @@
 
   document.addEventListener("DOMContentLoaded", function () { localizeUtcTimestamps(document); });
   document.addEventListener("htmx:afterSwap", function (ev) { localizeUtcTimestamps(ev.target || document); });
+
+
+  if (!document.documentElement.dataset.spVisibilityBound) {
+    document.documentElement.dataset.spVisibilityBound = "1";
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && document.visibilityState === "visible") {
+        qsa("[data-visible-refresh]").forEach(function (node) {
+          if (typeof node._spRefreshNow === "function") node._spRefreshNow();
+        });
+      }
+    });
+  }
+
+  document.addEventListener("change", function (ev) {
+    var flt = ev.target && ev.target.closest ? ev.target.closest("[data-ts-filter]") : null;
+    if (!flt) return;
+    var val = flt.value || "all";
+    qsa("[data-ts-card]").forEach(function (card) {
+      var sev = card.getAttribute("data-ts-severity") || "";
+      var st = card.getAttribute("data-ts-status") || "";
+      var show = val === "all" || (val === "detected" ? st === "detected" : sev === val);
+      card.hidden = !show;
+    });
+  });
 
 })();

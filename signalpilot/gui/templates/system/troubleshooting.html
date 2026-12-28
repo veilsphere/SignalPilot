@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="stack-lg pro-surface" id="troubleshooting-center" data-account-scope="{{ ts_report.account_scope }}">
+  {% set pro_kicker = t("pro_kicker_diagnostics") %}
+  {% set pro_title = t("ts_page_title") %}
+  {% set pro_intro = t("ts_page_intro") %}
+  {% set pro_help_key = "ts_page_help" %}
+  {% include "partials/pro_page_header.html" %}
+
+  {% set pro_chips = [
+    {"label": t("ts_summary_total"), "value": ts_report.summary.total},
+    {"label": t("ts_summary_critical"), "value": ts_report.summary.critical, "modifier": "chip-crit" if ts_report.summary.critical else ""},
+    {"label": t("ts_summary_high"), "value": ts_report.summary.high, "modifier": "chip-warn" if ts_report.summary.high else ""},
+    {"label": t("ts_summary_ok"), "value": ts_report.summary.ok, "modifier": "chip-ok"},
+  ] %}
+  {% include "partials/pro_summary_strip.html" %}
+
+  <div class="card pro-panel ts-toolbar">
+    <div class="ts-toolbar-meta">
+      <span class="muted">{{ t("ts_last_checked") }}:</span>
+      <time data-utc="{{ ts_report.as_of }}">{{ ts_report.as_of }}</time>
+      <span class="muted">·</span>
+      <span class="muted">{{ t("ts_scope") }}:</span>
+      <bdi dir="ltr"><code>{{ ts_report.account_scope }}</code></bdi>
+    </div>
+    <div class="ts-toolbar-actions">
+      <label class="ts-filter-label">
+        <span class="sr-only">{{ t("ts_filter_severity") }}</span>
+        <select id="ts-severity-filter" class="input" data-ts-filter aria-label="{{ t('ts_filter_severity') }}">
+          <option value="all">{{ t("ts_filter_all") }}</option>
+          <option value="detected">{{ t("ts_filter_detected") }}</option>
+          <option value="critical">{{ t("ts_sev_critical") }}</option>
+          <option value="high">{{ t("ts_sev_high") }}</option>
+          <option value="medium">{{ t("ts_sev_medium") }}</option>
+          <option value="info">{{ t("ts_sev_info") }}</option>
+          <option value="ok">{{ t("ts_sev_ok") }}</option>
+        </select>
+      </label>
+      <a class="btn btn-primary" href="/system/troubleshooting">{{ t("ts_recheck_btn") }}</a>
+      <a class="btn btn-secondary" href="/api/troubleshooting" target="_blank" rel="noopener">{{ t("ts_export_json") }}</a>
+    </div>
+  </div>
+
+  <div class="ts-grid" id="ts-items-list">
+    {% for item in ts_report["items"] %}
+    <article class="card pro-panel ts-card ts-sev-{{ item.severity }} ts-status-{{ item.status }}"
+             data-ts-card
+             data-ts-severity="{{ item.severity }}"
+             data-ts-status="{{ item.status }}">
+      <header class="ts-card-head">
+        <div class="ts-card-title-wrap">
+          <h2 class="ts-card-title">{{ t(item.title_key) }}</h2>
+          <bdi dir="ltr" class="ts-code-tag"><code>{{ item.code }}</code></bdi>
+        </div>
+        <div class="ts-badges">
+          <span class="badge ts-badge-{{ item.severity }}">{{ t("ts_sev_" ~ item.severity) }}</span>
+          <span class="badge ts-state-{{ item.status }}">{{ t("ts_status_" ~ item.status) }}</span>
+        </div>
+      </header>
+
+      <p class="ts-explain">{{ t(item.explanation_key) }}</p>
+
+      <div class="ts-action-box">
+        <strong>{{ t("ts_recommended_action") }}:</strong>
+        <span>{{ t(item.action_key) }}</span>
+      </div>
+
+      <dl class="ts-meta">
+        <div>
+          <dt>{{ t("ts_evidence_source") }}</dt>
+          <dd><bdi dir="ltr"><code>{{ item.evidence_source }}</code></bdi></dd>
+        </div>
+        <div>
+          <dt>{{ t("ts_evidence_detail") }}</dt>
+          <dd><bdi dir="ltr">{{ item.evidence_detail or "—" }}</bdi></dd>
+        </div>
+        <div>
+          <dt>{{ t("ts_last_checked") }}</dt>
+          <dd><time data-utc="{{ item.as_of }}">{{ item.as_of }}</time></dd>
+        </div>
+      </dl>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
