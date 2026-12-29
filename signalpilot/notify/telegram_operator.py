@@ -68,13 +68,23 @@ class TelegramOperatorService:
                 self._poll_service.close()
             except Exception:  # noqa: BLE001
                 pass
+        self._stop_notifier_outbox()
         self._poll_service = None
         self._notifier = None
         self._poll_thread = None
         self._digest_thread = None
         self._stop = threading.Event()
 
+    def _stop_notifier_outbox(self) -> None:
+        outbox = getattr(self._notifier, "_outbox", None)
+        if outbox is not None:
+            try:
+                outbox.stop_sender()
+            except Exception:  # noqa: BLE001
+                pass
+
     def _init_sender_only(self) -> None:
+        self._stop_notifier_outbox()
         handles = build_telegram_runtime(
             root=self._root,
             config_path=self._config_path,
@@ -146,7 +156,21 @@ class TelegramOperatorService:
                 return False
             admin = ids[0]
             text = self._notifier.build_report_text(admin)
-            ok = self._notifier.send(text, chat_id=admin)
+            # Verify real delivery against the Telegram API instead of only enqueueing.
+            if not self._notifier.is_allowed(admin):
+                return False
+            result = self._notifier._deliver_send_message(  # noqa: SLF001
+                chat_id=admin,
+                text=text,
+                parse_mode="HTML",
+            )
+            ok = bool(result.get("ok"))
+            if not ok:
+                logger.warning(
+                    "telegram test send failed: status=%s error=%s",
+                    result.get("status_code"),
+                    str(result.get("error") or "")[:200],
+                )
             if ok:
                 from signalpilot.notify.telegram_meta import load_meta, save_meta
 

@@ -64,8 +64,12 @@ def resolve_env_path(path: Path | str | None = None) -> Path | None:
     return Path(".env")
 
 
-def load_env_file(path: Path | str | None = None) -> EnvLoadResult:
-    """Load SIGNALPILOT_* variables from ``.env`` without overriding the environment."""
+def load_env_file(path: Path | str | None = None, *, override: bool = False) -> EnvLoadResult:
+    """Load SIGNALPILOT_* variables from ``.env`` without overriding the environment.
+
+    ``override=True`` (used when reloading after settings are saved) replaces values
+    already present in ``os.environ`` with the current non-empty values from the file.
+    """
     target = resolve_env_path(path)
     if target is None or not target.is_file():
         return EnvLoadResult(path=None)
@@ -78,7 +82,7 @@ def load_env_file(path: Path | str | None = None) -> EnvLoadResult:
     for key, value in values.items():
         if not key.startswith(ENV_PREFIX) or key == ENV_FILE_VAR or value == "":
             continue
-        if key in os.environ:
+        if key in os.environ and not (override and os.environ.get(key) != value):
             kept.append(key)
             continue
         os.environ[key] = value

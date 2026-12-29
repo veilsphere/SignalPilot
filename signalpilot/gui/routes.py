@@ -2160,7 +2160,7 @@ def system_telegram_save(
     save_telegram_token_from_form(
         bot_token=token_clean or None, env_path=request.app.state.env_path
     )
-    load_env_file(request.app.state.env_path)
+    load_env_file(request.app.state.env_path, override=True)
     svc = getattr(request.app.state, "telegram_operator", None)
     if svc is not None:
         svc.reload()

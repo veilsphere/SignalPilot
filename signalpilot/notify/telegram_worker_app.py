@@ -51,10 +51,17 @@ def run_telegram_worker(
     digest_thread: threading.Thread | None = None
     stale_thread: threading.Thread | None = None
     handles = None
+    env_loaded_once = False
 
     try:
         while not stop.is_set():
             if handles is not None:
+                old_outbox = getattr(handles.notifier, "_outbox", None)
+                if old_outbox is not None:
+                    try:
+                        old_outbox.stop_sender()
+                    except Exception:  # noqa: BLE001
+                        pass
                 try:
                     handles.poll.close()
                 except Exception:  # noqa: BLE001
@@ -65,7 +72,9 @@ def run_telegram_worker(
                 stale_thread = None
 
             if env_path and env_path.is_file():
-                load_env_file(env_path)
+                # Reload after SIGHUP/retry: pick up a token newly saved from the GUI.
+                load_env_file(env_path, override=env_loaded_once)
+            env_loaded_once = True
             os.environ.setdefault(ENV_TRADER_UNIT, "signalpilot-trader.service")
 
             handles = build_telegram_runtime(
